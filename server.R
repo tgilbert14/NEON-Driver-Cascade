@@ -910,10 +910,16 @@ server <- function(input, output, session) {
         tags$span(class = "pls-label", bs_icon(icon), " ", title),
         tags$span(class = "pls-chevron", bs_icon("chevron-down"))),
       div(class = "measured-body", ...))
+    # Each pairing is two rows: its facts, then its plain-English note across the
+    # full width (a note squeezed into a seventh column made the table ~3,800 px tall).
     prow <- function(i){ r <- pr[i,]; arrow <- if (r$sign>0) "↑ more → more" else "↓ more → earlier/less"
-      tags$tr(tags$td(sig_label(r$from)), tags$td(sig_label(r$to)), tags$td(arrow),
-        tags$td(if (r$lag>0) sprintf("%d yr later", r$lag) else "same yr"),
-        tags$td(conf_badge(r$conf)), tags$td(eligibility_badge(r$expected_class)), tags$td(class="pr-note", r$note)) }
+      tagList(
+        tags$tr(class="pr-row", tags$td(sig_label(r$from)), tags$td(sig_label(r$to)), tags$td(arrow),
+          tags$td(if (r$lag>0) sprintf("%d yr later", r$lag) else "same yr"),
+          tags$td(conf_badge(r$conf)), tags$td(eligibility_badge(r$expected_class))),
+        tags$tr(class="pr-note-row", tags$td(class="pr-note", colspan="6",
+          tags$span(class="visually-hidden", "In plain English: "),
+          gsub("\\s*\u2014\\s*", ", ", r$note)))) }
     gloss <- function(term, def) div(class="gloss-item", tags$b(term), tags$span(HTML(def)))
     div(class="about-wrap",
       div(class="about-card", h3("\U0001F517 What this is"),
@@ -990,12 +996,12 @@ server <- function(input, output, session) {
           p(class = "qc-cap-note", "March to May temperature is a same-season comparison, not a test of what triggers green-up: at every vote-eligible site the median green-up falls before May 1 (site medians from day 41 to day 119), so part of the window is weather after green-up."))
       })),
 
-      div(class="about-card", h3(bs_icon("diagram-3"), " The twelve pairings"),
-        tags$table(class="inspect-tbl",
-          tags$caption(class="visually-hidden", "The twelve pairings, their expected direction, lag and whether each is counted"),
+      div(class="about-card about-wide", h3(bs_icon("diagram-3"), " The twelve pairings"),
+        tags$table(class="inspect-tbl priors-tbl",
+          tags$caption(class="visually-hidden", "The twelve pairings, their expected direction, lag and whether each is counted, each followed by a note in plain English"),
           tags$thead(tags$tr(tags$th(scope="col", "Driver"), tags$th(scope="col", "Response"),
           tags$th(scope="col", "Stated direction"), tags$th(scope="col", "Lag"),
-            tags$th(scope="col", "Literature basis"), tags$th(scope="col", "Counted?"), tags$th(scope="col", "In plain English"))),
+            tags$th(scope="col", "Literature basis"), tags$th(scope="col", "Counted?"))),
           tags$tbody(lapply(seq_len(nrow(pr)), prow))),
         p(class="qc-cap-note", style="margin-top:8px", HTML("Sources: warmer-springs→earlier green-up · <b>Fu et al. 2015</b> (<i>Nature</i>), Richardson et al. 2013; rain→desert rodents (lagged, non-linear) · <b>Brown &amp; Ernest 2002</b>, Thibault et al. 2010; rain-timing · Zhang et al. 2021; dryland productivity~precipitation · Sala et al. 1988, Huxman et al. 2004, Knapp et al. 2017; the “green wave” · Merkle et al. 2016. A green-up→bird link is <b>deliberately omitted</b>: the mismatch literature is about timing-synchrony, not “later green-up → more birds.”"))),
 
@@ -1350,7 +1356,7 @@ server <- function(input, output, session) {
         tags$td(span(class=paste0("sig-dot sig-", s$layer))), tags$td(s$layer),
         tags$td(class="st-unit", s$unit), tags$td(s$higher_is)) })
     tagList(
-      tags$table(class="inspect-tbl",
+      tags$table(class="inspect-tbl codebook-tbl",
         tags$caption(class="visually-hidden", "NEON Cross-Product Response Atlas signal codebook"),
         tags$thead(tags$tr(tags$th(scope="col", "key"), tags$th(scope="col", "signal"),
           tags$th(scope="col", "Layer color"), tags$th(scope="col", "layer"),

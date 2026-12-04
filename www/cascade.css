@@ -1119,3 +1119,47 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
   .pairings-tbl tr.pt-row td.pt-r::before,
   .pairings-tbl tr.pt-row td.pt-reads::before { content: " \00b7  "; color: var(--muted); font-weight: 400; }
 }
+
+/* About, the twelve pairings: the card spans both About columns, and each pairing's
+   note sits on its own full-width row under the facts it explains. */
+.about-wrap > .about-wide { grid-column: 1 / -1; }
+.priors-tbl tr.pr-row td { border-top: 1px solid var(--line); vertical-align: baseline; }
+.priors-tbl tr.pr-note-row td { border-top: 0; padding-top: 0; padding-bottom: 10px; }
+.priors-tbl td.pr-note { max-width: none; font-size: 12.5px; line-height: 1.5; }
+
+/* About: a column never grows wider than the page. A grid track of 1fr cannot
+   shrink below its widest child, so the codebook table and long identifiers
+   pushed the About cards 270 px past a 375 px phone. */
+.about-wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 800px) { .about-wrap { grid-template-columns: minmax(0, 1fr); } }
+.about-wrap > * { min-width: 0; }
+.about-card p code, .about-card li code { overflow-wrap: anywhere; }
+
+/* Phones: the twelve pairings and the codebook stack one block per row, so no
+   column is cut off ("Driver" / "-> Response" / "lag · literature · counted", then
+   the note; "key" / "signal" / "layer · unit · more = ..."). */
+@media (max-width: 575.98px) {
+  .priors-tbl, .priors-tbl tbody { display: block; width: 100%; }
+  .priors-tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .priors-tbl tr.pr-row { display: block; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+  .priors-tbl tr.pr-row td { display: inline; padding: 0; border: 0; }
+  .priors-tbl tr.pr-row td:nth-child(1) { display: block; font-weight: 700; color: var(--ink); }
+  .priors-tbl tr.pr-row td:nth-child(2) { display: block; margin-bottom: 4px; }
+  .priors-tbl tr.pr-row td:nth-child(2)::before { content: "\2192\00a0"; color: var(--muted); }
+  .priors-tbl tr.pr-row td:nth-child(4)::before { content: " \00b7  "; color: var(--muted); }
+  .priors-tbl tr.pr-row td:nth-child(5)::before { content: " \00b7  literature: "; color: var(--muted); }
+  .priors-tbl tr.pr-row td:nth-child(6)::before { content: " \00b7  counted: "; color: var(--muted); }
+  .priors-tbl tr.pr-note-row, .priors-tbl tr.pr-note-row td { display: block; padding: 4px 0 8px; }
+
+  .codebook-tbl, .codebook-tbl tbody { display: block; width: 100%; }
+  .codebook-tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .codebook-tbl tr { display: block; padding: 8px 0; border-top: 1px solid var(--line); }
+  .codebook-tbl td { display: inline; padding: 0; border: 0; }
+  .codebook-tbl td:nth-child(1) { display: block; }
+  .codebook-tbl td:nth-child(2) { display: block; font-weight: 700; color: var(--ink); margin: 2px 0; }
+  .codebook-tbl td:nth-child(4)::before { content: "\00a0"; }
+  .codebook-tbl td:nth-child(5)::before { content: " \00b7  "; color: var(--muted); }
+  .codebook-tbl td:nth-child(6)::before { content: " \00b7  more = "; color: var(--muted); }
+}
