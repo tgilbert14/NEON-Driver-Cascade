@@ -238,13 +238,16 @@ server <- function(input, output, session) {
   output$dataThrough <- renderUI({
     ri <- source_release_info(); if (is.null(ri)) return(NULL)
     rel <- unique(release_label(ri$release))
-    months <- sort(unique(ri$data_through))
-    span_txt <- if (length(months) == 1L) months else sprintf("%s to %s", months[1], months[length(months)])
+    ends <- ri$data_through[order(through_key(ri$data_through))]
+    first <- ends[1]; last <- ends[length(ends)]
+    span_txt <- if (identical(first, last)) through_label(first)
+      else sprintf("%s to %s, depending on the product", through_label(first), through_label(last))
     prov <- ri[!is.na(ri$provisional_from) & nzchar(ri$provisional_from), , drop = FALSE]
     p(class = "data-through", bs_icon("calendar-check"),
-      sprintf(" Data through %s across the seven products (%s)%s.",
+      sprintf(" Data through %s (NEON %s)%s.",
               span_txt, paste(rel, collapse = ", "),
-              if (nrow(prov)) sprintf("; %s has provisional data", paste(tolower(prov$label), collapse = ", ")) else ""))
+              if (nrow(prov)) paste0("; ", paste(sprintf("%s provisional from %s", tolower(prov$label),
+                through_label(prov$provisional_from)), collapse = "; ")) else ""))
   })
 
   output$siteStatus <- renderText({
@@ -1026,10 +1029,10 @@ server <- function(input, output, session) {
           if (!nrow(r)) return(NULL)
           r <- r[1, ]; dl <- release_doi_link(r)
           tags$span(class = "src-release", HTML(paste0(
-            htmlEscape(sprintf(" · data through %s, %s", r$data_through, r$release)),
+            htmlEscape(sprintf(" · data through %s, %s", through_label(r$data_through), release_label(r$release))),
             if (!is.null(dl)) paste0(", ", as.character(dl)) else "",
             if (!is.na(r$provisional_from) && nzchar(r$provisional_from))
-              htmlEscape(sprintf("; provisional from %s", r$provisional_from)) else "")))
+              htmlEscape(sprintf("; provisional from %s", through_label(r$provisional_from))) else "")))
         }
         div(class="about-card", h3(bs_icon("database-check"), " Source data products"),
           tags$ul(class = "src-products",

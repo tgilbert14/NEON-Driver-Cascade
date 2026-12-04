@@ -799,6 +799,16 @@ release_month <- function(x) {
   x <- as.character(x)
   ifelse(!is.na(x) & grepl("^\\d{4}-\\d{2}", x), substr(x, 1L, 7L), x)
 }
+# On screen, "2024-11" reads "Nov 2024" and a bare year stays a year. month.abb is
+# R's English constant, so the label does not change with the server locale.
+through_label <- function(x) {
+  x <- as.character(x); out <- x
+  ym <- !is.na(x) & grepl("^\\d{4}-\\d{2}$", x)
+  out[ym] <- paste(month.abb[as.integer(substr(x[ym], 6L, 7L))], substr(x[ym], 1L, 4L))
+  out
+}
+# Sort key for those labels: a bare year counts as its December.
+through_key <- function(x) ifelse(grepl("^\\d{4}-\\d{2}$", x), x, paste0(substr(x, 1L, 4L), "-12"))
 source_release_info <- function(sp = CASCADE$meta$source_products) {
   if (!is.data.frame(sp) || !nrow(sp) || !all(c("product", "release", "data_through") %in% names(sp)))
     return(NULL)
@@ -825,10 +835,10 @@ release_doi_link <- function(r) {
 # A bundle that records no release reads "unrecorded"; say so in plain words.
 release_label <- function(x) ifelse(is.na(x) | !nzchar(x) | x == "unrecorded", "release not recorded", x)
 release_text <- function(r) {
-  paste0(sprintf("data through %s, %s", r$data_through, release_label(r$release)),
+  paste0(sprintf("data through %s, %s", through_label(r$data_through), release_label(r$release)),
          if (!is.na(r$doi) && nzchar(r$doi)) sprintf(", doi:%s", r$doi) else "",
          if (!is.na(r$provisional_from) && nzchar(r$provisional_from))
-           sprintf("; provisional from %s", r$provisional_from) else "")
+           sprintf("; provisional from %s", through_label(r$provisional_from)) else "")
 }
 
 # ---- site report PDF: base graphics only, no LaTeX, no extra package ------------
