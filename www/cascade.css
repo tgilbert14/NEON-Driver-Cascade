@@ -1100,3 +1100,22 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 /* QC inspector: the per-flag CSV button sits in the head. */
 .qci-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .qci-head .qci-dl { margin-left: auto; min-height: 44px; }
+
+/* ---- 2026-12 polish ---------------------------------------------------------- */
+/* Phones: each pairing at this site reads as one block ("Driver" / "-> Response" /
+   "n = 8 · r = +0.54 · verdict"), so the verdict column is never cut off. */
+@media (max-width: 575.98px) {
+  .pairings-tbl, .pairings-tbl tbody { display: block; width: 100%; }
+  .pairings-tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .pairings-tbl tr.pt-group { display: block; }
+  .pairings-tbl tr.pt-group th { display: block; padding: 12px 4px 4px; }
+  .pairings-tbl tr.pt-row { display: block; padding: 9px 4px; border-top: 1px solid var(--line); }
+  .pairings-tbl tr.pt-row td { display: inline; padding: 0; border: 0; }
+  .pairings-tbl tr.pt-row td.pt-driver { display: block; font-weight: 700; color: var(--ink); }
+  .pairings-tbl tr.pt-row td.pt-resp { display: block; margin-bottom: 2px; }
+  .pairings-tbl tr.pt-row td.pt-resp::before { content: "\2192\00a0"; color: var(--muted); }
+  .pairings-tbl tr.pt-row td.pt-n::before { content: "n = "; }
+  .pairings-tbl tr.pt-row td.pt-r::before,
+  .pairings-tbl tr.pt-row td.pt-reads::before { content: " \00b7  "; color: var(--muted); font-weight: 400; }
+}

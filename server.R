@@ -455,10 +455,10 @@ server <- function(input, output, session) {
       tags$tr(class = "pt-row", role = "button", tabindex = "0",
         `data-shiny-input` = "openPairing", `data-shiny-value` = ids[i],
         `aria-label` = sprintf("Open %s", pairing_label(r$from, r$to, r$lag, judged[i])),
-        tags$td(sig_label(r$from)),
-        tags$td(sprintf("%s%s", sig_label(r$to), if (r$lag > 0) " (next year)" else "")),
+        tags$td(class = "pt-driver", sig_label(r$from)),
+        tags$td(class = "pt-resp", sprintf("%s%s", sig_label(r$to), if (r$lag > 0) " (next year)" else "")),
         tags$td(class = "pt-n", r$n),
-        tags$td(class = "pt-r", if (is.finite(r$r)) sprintf("r = %+.2f", r$r) else "-"),
+        tags$td(class = "pt-r", if (is.finite(r$r)) sprintf("r = %+.2f", r$r) else "\u2013"),
         tags$td(class = paste0("pt-reads tier-text tier-", r$tier), tier_words(r$tier)))
     }
     group_ui <- function(lab, idx) if (length(idx)) tagList(
@@ -619,15 +619,15 @@ server <- function(input, output, session) {
   # ---- More numbers (inside the fold): what left the figure ----
   output$scatterMore <- renderUI({
     r <- sel_link(); if (is.null(r)) return(NULL)
-    num <- function(v, fmt) if (length(v) && is.finite(v)) sprintf(fmt, v) else "-"
+    num <- function(v, fmt) if (length(v) && is.finite(v)) sprintf(fmt, v) else "\u2013"
     col <- function(nm) if (nm %in% names(r)) r[[nm]][1] else NA_real_
     item <- function(lab, val) tags$tr(tags$th(scope = "row", lab), tags$td(val))
     p_txt <- if (is.finite(r$p))
         sprintf("%.3f (smallest possible with these years: %s)", r$p, num(col("p_floor"), "%.3f"))
-      else "-"
-    ci_txt <- if (is.finite(r$lo)) sprintf("%+.2f to %+.2f", r$lo, r$hi) else "-"
+      else "\u2013"
+    ci_txt <- if (is.finite(r$lo)) sprintf("%+.2f to %+.2f", r$lo, r$hi) else "\u2013"
     sens <- function(rn, nn, lab) item(lab,
-      if (is.finite(col(rn))) sprintf("r = %+.2f (n = %d)", col(rn), as.integer(col(nn))) else "-")
+      if (is.finite(col(rn))) sprintf("r = %+.2f (n = %d)", col(rn), as.integer(col(nn))) else "\u2013")
     tags$table(class = "inspect-tbl more-tbl",
       tags$caption(class = "visually-hidden", "More numbers for the selected pairing"),
       tags$tbody(
@@ -656,7 +656,7 @@ server <- function(input, output, session) {
     yr <- scatterYear(); r <- sel_link(); if (is.null(yr) || is.null(r)) return(NULL)
     a <- ann(); drow <- a[a$year == yr, , drop = FALSE]; if (!nrow(drow)) return(NULL)
     rrow <- a[a$year == (yr + r$lag), , drop = FALSE]
-    f <- function(v) if (length(v) == 0 || !is.finite(v)) "-" else format(round(v, 1), big.mark = ",", trim = TRUE)
+    f <- function(v) if (length(v) == 0 || !is.finite(v)) "\u2013" else format(round(v, 1), big.mark = ",", trim = TRUE)
     dv <- drow[[r$from]][1]; rv <- if (nrow(rrow)) rrow[[r$to]][1] else NA_real_
     sigs <- LADDER_KEYS[vapply(LADDER_KEYS, function(k) length(drow[[k]]) && is.finite(drow[[k]][1]), logical(1))]
     div(id = "scatterDetailPanel", class = "scatter-detail", role = "region",
