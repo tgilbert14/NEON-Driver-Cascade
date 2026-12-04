@@ -197,7 +197,7 @@ server <- function(input, output, session) {
       div(class="hs-icon", bs_icon(icon)), div(div(class="hs-v", v), div(class="hs-l", l)))
     div(class=paste("hero-band", if (compact) "hero-band-compact" else ""),
       div(class="hero-title", bs_icon("diagram-3-fill"), tags$b(sprintf("%s · %s", input$site, f$name)),
-        tags$span(class="hero-sub", sprintf(" · %s to %s", f$yrs[1], f$yrs[2])),
+        tags$span(class="hero-sub", sprintf("%s to %s", f$yrs[1], f$yrs[2])),
         # The site picker sits at the top of This site; the link opens that tab and
         # scrolls the picker into view.
         tags$a(class="hero-change", href="#sitePanel", `data-cascade-action`="change-site",

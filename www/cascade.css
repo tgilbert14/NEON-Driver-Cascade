@@ -947,7 +947,7 @@ html .reveal-card.is-visible { opacity: 1; transform: none; will-change: auto; }
 [data-bs-theme="dark"] .handoff-chip:focus-visible { outline: 3px solid #ffd24a; outline-offset: 3px; }
 
 /* ---- 2026-09 UX pass --------------------------------------------------------- */
-/* Tab strip: when the seven tabs overflow a phone, fade the trailing edge so the
+/* Tab strip: when the four tabs overflow a phone, fade the trailing edge so the
    strip visibly continues (it scrolls; JS keeps the active tab in view). */
 @media (max-width: 760px) {
   .main-tabs-wrap .nav-tabs {
@@ -1162,4 +1162,28 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
   .codebook-tbl td:nth-child(4)::before { content: "\00a0"; }
   .codebook-tbl td:nth-child(5)::before { content: " \00b7  "; color: var(--muted); }
   .codebook-tbl td:nth-child(6)::before { content: " \00b7  more = "; color: var(--muted); }
+}
+
+/* Phones: less page padding so charts and tables get the width. */
+@media (max-width: 575.98px) {
+  body.bslib-page-fill { padding: 10px; }
+  .main-tabs-wrap > .card > .tab-content > .tab-pane > .card-body,
+  .main-tabs-wrap .tab-pane > .card-body { padding: 8px; }
+  .main-tabs-wrap .tab-pane .card .card-body { padding: 12px; }
+}
+
+/* The dot between the site name and its years is drawn here so it can drop out on
+   phones, where the years wrap under the name and a leading dot reads as a typo. */
+.hero-title .hero-sub::before { content: "\00b7"; margin-right: 8px; }
+@media (max-width: 620px) { .hero-title .hero-sub::before { content: none; } }
+
+/* Phones: the full name on its own line, the actions on the line below. The tab
+   links become flex boxes at this width, which drops the space after each icon,
+   so the gap puts it back. */
+@media (max-width: 620px) {
+  .main-tabs-wrap .nav-link { gap: 6px; }
+  .top-bar { flex-wrap: wrap; row-gap: 2px; }
+  .top-bar-brand { flex: 1 1 100%; }
+  .top-bar-brand .tb-title { font-size: 16px; }
+  .top-bar-actions { margin-left: auto; }
 }
