@@ -1,5 +1,7 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, server.R
+# The app reads the stated links, cards and year-pairs the build precomputed.
+# It runs no test and chooses no driver.
 # ===========================================================================
 server <- function(input, output, session) {
   focus_after_update <- function(id = NULL, tab = NULL, delay = 160L) {
@@ -16,15 +18,18 @@ server <- function(input, output, session) {
     c(
       sprintf("# Snapshot cutoff: %s (%s)", CASCADE$meta$last_complete_year,
               CASCADE$meta$last_complete_year_basis),
-      sprintf("# Bundle built from source state: %s; schema=%s; prior family=%s (%s)",
-              CASCADE$meta$built_when, CASCADE$meta$schema_version,
-              CASCADE$meta$prior_family_version, CASCADE$meta$prior_family_status),
+      sprintf("# Bundle built from source state: %s; schema=%s; table of stated drivers=%s",
+              CASCADE$meta$built_when, CASCADE$meta$schema_version, CASCADE$meta$priors_version),
+      sprintf("# %s", PRIOR_TABLE_STATUS),
+      sprintf("# %s", weather_source_sentence()),
       sprintf("# Source snapshot method: %s; source inputs=%d; build fingerprint=%s",
               CASCADE$meta$source_snapshot_method %||% "recorded commits and verified input hashes",
               if (is.data.frame(CASCADE$meta$source_inputs)) nrow(CASCADE$meta$source_inputs) else 0L,
               CASCADE$meta$build_script_md5 %||% "unavailable"),
       sprintf("# Source commits: %s", source_short))
   }
+  # Every export of a correlation says what it can and cannot be compared with.
+  R_NOT_COMPARABLE <- "# Every yearly number is a within-site index. r is a within-site number and is not comparable between sites."
   is_dark <- function() identical(input$colorMode, "dark")
   # export = TRUE shows the hover modebar with one PNG button named for the site.
   theme_plotly <- function(p, export = TRUE) { dark <- is_dark(); ink <- if (dark) "#e8eef2" else "#1f2a30"
@@ -41,33 +46,43 @@ server <- function(input, output, session) {
     theme_plotly(export = FALSE)
 
   ann    <- reactive({ req(input$site); site_annual(input$site) })
-  links  <- reactive({ req(input$site); site_links_cached(input$site) })   # precomputed; eligibility is registry-defined
-  smatch <- reactive(signmatch_score(links()))
-  bclass <- reactive(site_bclass(input$site))
-  blabel <- reactive(site_blabel(input$site))
-  bgroup <- reactive(if (identical(bclass(), "water-limited")) "dryland-keyword group" else "default other-site group")
+  links  <- reactive({ req(input$site); site_links_cached(input$site) })   # precomputed at build time
+  grid   <- reactive({ req(input$site); SITE_GRID[SITE_GRID$site == input$site, , drop = FALSE] })
+  cards  <- reactive({ req(input$site); CARDS[CARDS$site == input$site, , drop = FALSE] })
+  setting <- reactive({ req(input$site); site_setting(input$site) })
+  summary_lines <- reactive(cascade_site_summary(grid()))
 
-  # ---- plain-word helpers shared by the This site and One pairing tabs ----
-  # Verdict words come from the bundle's tier field, never from its sentence.
-  TIER_WORDS <- c(consistent = "Fits the expected direction",
-                  apparent = "Fits, but the range includes zero",
-                  counter = "Runs the other way", neutral = "No direction",
-                  exploratory = "Too few years to judge", insufficient = "Not testable here")
-  tier_words <- function(t) { w <- unname(TIER_WORDS[as.character(t)]); ifelse(is.na(w), "No direction", w) }
-  pair_id <- function(from, to, lag) sprintf("%s|%s|%d", from, to, as.integer(lag))
-  JUDGED_IDS <- with(PRIORS[PRIORS$expected_class == "all", , drop = FALSE], pair_id(from, to, lag))
+  # ---- plain-word helpers shared by the tabs ----
+  RESULT_TIERS <- c("supported", "suggestive", "no_clear_link", "opposite")
+  tier_lab <- function(t) vapply(as.character(t), function(x)
+    if (x %in% names(TIER_META)) TIER_META[[x]]$lab else x, character(1), USE.NAMES = FALSE)
+  reg_row <- function(response) CASCADE_RESPONSES[CASCADE_RESPONSES$response == response, , drop = FALSE]
+  pairs_word <- function(lag, n) {
+    w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
+    paste0(w, if (isTRUE(n == 1L)) "" else "s")
+  }
+  driver_cell <- function(label, lag) sprintf("%s%s", label,
+    if (isTRUE(lag == 1L)) ", the year before" else if (isTRUE(lag > 1L)) sprintf(", %d years before", lag) else "")
   plain_unit <- function(k) switch(sig_unit(k),
-    "mm/yr" = "mm", "per 100 TN" = "per 100 trap-nights",
-    "per trap-nt" = "per trap-night", "DOY-anchored index" = "(day-of-year index)",
+    "per 100 TN" = "per 100 trap-nights", "per trap-nt" = "per trap-night",
+    "DOY-anchored index" = "(day-of-year index)",
     "CPUE anomaly" = "per 100 trap-nights from the site's usual for those months", sig_unit(k))
-  # Short lower-case names for sentences; the table keeps the bundle's labels.
+  # Short lower-case names for sentences; the tables keep the bundle's labels.
   plain_name <- function(k) switch(k,
-    precip = "annual rain", temp = "mean temperature", precip_winter = "winter rain",
-    precip_monsoon = "monsoon rain", temp_spring = "March to May temperature",
     greenup_doy = "green-up timing", mammal_cpue = MAMMAL_UI$plain_name,
     fruiting_pct = "fruiting peak",
     tolower(sub(" \\(.*\\)$", "", sig_label(k))))
   cap_first <- function(x) paste0(toupper(substring(x, 1, 1)), substring(x, 2))
+  # A driver label inside a sentence: a month keeps its capital ("July to
+  # September rain"), anything else starts lower-case ("peak snow water").
+  in_sentence <- function(label) if (grepl(sprintf("^(%s)\\b", paste(month.name, collapse = "|")), label)) label
+    else paste0(tolower(substring(label, 1, 1)), substring(label, 2))
+  # Which way a record went against the stated direction. A result that is
+  # suggestive, supported or opposite already says so; "no clear link" does not.
+  direction_words <- function(d) switch(as.character(d), "as stated" = "in the stated direction",
+    "other way" = "in the other direction", "flat" = "flat", "")
+  direction_note <- function(state, d) if (identical(as.character(state), "no_clear_link") && nzchar(d))
+    sprintf(", %s", direction_words(d)) else ""
   fmt_val <- function(v, k) {
     if (length(v) == 0 || !is.finite(v)) return("no value")
     d <- if (abs(v) >= 100) 0 else 1
@@ -76,7 +91,7 @@ server <- function(input, output, session) {
             if (identical(u, "°C")) "" else " ", u)
   }
   sig_product <- function(k) {
-    if (grepl("^(temp|precip)", k)) return("NEON tower weather")
+    if (k %in% SIGNALS$key[SIGNALS$layer == "climate"]) return("Daymet weather (modelled, 1 km)")
     if (k %in% c("greenup_doy", "fruiting_pct")) return("NEON plant phenology (DP1.10055.001)")
     if (grepl("^plant_", k)) return("NEON plant diversity (DP1.10058.001)")
     if (grepl("^mammal_", k)) return("NEON small mammals (DP1.10072.001)")
@@ -85,17 +100,25 @@ server <- function(input, output, session) {
     if (grepl("^beetle_", k)) return("NEON ground beetles (DP1.10022.001)")
     "NEON"
   }
-  pairing_label <- function(from, to, lag, judged) {
-    if (lag > 0)
-      sprintf("%s, then %s the next year · %s", cap_first(plain_name(from)), plain_name(to), if (judged) "judged" else "context")
-    else
-      sprintf("%s and %s, same year · %s", cap_first(plain_name(from)), plain_name(to), if (judged) "judged" else "context")
-  }
   # Four short lines under a chart: Shows, Example, From, Cannot.
   plain_lines <- function(shows, example, from, cannot) {
     row <- function(lab, txt) div(class = "plain-row", tags$b(class = "plain-lab", lab), span(class = "plain-txt", txt))
     div(class = "plain-lines", row("Shows", shows), row("Example", example),
         row("From", from), row("Cannot", cannot))
+  }
+  # The weather windows drawn for a site: the drivers stated for its setting, the
+  # main driver of each measure first. A site-specific label ("February to April
+  # temperature") replaces the generic one where the link carries it.
+  site_weather_keys <- function(lk) {
+    d <- lk[lk$role %in% c("lead", "second") & nzchar(lk$driver), , drop = FALSE]
+    d <- d[order(match(d$role, c("lead", "second"))), , drop = FALSE]
+    keys <- unique(d$driver)
+    keys <- keys[keys %in% names(ANNUAL)]
+    stats::setNames(d$label[match(keys, d$driver)], keys)
+  }
+  weather_label <- function(k, lk = links()) {
+    w <- site_weather_keys(lk)
+    if (k %in% names(w)) unname(w[[k]]) else sig_label(k)
   }
 
   # ---- pin cards: one site-year per card (www/cascade.js draws and anchors them) ----
@@ -104,8 +127,8 @@ server <- function(input, output, session) {
   support_text <- function(k, row) {
     g <- function(col) if (col %in% names(row) && nrow(row) && is.finite(row[[col]][1])) row[[col]][1] else NA_real_
     v <- NA_real_
-    if (k %in% c("temp", "precip", "precip_winter", "precip_monsoon", "temp_spring")) {
-      v <- g(paste0(k, "_n_months")); if (is.finite(v)) return(sprintf("%d complete months", as.integer(v)))
+    if (k %in% SIGNALS$key[SIGNALS$layer == "climate"]) {
+      return("Daymet, every day of the window present")
     } else if (k %in% c("greenup_doy", "greenup_doy_additive")) {
       v <- g("greenup_n_individuals"); sp <- g("greenup_n_species")
       if (is.finite(v)) return(sprintf("%d plants%s", as.integer(v),
@@ -133,10 +156,10 @@ server <- function(input, output, session) {
       "</dl>", if (!is.null(foot)) paste0("<p class='pin-foot'>", htmlEscape(foot), "</p>") else "")
   }
 
-  # ---- clickable scatter dots: the year being inspected on One pairing ----
+  # ---- clickable scatter dots: the year being inspected on One link ----
   scatterYear <- reactiveVal(NULL)
   observeEvent(input$site,     scatterYear(NULL), ignoreInit = TRUE)
-  observeEvent(input$pairing,  scatterYear(NULL), ignoreInit = TRUE)
+  observeEvent(input$linkPick, scatterYear(NULL), ignoreInit = TRUE)
   observeEvent(input$scatterYear, {
     y <- suppressWarnings(as.integer(round(as.numeric(input$scatterYear$year))))
     if (is.finite(y)) {
@@ -157,41 +180,24 @@ server <- function(input, output, session) {
   output$siteBio <- renderUI({ b <- site_bio(input$site); if (is.null(b)) return(NULL)
     div(class="site-bio", bs_icon("info-circle-fill"), span(b)) })
 
-  # ---- hero: one counts-first line, computed, then three tiles ----
+  # ---- hero: one counts-first line, then what the stated drivers show ----
   site_facts <- reactive({
-    a <- ann(); req(nrow(a)); lk <- links(); lp <- layers_present(a, SIGNALS)
-    has_any <- rowSums(!is.na(a[, intersect(SIGNALS$key, names(a)), drop = FALSE])) > 0
-    yrs <- range(a$year[has_any], na.rm = TRUE)
+    a <- ann(); req(nrow(a)); lp <- layers_present(a, SIGNALS); g <- grid()
+    living <- intersect(SIGNALS$key[SIGNALS$layer != "climate"], names(a))
+    has_any <- rowSums(!is.na(a[, living, drop = FALSE])) > 0
+    yrs <- if (any(has_any)) range(a$year[has_any], na.rm = TRUE) else range(a$year)
     row <- neon_sites[neon_sites$site == input$site, ]
-    climate_years <- sum(("temp" %in% names(a) & is.finite(a$temp)) |
-                         ("precip" %in% names(a) & is.finite(a$precip)))
-    jid <- pair_id(lk$from, lk$to, lk$lag)
-    judged <- lk[jid %in% JUDGED_IDS, , drop = FALSE]
-    testable <- judged[judged$n >= 6 & is.finite(judged$r) & !is.na(judged$sign_match), , drop = FALSE]
-    # A year counts as on record when at least one signal has a value that year.
+    # A year counts as on record when at least one plant or animal signal has a value.
     list(name = if (nrow(row)) row$name[1] else input$site, years = sum(has_any), yrs = yrs,
-         layers = sum(lp), n_layers = length(lp), climate_years = climate_years,
-         has_greenup = "greenup_doy" %in% names(a) && any(is.finite(a$greenup_doy)),
-         n_judged = nrow(judged), testable = testable)
+         layers = sum(lp), n_layers = length(lp),
+         stated = sum(g$state != "none"), measures = nrow(g))
   })
-  judged_sentence <- function(f) {
-    tt <- f$testable; k <- sum(tt$sign_match %in% TRUE)
-    if (!nrow(tt)) {
-      if (!f$has_greenup) "No green-up record here, so neither judged pairing can be tested at this site."
-      else "Neither judged pairing has six or more years here, so neither can be tested at this site."
-    } else if (nrow(tt) == 1) {
-      sprintf("One judged pairing has enough years here and it %s.",
-              if (isTRUE(tt$sign_match[1])) "fits the expected direction" else "runs the other way")
-    } else {
-      sprintf("Both judged pairings have enough years here: %d of %d fit the expected direction.", k, nrow(tt))
-    }
-  }
   counts_line <- function(f, site) {
-    sprintf("%s, %s: %d years on record (%s to %s), %d of %d measurement layers, %d years with complete weather.",
-            site, f$name, f$years, f$yrs[1], f$yrs[2], f$layers, f$n_layers, f$climate_years)
+    sprintf("%s, %s: %d years with a plant or animal record (%s to %s), %d of %d measurement layers.",
+            site, f$name, f$years, f$yrs[1], f$yrs[2], f$layers, f$n_layers)
   }
   output$heroStats <- renderUI({
-    f <- site_facts()
+    f <- site_facts(); st <- setting()
     compact <- !is.null(input$tabs) && !identical(input$tabs, "site")
     hero <- function(v,l,icon,tone) div(class=paste0("hero-stat hero-",tone),
       div(class="hs-icon", bs_icon(icon)), div(div(class="hs-v", v), div(class="hs-l", l)))
@@ -204,20 +210,20 @@ server <- function(input, output, session) {
           bs_icon("pin-map"), " change site")),
       # On phones the sentence is clamped to four lines; the toggle shows the rest.
       div(class="hero-verdict hero-line",
-        tags$span(class="hv-text", id="heroVerdictText", counts_line(f, input$site), " ", judged_sentence(f)),
+        tags$span(class="hv-text", id="heroVerdictText", tags$b(st$fact), " ", counts_line(f, input$site)),
         if (!compact) tags$button(type="button", class="hero-more", `aria-expanded`="false",
           `aria-controls`="heroVerdictText", "more")),
-      p(class="prereg-caveat hero-prereg", "Exploratory, not preregistered: the pairings were chosen while exploring these data."),
+      p(class="prereg-caveat hero-prereg", "Not a fresh test: the expected drivers were written by people who had already seen earlier results from these sites."),
       div(class="hero-grid hero-grid-3",
-        hero(f$years, "years on record", icon="calendar3", tone="terra"),
+        hero(f$years, "years with a plant or animal record", icon="calendar3", tone="terra"),
         hero(sprintf("%d of %d", f$layers, f$n_layers), "measurement layers", icon="layers", tone="navy"),
-        hero(f$climate_years, "years with complete weather", icon="cloud-sun", tone="gold")))
+        hero(sprintf("%d of %d", f$stated, f$measures), "measures with a weather driver stated in advance", icon="cloud-sun", tone="gold")))
   })
 
   # Scope chips: every site-scoped tab head names the site it is showing.
   scope_text <- reactive({ req(input$site); f <- site_facts(); sprintf("%s · %s", input$site, f$name) })
   output$scopeSite <- renderText(scope_text())
-  output$scopePairing <- renderText(scope_text())
+  output$scopeLink <- renderText(scope_text())
   output$scopeQc <- renderText(scope_text())
 
   # URL state: ?site= is read once on load; later site changes replace the query
@@ -232,7 +238,6 @@ server <- function(input, output, session) {
     req(input$site %in% ALL_SITES)
     updateQueryString(paste0("?site=", input$site), mode = "replace")
   }, ignoreInit = TRUE)
-
   # "Data through" line for This site: one line, shown only when the bundle
   # carries per-product release columns.
   output$dataThrough <- renderUI({
@@ -249,11 +254,9 @@ server <- function(input, output, session) {
               if (nrow(prov)) paste0("; ", paste(sprintf("%s provisional from %s", tolower(prov$label),
                 through_label(prov$provisional_from)), collapse = "; ")) else ""))
   })
-
   output$siteStatus <- renderText({
     f <- site_facts()
-    sprintf("%s loaded. %d years on record, %d of %d measurement layers, %d years with complete weather. %s",
-            input$site, f$years, f$layers, f$n_layers, f$climate_years, judged_sentence(f))
+    sprintf("%s loaded. %s %s", input$site, setting()$fact, paste(summary_lines(), collapse = " "))
   })
 
   # Conditional woody-structure context. A legacy source lacks visit effort needed
@@ -324,31 +327,89 @@ server <- function(input, output, session) {
         " Zero-stem and unobserved plots were not imputed; this is structural context, not productivity.")))
   })
   output$signalTable <- renderUI({
-    a <- ann(); req(nrow(a))
+    a <- ann(); req(nrow(a)); wk <- site_weather_keys(links()); st <- setting()
     rows <- lapply(c("climate","phenology","producer","consumer"), function(L){
-      ks <- SIGNALS$key[SIGNALS$layer==L & SIGNALS$key %in% LADDER_KEYS]; lm <- LAYER_META[[L]]
+      ks <- if (L == "climate") names(wk) else SIGNALS$key[SIGNALS$layer==L & SIGNALS$key %in% LADDER_KEYS]
+      lm <- LAYER_META[[L]]
       lapply(ks, function(k){ v <- a[[k]]; nf <- sum(is.finite(v)); if (nf < 1) return(NULL)
         yrs <- range(a$year[is.finite(v)])
         tags$tr(tags$td(
             span(class=paste0("sig-dot sig-", L), `aria-hidden`="true"),
             span(class="sig-layer-name", lm$title)),
-          tags$td(sig_label(k)),
+          tags$td(if (L == "climate") unname(wk[[k]]) else sig_label(k)),
           tags$td(class="st-unit", sig_unit(k)), tags$td(sprintf("%d yr", nf)),
           tags$td(class="st-yr", sprintf("%s to %s", yrs[1], yrs[2]))) }) })
     rows <- Filter(Negate(is.null), unlist(rows, recursive=FALSE))
-    tags$table(class="inspect-tbl sig-tbl",
-      tags$caption(class="visually-hidden", "Signals measured at the selected NEON site"),
-      tags$thead(tags$tr(tags$th(scope="col", "Layer"), tags$th(scope="col", "Signal"),
-        tags$th(scope="col", "Unit"), tags$th(scope="col", "Years"), tags$th(scope="col", "Span"))),
-      tags$tbody(rows))
+    tagList(
+      tags$table(class="inspect-tbl sig-tbl",
+        tags$caption(class="visually-hidden", "Signals measured at the selected NEON site"),
+        tags$thead(tags$tr(tags$th(scope="col", "Layer"), tags$th(scope="col", "Signal"),
+          tags$th(scope="col", "Unit"), tags$th(scope="col", "Years"), tags$th(scope="col", "Span"))),
+        tags$tbody(rows)),
+      p(class = "pt-note", "The weather rows are the windows stated for this site's climate setting. ", weather_source_sentence()),
+      p(class = "pt-note", tags$b("Climate setting: "), sprintf("%s, set by rule from the 1991 to 2020 normals (%s). Aridity is a year's precipitation divided by evaporative demand.",
+                                                                 st$label, st$rule)))
   })
 
-  # ---- flagship: the alignment ladder ----
+  # ---- the site's first screen: its climate setting, then one row per measure ----
+  output$siteSummary <- renderUI({
+    st <- setting(); lines <- summary_lines()
+    div(class = "site-summary",
+      p(class = "ss-setting", st$fact, cpop("setting")),
+      p(class = "ss-lines", paste(lines, collapse = " ")))
+  })
+  output$measuresTable <- renderUI({
+    g <- grid(); req(nrow(g)); lk <- links(); cd <- cards()
+    row_ui <- function(i) {
+      r <- g[i, ]; R <- reg_row(r$response)
+      none <- lk[lk$response == r$response & lk$role == "none", , drop = FALSE]
+      card <- cd[cd$response == r$response, , drop = FALSE]
+      driver <- if (r$state == "none") "none stated" else driver_cell(r$label, r$lag)
+      record <- if (r$state == "none") "" else if (r$state == "not_measured") "no yearly value"
+        else if (r$state == "too_few") sprintf("%d %s so far", r$n, pairs_word(r$lag, r$n))
+        else sprintf("%d %s", r$n, pairs_word(r$lag, r$n))
+      result <- switch(r$state,
+        none = if (nrow(none)) sprintf("%s.", sub("\\.$", "", none$reason[1])) else "No weather driver is stated.",
+        too_few = "Six are needed before a direction is stated.",
+        not_measured = sprintf("The Atlas holds no yearly value for %s at this site.", R$plural),
+        not_ready = cascade_cap(sub("^Not ready: ", "", R$ready_reason)),
+        sprintf("%s, %s%s.", cascade_fmt_r(r$r), cascade_fmt_p(r$p), direction_note(r$state, r$direction)))
+      low <- nrow(card) && nzchar(card$confidence_line[1])
+      tags$tr(class = "pt-row", role = "button", tabindex = "0",
+        `data-shiny-input` = "openLink", `data-shiny-value` = r$response,
+        `aria-label` = sprintf("Open %s: %s", R$measure, tier_lab(r$state)),
+        tags$td(class = "mt-measure", `data-label` = "Measure", R$measure),
+        tags$td(class = "mt-driver", `data-label` = "Expected main driver", driver,
+          if (low) tags$span(class = "mt-low", " (low confidence)")),
+        tags$td(class = "mt-record", `data-label` = "Record", record),
+        tags$td(class = "mt-result", `data-label` = "Result",
+          tags$span(class = paste0("st-chip st-", r$state), tier_lab(r$state)),
+          tags$span(class = "mt-result-text", " ", result)))
+    }
+    tagList(
+      tags$table(class = "inspect-tbl measures-tbl",
+        tags$caption(class = "visually-hidden", "Yearly measures at this site and the weather driver stated for each"),
+        tags$thead(tags$tr(tags$th(scope = "col", "Measure"), tags$th(scope = "col", "Expected main driver"),
+          tags$th(scope = "col", "Record"), tags$th(scope = "col", "Result"))),
+        tags$tbody(lapply(seq_len(nrow(g)), row_ui))),
+      p(class = "pt-note", "Select a row for the years behind it. A driver is expected, not shown to act: under six year-pairs no direction is read, and r is a within-site number."))
+  })
+  observeEvent(input$openLink, {
+    v <- input$openLink
+    if (!v %in% CASCADE_RESPONSES$response) return()
+    updateTabsetPanel(session, "tabs", selected = "link")
+    updateSelectInput(session, "linkPick", selected = v)
+    focus_after_update(id = "linkPick", delay = 220L)
+  })
+
+  # ---- the year-by-year chart ----
   output$ladderPlot <- renderPlotly({
-    a <- ann(); req(nrow(a))
+    a <- ann(); req(nrow(a)); lk <- links(); wk <- site_weather_keys(lk)
     layers <- c("climate","phenology","producer","consumer")
-    dl <- lapply(layers, function(L) ladder_layer(a, SIGNALS, L))
-    names(dl) <- layers; present <- layers[vapply(dl, function(x) !is.null(x) && nrow(x)>0, logical(1))]
+    dl <- lapply(layers, function(L) ladder_layer(a, SIGNALS, L, keys = if (L == "climate") names(wk) else NULL))
+    names(dl) <- layers
+    if (!is.null(dl$climate) && nrow(dl$climate)) dl$climate$label <- unname(wk[dl$climate$key])
+    present <- layers[vapply(dl, function(x) !is.null(x) && nrow(x)>0, logical(1))]
     if (!length(present)) return(note_plot("No multi-year signals to align at this site"))
     # Per-LAYER hue ramp (one encoding): every line in a strip shares its layer's
     # colour family (climate=blue, green-up=lime, producers=forest, consumers=cardinal),
@@ -395,39 +456,36 @@ server <- function(input, output, session) {
            showarrow = FALSE)
     })
     # One pin card per plotted point: the year, the value and its support, and
-    # how many of this site's pairings that use the signal include the year.
+    # how many of this site's stated links use that year of the signal.
     zs <- do.call(rbind, dl[present])
-    has_val <- function(key, yr) key %in% names(a) && any(a$year == yr) && is.finite(a[[key]][a$year == yr][1])
+    lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+    lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
     cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
       k <- zs$key[i]; yr <- zs$year[i]; row <- a[a$year == yr, , drop = FALSE]
-      uses <- PRIORS[PRIORS$from == k | PRIORS$to == k, , drop = FALSE]
-      used <- sum(vapply(seq_len(nrow(uses)), function(j) {
-        u <- uses[j, ]
-        if (u$from == k) has_val(u$to, yr + u$lag) else has_val(u$from, yr - u$lag)
-      }, logical(1)))
-      in_pairs <- if (!nrow(uses)) "No pairing uses this signal"
-        else sprintf("%d of the %d pairings that use this signal", used, nrow(uses))
+      used <- sum((lp$driver == k & lp$year == yr) | (lp$signal == k & lp$response_year == yr))
+      in_links <- if (!used) "No stated link uses this year"
+        else sprintf("%d stated link%s at this site", used, if (used == 1L) "" else "s")
       list(x = yr, y = zs$z[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
         c("Signal", zs$label[i]),
         c("Value", fmt_val(zs$raw[i], k)),
         c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
         c("Effort", support_text(k, row) %||% "not recorded"),
-        c("Year enters", in_pairs))))
+        c("Year enters", in_links))))
     }), paste(zs$key, zs$year, sep = "|"))
-    lp <- plotly::subplot(plist, nrows=length(present), shareX=TRUE, titleY=FALSE, margin=c(0, 0, 0.055, 0.02)) %>%
+    lpz <- plotly::subplot(plist, nrows=length(present), shareX=TRUE, titleY=FALSE, margin=c(0, 0, 0.055, 0.02)) %>%
       theme_plotly() %>%
       plotly::layout(showlegend = TRUE, legend=list(orientation="h", y=if (narrow) -0.14 else -0.1, yanchor="top", font=list(size=if (narrow) 9 else 10)),
         xaxis=list(title="", dtick=1, gridcolor=if(is_dark())"rgba(220,230,240,0.07)" else "rgba(31,42,48,0.06)"),
         annotations = strip_notes,
         margin = list(l = 44, r = 20, t = 30, b = if (narrow) 190 else 80))
-    htmlwidgets::onRender(lp, "function(el, x, data){ if (window.cascadePinBind) window.cascadePinBind(el, data, 'ladder'); }",
+    htmlwidgets::onRender(lpz, "function(el, x, data){ if (window.cascadePinBind) window.cascadePinBind(el, data, 'ladder'); }",
       data = list(cards = cards, sig = paste(input$site, paste(present, collapse = ","), sep = "|")))
   })
 
   # ---- the four plain lines under the timeline ----
   output$ladderLines <- renderUI({
-    a <- ann(); req(nrow(a)); f <- site_facts()
-    clim <- intersect(c("precip", "temp", "precip_monsoon", "precip_winter", "temp_spring"), names(a))
+    a <- ann(); req(nrow(a)); f <- site_facts(); wk <- site_weather_keys(links())
+    clim <- names(wk)
     cons <- intersect(SIGNALS$key[SIGNALS$layer == "consumer" & SIGNALS$key %in% LADDER_KEYS], names(a))
     ex <- NULL
     for (i in order(a$year, decreasing = TRUE)) {
@@ -436,246 +494,263 @@ server <- function(input, output, session) {
       if (length(ck) && length(rk)) { ex <- list(year = a$year[i], ck = ck[1], rk = rk[1], i = i); break }
     }
     example <- if (is.null(ex))
-        sprintf("%s has no year with both a weather value and an animal count.", input$site)
+        sprintf("%s has no year with both a stated weather window and an animal count.", input$site)
       else sprintf("In %d at %s, %s was %s and %s was %s.", ex$year, input$site,
-                   plain_name(ex$ck), fmt_val(a[[ex$ck]][ex$i], ex$ck),
+                   in_sentence(unname(wk[[ex$ck]])), fmt_val(a[[ex$ck]][ex$i], ex$ck),
                    plain_name(ex$rk), fmt_val(a[[ex$rk]][ex$i], ex$rk))
-    keys <- LADDER_KEYS[vapply(LADDER_KEYS, function(k) k %in% names(a) && sum(is.finite(a[[k]])) >= 2, logical(1))]
+    keys <- c(clim, setdiff(LADDER_KEYS, SIGNALS$key[SIGNALS$layer == "climate"]))
+    keys <- keys[vapply(keys, function(k) k %in% names(a) && sum(is.finite(a[[k]])) >= 2, logical(1))]
     prods <- unique(vapply(keys, sig_product, character(1)))
     plain_lines(
-      shows = "Each line is one measurement, scaled to its own average year: 0 is that signal's average. Compare when lines rise and fall, not how high they sit.",
+      shows = "Each line is one measurement, scaled to its own average year at this site: 0 is that signal's average. The weather strip holds the windows stated for this site's climate setting. Compare when lines rise and fall, not how high they sit.",
       example = example,
       from = sprintf("%s, %s to %s.", paste(prods, collapse = "; "), f$yrs[1], f$yrs[2]),
       cannot = "Show that one line moves another. Heights are not comparable across lines.")
   })
 
-  # ---- Pairings at this site: one plain table; a row opens One pairing ----
-  output$pairingsTable <- renderUI({
-    lk <- links(); req(nrow(lk))
-    ids <- pair_id(lk$from, lk$to, lk$lag)
-    judged <- ids %in% JUDGED_IDS
-    row_ui <- function(i) { r <- lk[i, ]
-      tags$tr(class = "pt-row", role = "button", tabindex = "0",
-        `data-shiny-input` = "openPairing", `data-shiny-value` = ids[i],
-        `aria-label` = sprintf("Open %s", pairing_label(r$from, r$to, r$lag, judged[i])),
-        tags$td(class = "pt-driver", sig_label(r$from)),
-        tags$td(class = "pt-resp", sprintf("%s%s", sig_label(r$to), if (r$lag > 0) " (next year)" else "")),
-        tags$td(class = "pt-n", r$n),
-        tags$td(class = "pt-r", if (is.finite(r$r)) sprintf("r = %+.2f", r$r) else "\u2013"),
-        tags$td(class = paste0("pt-reads tier-text tier-", r$tier), tier_words(r$tier)))
-    }
-    group_ui <- function(lab, idx) if (length(idx)) tagList(
-      tags$tr(class = "pt-group", tags$th(scope = "colgroup", colspan = "5", lab)),
-      lapply(idx, row_ui))
-    ord_j <- which(judged); ord_c <- which(!judged)
-    ord_c <- ord_c[order(-lk$n[ord_c])]
-    tagList(
-      tags$table(class = "inspect-tbl pairings-tbl",
-        tags$caption(class = "visually-hidden", "Pairings at this site"),
-        tags$thead(tags$tr(tags$th(scope = "col", "Driver"), tags$th(scope = "col", "Response"),
-          tags$th(scope = "col", "Years (n)"), tags$th(scope = "col", "Direction found"),
-          tags$th(scope = "col", "Reads as"))),
-        tags$tbody(group_ui("Judged", ord_j), group_ui("Shown for context", ord_c))),
-      p(class = "pt-note", "Judged pairings count toward the cross-site summary; context pairings are shown and never counted."))
-  })
-  observeEvent(input$openPairing, {
-    v <- input$openPairing
-    if (!v %in% pairing_choices()) return()
-    updateTabsetPanel(session, "tabs", selected = "pairing")
-    updateSelectInput(session, "pairing", selected = v)
-    focus_after_update(id = "pairing", delay = 220L)
-  })
-
-  # ---- One pairing: the picker and the selected link ----
-  pairing_choices <- reactive({
-    ids <- pair_id(PRIORS$from, PRIORS$to, PRIORS$lag)
-    labs <- vapply(seq_len(nrow(PRIORS)), function(i)
-      pairing_label(PRIORS$from[i], PRIORS$to[i], PRIORS$lag[i], ids[i] %in% JUDGED_IDS), character(1))
-    stats::setNames(ids, labs)
-  })
-  default_pairing <- reactive({
-    lk <- links(); ids <- pair_id(lk$from, lk$to, lk$lag)
-    # The judged temperature-to-green-up pairing opens when the site can test it.
-    # At SRER, otherwise, the monsoon-rain-to-next-year small-mammal pairing opens
-    # when it has six or more years (the SRER teaching case; audit 2026-10-18
-    # ruling); failing both, the pairing with the most overlapping years.
-    prefs <- c("temp|greenup_doy|0",
-               if (identical(input$site, "SRER")) "precip_monsoon|mammal_cpue|1")
-    for (pref in prefs) {
-      hit <- match(pref, ids)
-      if (!is.na(hit) && isTRUE(lk$n[hit] >= 6)) return(pref)
-    }
-    ids[which.max(lk$n)]
-  })
-  output$pairingPicker <- renderUI({
-    ch <- pairing_choices()
-    sel <- isolate(input$pairing)
-    if (is.null(sel) || !sel %in% ch) sel <- default_pairing()
-    selectInput("pairing", "Pairing", choices = ch, selected = sel, width = "100%")
-  })
-  # When the site changes, a pairing with no overlapping years falls back to the default.
+  # ---- One link: one measure at this site, its stated driver and the years behind it ----
+  default_measure <- function(g) {
+    hit <- which(g$state %in% RESULT_TIERS)
+    if (!length(hit)) hit <- which(g$state != "none")
+    if (!length(hit)) hit <- 1L
+    g$response[hit[1]]
+  }
+  # The measure follows the site (the first one with a result there) until the
+  # reader picks one. After that the choice is kept when the site changes, so the
+  # same measure can be read at one site after another.
+  link_user_set <- reactiveVal(FALSE)
+  auto_pick <- reactiveVal(NULL)
   observeEvent(input$site, {
-    sel <- input$pairing; lk <- links()
-    r <- lk[pair_id(lk$from, lk$to, lk$lag) == (sel %||% ""), , drop = FALSE]
-    if (!nrow(r) || r$n[1] < 3) updateSelectInput(session, "pairing", selected = default_pairing())
-  }, ignoreInit = TRUE)
-  sel_link <- reactive({
-    lk <- links(); ids <- pair_id(lk$from, lk$to, lk$lag)
-    chosen <- input$pairing %||% ""
-    if (!chosen %in% pairing_choices()) chosen <- default_pairing()
-    r <- lk[match(chosen, ids), , drop = FALSE]
-    if (!nrow(r) || is.na(r$from[1])) return(NULL)
-    r
+    if (isTRUE(link_user_set())) return()
+    d <- default_measure(grid())
+    auto_pick(d)
+    updateSelectInput(session, "linkPick", selected = d)
   })
-  output$linkScatterHeader <- renderUI({
-    r <- sel_link(); if (is.null(r)) return(NULL)
-    judged <- pair_id(r$from, r$to, r$lag) %in% JUDGED_IDS
-    use <- if (judged) "judged" else "context"
-    p(class = "scatter-head", HTML(sprintf("<b>%s and %s</b>, %s · <span class=\"sh-use sh-%s\">%s</span>",
-      htmlEscape(cap_first(plain_name(r$from))), htmlEscape(plain_name(r$to)),
-      if (r$lag > 0) "response the next year" else "same year", use, use)))
+  observeEvent(input$linkPick, {
+    if (!identical(input$linkPick, auto_pick())) link_user_set(TRUE)
+  }, ignoreInit = TRUE)
+  sel_response <- reactive({
+    v <- input$linkPick %||% ""
+    if (!v %in% CASCADE_RESPONSES$response) v <- default_measure(grid())
+    v
+  })
+  sel_rows <- reactive({ lk <- links(); lk[lk$response == sel_response(), , drop = FALSE] })
+  sel_lead <- reactive({
+    d <- sel_rows(); d <- d[d$role == "lead", , drop = FALSE]
+    if (nrow(d)) d[1, , drop = FALSE] else NULL
+  })
+  pairs_for <- function(L) {
+    m <- LINK_PAIRS[LINK_PAIRS$site == L$site & LINK_PAIRS$response == L$response & LINK_PAIRS$role == L$role &
+                      LINK_PAIRS$driver == L$driver & LINK_PAIRS$lag == L$lag, , drop = FALSE]
+    m[order(m$response_year), , drop = FALSE]
+  }
+  sel_pairs <- reactive({
+    L <- sel_lead(); if (is.null(L)) return(NULL)
+    m <- pairs_for(L)
+    if (nrow(m)) m else NULL
+  })
+  # The chart card and the table of other stated drivers are shown only when
+  # there is something to draw or list.
+  output$linkHasPairs <- reactive(!is.null(sel_pairs()))
+  outputOptions(output, "linkHasPairs", suspendWhenHidden = FALSE)
+  output$linkHasSecond <- reactive(any(sel_rows()$role == "second"))
+  outputOptions(output, "linkHasSecond", suspendWhenHidden = FALSE)
+  readable <- function(L) !is.null(L) && L$tier %in% RESULT_TIERS && isTRUE(L$n >= 6L)
+  axis_unit <- function(k) switch(sig_unit(k),
+    "per 100 TN" = "per 100 trap-nights", "per trap-nt" = "per trap-night",
+    "DOY-anchored index" = "day-of-year index", "birds/point" = "birds per point count", sig_unit(k))
+  pair_words <- function(row, driver) if (nzchar(row$words)) row$words else fmt_val(row$x, driver)
+
+  # The card: the suite's three lines (climate_card_lines(), stored at build
+  # time), the same block whether the table states a driver or states none.
+  output$linkCard <- renderUI({
+    resp <- sel_response(); R <- reg_row(resp)
+    cd <- cards(); cd <- cd[cd$response == resp, , drop = FALSE]; req(nrow(cd) == 1L)
+    state <- as.character(cd$tier)
+    d <- sel_rows(); main <- d[d$role %in% c("lead", "none"), , drop = FALSE][1, , drop = FALSE]
+    src <- if (nzchar(main$source_label)) tagList(" ",
+      tags$b(if (identical(main$basis, "published study")) "Source: " else "Related: "),
+      if (nzchar(main$source_url))
+        tagList(tags$a(href = main$source_url, target = "_blank", rel = "noopener", .noWS = "after", main$source_label), ".")
+      else paste0(main$source_label, "."))
+    why <- if (identical(main$role, "none"))
+        p(class = "ec-why", tags$b("Basis: "), sprintf("%s.", main$basis), src)
+      else p(class = "ec-why", tags$b("Why this driver. "), sprintf("%s. ", sub("\\.$", "", main$reason)),
+             tags$b("Basis: "), sprintf("%s.", main$basis), src)
+    div(class = paste0("ec ec-climate st-rail-", state), role = "group",
+        `aria-label` = sprintf("%s at %s: %s", R$measure, input$site, tier_lab(state)),
+      div(class = "ec-eyebrow", tags$span(class = "ec-measure", R$measure),
+          tags$span(class = paste0("st-chip st-", state), tier_lab(state))),
+      p(class = "ec-clim-setting", cd$setting_line, cpop("setting")),
+      p(class = "ec-clim-line", cd$driver_line),
+      if (nzchar(cd$caveat_line)) p(class = "ec-clim-caveat", cd$caveat_line,
+                                    if (state %in% RESULT_TIERS) cpop("tier")),
+      if (nzchar(cd$confidence_line)) p(class = "ec-clim-conf", cd$confidence_line),
+      why)
   })
 
+  output$linkScatterHeader <- renderUI({
+    L <- sel_lead(); if (is.null(L)) return(NULL)
+    R <- reg_row(L$response)
+    p(class = "scatter-head", tags$b(driver_cell(L$label, L$lag)), " across, ",
+      tags$b(tolower(R$noun)), " up. Each label is the year the ", tolower(R$noun), " was measured.",
+      if (isTRUE(L$lag >= 1L)) cpop("lag"))
+  })
   output$linkScatter <- renderPlotly({
-    r <- sel_link(); if (is.null(r)) return(note_plot("No driver has enough overlapping years to plot"))
-    m <- lag_pairs(ann(), r$from, r$to, r$lag); if (!nrow(m)) return(note_plot("No overlapping years"))
-    tm <- TIER_META[[r$tier]]
-    md <- if (nrow(m) >= 7) "markers" else "markers+text"   # avoid year-label collision at n>=7
+    L <- sel_lead(); m <- sel_pairs(); req(!is.null(L), !is.null(m))
+    R <- reg_row(L$response)
+    narrow <- isTRUE((input$vw %||% 1200) < 760)
+    ok <- readable(L)
+    m$pos <- label_positions(m$x, m$y)   # close points put their years on different sides
     point_col <- if (is_dark()) "#43b8e8" else "#126c91"
     point_outline <- if (is_dark()) "#07131f" else "#ffffff"
-    fit_gold <- if (is_dark()) DDL$gold2 else "#755500"
-    fit_grey <- if (is_dark()) "#9aa6b2" else "#596777"
-    p <- plotly::plot_ly(m, x=~x, y=~y, type="scatter", mode=md,
-      customdata=~year,
-      marker=list(size=11, color=point_col, line=list(color=point_outline, width=1.5)),
-      hovertemplate=paste0("year %{customdata} · select for detail<br>",sig_label(r$from),"=%{x}<br>",sig_label(r$to),"=%{y}<extra></extra>"))
-    if (identical(md, "markers+text"))
-      p <- p %>% plotly::style(text=m$year, textposition="top center",
-        textfont=list(size=9, color=if(is_dark())"#9fb0c4" else "#53606d", family=APP_FONT_STACK))
-    # tier-matched fit line: GOLD only when the link clears the bar; thin GREY "shape only"
-    # for apparent/counter; OMITTED below n=6 (a slope on 5 points is theatre, not evidence)
-    if (r$n >= 6 && is.finite(r$r)) { fit <- stats::lm(y ~ x, data=m); xr <- range(m$x)
-      consistent <- identical(r$tier, "consistent")
-      p <- p %>% plotly::add_lines(x=xr, y=predict(fit, newdata=data.frame(x=xr)), inherit=FALSE,
-        line=list(color=if (consistent) fit_gold else fit_grey, width=2, dash="dot"), showlegend=FALSE, hoverinfo="skip") }
-    # On-figure box: r, n and the years only, so a screenshot carries its own support.
-    yr_rng <- range(m$year)
-    stat_txt <- if (is.finite(r$r))
-        sprintf("r = %+.2f   n = %d\n%d to %d", r$r, r$n, yr_rng[1], yr_rng[2])
-      else sprintf("n = %d   %d to %d", r$n, yr_rng[1], yr_rng[2])
-    tier_plot_col <- if (is_dark()) tm$col else tm$text_col
-    # The box sits in the top margin, above the plotted points.
-    anns <- list(list(x=0, y=1.02, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
-      text=gsub("\n","<br>", stat_txt), showarrow=FALSE, align="left",
-      font=list(size=12, color=tier_plot_col, family = APP_FONT_STACK),
-      bgcolor=if(is_dark())"rgba(20,30,45,0.72)" else "rgba(255,255,255,0.88)", bordercolor=tier_plot_col, borderwidth=1, borderpad=4))
-    if (!(r$n >= 6 && is.finite(r$r)))
-      anns <- c(anns, list(list(x=0.5, y=0.02, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
-        text="No trend line below 6 years; read the points, not a slope.", showarrow=FALSE,
-        font=list(size=10, color=if(is_dark())"#9fb0c4" else "#53606d"))))
-    sp <- p %>% theme_plotly() %>% plotly::layout(showlegend=FALSE, annotations=anns,
-      xaxis = list(title = list(text = sprintf("Driver: %s", sig_label(r$from)), standoff = 12), automargin = TRUE),
-      yaxis = list(title = list(text = sprintf("Response: %s", sig_label(r$to)), standoff = 14), automargin = TRUE), margin = list(l = 80, r = 20, t = 64, b = 50))
-    # One pin card per plotted year: both values, the effort behind each, and
-    # whether the year is one of the years behind this pairing's r.
-    a <- ann(); judged <- pair_id(r$from, r$to, r$lag) %in% JUDGED_IDS
-    enters <- if (nrow(m) != r$n) sprintf("Plotted; the stored pairing counts %d years", r$n)
-      else if (is.finite(r$r) && r$n >= 6) sprintf("Yes, one of the %d years behind r = %+.2f", r$n, r$r)
-      else sprintf("Yes, but %d years is too few to judge a direction", r$n)
+    fit_col <- if (is_dark()) "#9aa6b2" else "#596777"
+    lab_col <- if (is_dark()) "#c5d2e0" else "#3b4652"
+    x_unit <- sig_unit(L$driver); y_unit <- axis_unit(R$signal)
+    p <- plotly::plot_ly(m, x = ~x, y = ~y, type = "scatter", mode = "markers+text",
+      customdata = ~response_year, text = ~response_year, textposition = ~pos, cliponaxis = FALSE,
+      textfont = list(size = if (narrow) 10 else 11, color = lab_col, family = APP_FONT_STACK),
+      marker = list(size = 11, color = point_col, line = list(color = point_outline, width = 1.5)),
+      hovertemplate = paste0("<b>%{customdata}</b> · select for detail<br>", L$label,
+                             if (isTRUE(L$lag >= 1L)) " the year before" else "", ": %{x} ", x_unit,
+                             "<br>", R$noun, ": %{y:.1f} ", y_unit, "<extra></extra>"))
+    # A fitted line only with six or more year-pairs. Below that the points stand alone.
+    if (ok) { fit <- stats::lm(y ~ x, data = m); xr <- range(m$x)
+      p <- p %>% plotly::add_lines(x = xr, y = stats::predict(fit, newdata = data.frame(x = xr)), inherit = FALSE,
+        line = list(color = fit_col, width = 2, dash = "dash"), showlegend = FALSE, hoverinfo = "skip") }
+    # On-figure box, so a saved image carries its own support. No r under six.
+    stat_txt <- if (ok) sprintf("%s · %d %s · %d to %d", cascade_fmt_r(L$r), L$n, pairs_word(L$lag, L$n),
+                                min(m$response_year), max(m$response_year))
+      else sprintf("%d %s so far · six are needed", nrow(m), pairs_word(L$lag, nrow(m)))
+    tm <- TIER_META[[L$tier]]
+    box_col <- if (is_dark()) tm$col else tm$text_col
+    anns <- list(list(x = 0, y = 1.03, xref = "paper", yref = "paper", xanchor = "left", yanchor = "bottom",
+      text = stat_txt, showarrow = FALSE, align = "left",
+      font = list(size = if (narrow) 11 else 12, color = box_col, family = APP_FONT_STACK),
+      bgcolor = if (is_dark()) "rgba(20,30,45,0.72)" else "rgba(255,255,255,0.88)",
+      bordercolor = box_col, borderwidth = 1, borderpad = 4))
+    x_title <- sprintf("%s%s%s(%s)", L$label, if (isTRUE(L$lag >= 1L)) " the year before" else "",
+                       if (narrow) "<br>" else " ", x_unit)
+    y_title <- sprintf("%s%s(%s)", R$noun, if (narrow) "<br>" else " ", y_unit)
+    sp <- p %>% theme_plotly() %>% plotly::layout(showlegend = FALSE, annotations = anns,
+      xaxis = list(title = list(text = x_title, standoff = 12, font = list(size = if (narrow) 11 else 12.5)), automargin = TRUE),
+      yaxis = list(title = list(text = y_title, standoff = 10, font = list(size = if (narrow) 11 else 12.5)), automargin = TRUE),
+      margin = list(l = if (narrow) 62 else 80, r = if (narrow) 26 else 34, t = 62, b = if (narrow) 64 else 54))
+    # One pin card per plotted year, keyed by the year on the label.
+    a <- ann()
+    enters <- if (ok) sprintf("One of the %d %s behind %s", L$n, pairs_word(L$lag, L$n), cascade_fmt_r(L$r))
+      else "Plotted. Six are needed before a direction is read"
     cards <- stats::setNames(lapply(seq_len(nrow(m)), function(i) {
-      yr <- m$year[i]
-      drow <- a[a$year == yr, , drop = FALSE]; rrow <- a[a$year == yr + r$lag, , drop = FALSE]
-      list(x = m$x[i], y = m$y[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
-        c("Driver", sprintf("%s, %d: %s", sig_label(r$from), yr, fmt_val(m$x[i], r$from))),
-        c("Response", sprintf("%s, %d: %s", sig_label(r$to), yr + r$lag, fmt_val(m$y[i], r$to))),
-        c("Driver effort", support_text(r$from, drow) %||% "not recorded"),
-        c("Response effort", support_text(r$to, rrow) %||% "not recorded"),
-        c("In this pairing", enters),
-        c("Pairing", if (judged) "Judged" else "Context, never counted"))))
-    }), as.character(m$year))
+      ry <- m$response_year[i]; rrow <- a[a$year == ry, , drop = FALSE]
+      list(x = m$x[i], y = m$y[i], html = pin_card_html(sprintf("%d · %s", ry, input$site), list(
+        c(L$label, sprintf("%d: %s", m$year[i], pair_words(m[i, ], L$driver))),
+        c(R$noun, sprintf("%d: %s", ry, fmt_val(m$y[i], R$signal))),
+        c("Effort", support_text(R$signal, rrow) %||% "not recorded"),
+        c("In this test", enters))))
+    }), as.character(m$response_year))
     htmlwidgets::onRender(sp, "function(el, x, data){ el.on('plotly_click', function(d){
       if (d && d.points && d.points.length){ var yr = d.points[0].customdata;
-        if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('scatterYear', {year: yr, n: Math.random()}); } });
+        if (yr != null && window.Shiny && Shiny.setInputValue) Shiny.setInputValue('scatterYear', {year: yr, n: Math.random()}); } });
       if (window.cascadePinBind) window.cascadePinBind(el, data, 'scatter'); }",
-      data = list(cards = cards, sig = paste(input$site, r$from, r$to, r$lag, sep = "|")))
+      data = list(cards = cards, sig = paste(input$site, L$response, L$driver, L$lag, sep = "|")))
   })
-  # ---- the four plain lines under the scatter ----
-  output$scatterLines <- renderUI({
-    r <- sel_link(); if (is.null(r)) return(NULL)
-    m <- lag_pairs(ann(), r$from, r$to, r$lag)
-    example <- if (nrow(m)) {
-        e <- m[which.max(m$year), ]
-        sprintf("In %d at %s, %s was %s; %s %s was %s.", e$year, input$site,
-                plain_name(r$from), fmt_val(e$x, r$from),
-                if (r$lag > 0) sprintf("in %d,", e$year + r$lag) else "that year,",
-                plain_name(r$to), fmt_val(e$y, r$to))
-      } else sprintf("%s has no year with both values.", input$site)
-    prods <- unique(c(sig_product(r$from), sig_product(r$to)))
-    from_txt <- if (nrow(m)) sprintf("%s, %d to %d.", paste(prods, collapse = "; "), min(m$year), max(m$year))
-      else sprintf("%s.", paste(prods, collapse = "; "))
-    plain_lines(
-      shows = "One dot per year with both values: the driver across, the response up.",
-      example = example,
-      from = from_txt,
-      cannot = "Show cause. A slope on a handful of years is not evidence, and below six years no line is drawn.")
-  })
-  # ---- More numbers (inside the fold): what left the figure ----
-  output$scatterMore <- renderUI({
-    r <- sel_link(); if (is.null(r)) return(NULL)
-    num <- function(v, fmt) if (length(v) && is.finite(v)) sprintf(fmt, v) else "\u2013"
-    col <- function(nm) if (nm %in% names(r)) r[[nm]][1] else NA_real_
-    item <- function(lab, val) tags$tr(tags$th(scope = "row", lab), tags$td(val))
-    p_txt <- if (is.finite(r$p))
-        sprintf("%.3f (smallest possible with these years: %s)", r$p, num(col("p_floor"), "%.3f"))
-      else "\u2013"
-    ci_txt <- if (is.finite(r$lo)) sprintf("%+.2f to %+.2f", r$lo, r$hi) else "\u2013"
-    sens <- function(rn, nn, lab) item(lab,
-      if (is.finite(col(rn))) sprintf("r = %+.2f (n = %d)", col(rn), as.integer(col(nn))) else "\u2013")
-    tags$table(class = "inspect-tbl more-tbl",
-      tags$caption(class = "visually-hidden", "More numbers for the selected pairing"),
-      tags$tbody(
-        item("Permutation p", p_txt),
-        item("95% interval for r (block bootstrap)", ci_txt),
-        sens("r_detrended", "n_detrended", "After removing a straight-line year trend"),
-        sens("r_change", "n_change", "Year-to-year changes"),
-        sens("r_outcome_alt", "n_outcome_alt", "Additive green-up index"),
-        item("Bundle verdict", as.character(r$verdict))))
+  # The season in context: where the lowest and highest plotted seasons sit in the
+  # site's own Daymet record.
+  output$linkContext <- renderUI({
+    L <- sel_lead(); m <- sel_pairs(); if (is.null(L) || is.null(m)) return(NULL)
+    lo <- m[which.min(m$x), , drop = FALSE]; hi <- m[which.max(m$x), , drop = FALSE]
+    # "24 mm, the driest of 35 years" becomes "24 mm in 2020 (the driest of 35 years)".
+    placed <- function(row) {
+      w <- pair_words(row, L$driver)
+      if (grepl(", ", w, fixed = TRUE)) sprintf("%s in %d (%s)", sub(", .*$", "", w), row$year, sub("^[^,]*, ", "", w))
+      else sprintf("%s in %d", w, row$year)
+    }
+    p(class = "clim-note", tags$b("The season in context. "),
+      sprintf("In these years %s ran from %s to %s.", in_sentence(L$label), placed(lo), placed(hi)),
+      if (isTRUE(L$lag >= 1L)) sprintf(" Each is set against the %s of the year after.", tolower(reg_row(L$response)$noun)))
   })
   output$scatterYearPicker <- renderUI({
-    r <- sel_link(); if (is.null(r)) return(NULL)
-    m <- lag_pairs(ann(), r$from, r$to, r$lag)
-    yrs <- sort(unique(suppressWarnings(as.integer(m$year[is.finite(m$year)]))))
-    if (!length(yrs)) return(NULL)
+    m <- sel_pairs(); if (is.null(m)) return(NULL)
+    yrs <- sort(unique(m$response_year))
     selected <- scatterYear()
     div(class = "scatter-year-control",
-      selectInput("scatterYearPick", "Keyboard alternative: inspect a plotted driver year",
+      selectInput("scatterYearPick", "Keyboard alternative: inspect a plotted year",
         choices = c("Choose a year…" = "", stats::setNames(as.character(yrs), yrs)),
         selected = if (is.null(selected) || !selected %in% yrs) "" else as.character(selected),
         selectize = FALSE, width = "100%"))
   })
-
-  # ---- tap a scatter dot -> that year's full detail ----
+  # ---- select a plotted year -> that year's detail ----
   output$scatterDetail <- renderUI({
-    yr <- scatterYear(); r <- sel_link(); if (is.null(yr) || is.null(r)) return(NULL)
-    a <- ann(); drow <- a[a$year == yr, , drop = FALSE]; if (!nrow(drow)) return(NULL)
-    rrow <- a[a$year == (yr + r$lag), , drop = FALSE]
-    f <- function(v) if (length(v) == 0 || !is.finite(v)) "\u2013" else format(round(v, 1), big.mark = ",", trim = TRUE)
-    dv <- drow[[r$from]][1]; rv <- if (nrow(rrow)) rrow[[r$to]][1] else NA_real_
-    sigs <- LADDER_KEYS[vapply(LADDER_KEYS, function(k) length(drow[[k]]) && is.finite(drow[[k]][1]), logical(1))]
+    yr <- scatterYear(); L <- sel_lead(); m <- sel_pairs()
+    if (is.null(yr) || is.null(L) || is.null(m)) return(NULL)
+    row <- m[m$response_year == yr, , drop = FALSE]; if (!nrow(row)) return(NULL)
+    R <- reg_row(L$response); a <- ann(); arow <- a[a$year == yr, , drop = FALSE]
+    sigs <- setdiff(LADDER_KEYS, SIGNALS$key[SIGNALS$layer == "climate"])
+    sigs <- sigs[vapply(sigs, function(k) nrow(arow) == 1L && is.finite(arow[[k]][1]), logical(1))]
     div(id = "scatterDetailPanel", class = "scatter-detail", role = "region",
       tabindex = "-1", `aria-live` = "polite", `aria-atomic` = "true",
-      `aria-label` = sprintf("Details for driver year %d at %s", yr, input$site),
+      `aria-label` = sprintf("Details for %d at %s", yr, input$site),
       div(class = "sd-head", bs_icon("calendar-event"), tags$b(sprintf(" %d · %s", yr, input$site)),
         actionLink("clearScatter", bs_icon("x-lg"), class = "sd-clear",
                    title = "Close year detail", `aria-label` = "Close year detail")),
       div(class = "sd-pair",
-        span(class = "sd-driver", sprintf("%s = %s %s", sig_label(r$from), f(dv), sig_unit(r$from))),
-        bs_icon("arrow-right"),
-        span(class = "sd-resp", sprintf("%s = %s %s%s", sig_label(r$to), f(rv), sig_unit(r$to),
-          if (r$lag > 0) sprintf("  ·  %d", yr + r$lag) else ""))),
+        span(class = "sd-driver", sprintf("%s, %d: %s", L$label, row$year, pair_words(row, L$driver))),
+        span(class = "sd-resp", sprintf("%s, %d: %s", R$noun, yr, fmt_val(row$y, R$signal)))),
       div(class = "sd-sigs", lapply(sigs, function(k)
-        span(class = "sd-chip", tags$b(sig_label(k)), sprintf(" %s", f(drow[[k]][1]))))))
+        span(class = "sd-chip", tags$b(sig_label(k)), sprintf(" %s", fmt_val(arow[[k]][1], k))))))
   })
+  # Every driver stated for this measure here. A second driver is judged on the p
+  # corrected for all the drivers on the card and never says more than "suggestive".
+  output$linkDrivers <- renderUI({
+    d <- sel_rows(); d <- d[d$role %in% c("lead", "second"), , drop = FALSE]
+    if (!any(d$role == "second")) return(NULL)
+    p_num <- function(v) if (!is.finite(v)) "" else if (v < 0.001) "under 0.001"
+      else formatC(v, format = "f", digits = if (v < 0.1) 3 else 2)
+    row_ui <- function(i) { L <- d[i, ]
+      ok <- L$tier %in% RESULT_TIERS
+      tags$tr(
+        tags$td(`data-label` = "Driver", L$label),
+        tags$td(`data-label` = "Role", if (identical(L$role, "lead")) "expected main driver" else "second"),
+        tags$td(`data-label` = "Timing", if (isTRUE(L$lag >= 1L)) "the year before" else "same year"),
+        tags$td(`data-label` = "Pairs", if (is.finite(L$n)) as.character(L$n) else ""),
+        tags$td(`data-label` = "r", if (ok) sub("^r = ", "", cascade_fmt_r(L$r)) else tolower(sub(" \\(.*$", "", tier_lab(L$tier)))),
+        tags$td(`data-label` = "Corrected p", if (ok) p_num(L$p_adj) else ""),
+        tags$td(`data-label` = "Reads as", tags$span(class = paste0("st-chip st-", L$tier), tier_lab(L$tier))))
+    }
+    tagList(
+      tags$table(class = "inspect-tbl clim-table stack-tbl",
+        tags$caption(class = "visually-hidden", "Every weather driver stated for this measure at this site"),
+        tags$thead(tags$tr(tags$th(scope = "col", "Driver"), tags$th(scope = "col", "Role"),
+          tags$th(scope = "col", "Timing"), tags$th(scope = "col", "Pairs"), tags$th(scope = "col", "r"),
+          tags$th(scope = "col", "Corrected p"), tags$th(scope = "col", "Reads as"))),
+        tags$tbody(lapply(seq_len(nrow(d)), row_ui))),
+      p(class = "pt-note", "Corrected p counts every driver stated on this card. Only the expected main driver can be called supported; a second driver never says more than suggestive."))
+  })
+  output$linkNotes <- renderUI({
+    L <- sel_lead(); if (is.null(L) || L$tier %in% c("not_ready", "not_measured")) return(NULL)
+    R <- reg_row(L$response)
+    row <- function(lab, ...) div(class = "plain-row", tags$b(class = "plain-lab", lab), span(class = "plain-txt", ...))
+    tagList(
+      div(class = "plain-lines",
+        row("Number", R$ready_reason),
+        row("Years", "Every year with a value enters the test. Thinly sampled years, such as 2020 where NEON visited less, are not yet marked or left out here."),
+        row("Weather", weather_source_sentence()),
+        row("Cannot", "Show that the weather sets this number. r is a within-site number; do not compare it between sites.")),
+      div(class = "codebook-dl",
+        downloadButton("dlPairs", tagList(bs_icon("filetype-csv"), " These year-pairs (CSV)"), icon = NULL,
+                       class = "btn-outline-dark btn-sm")))
+  })
+  output$dlPairs <- downloadHandler(
+    filename = function() sprintf("%s-response-atlas-year-pairs.csv", input$site),
+    content = function(file) {
+      m <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+      hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s: the year-pairs behind every stated link at this site.", input$site),
+               "# year = the year of the weather window; response_year = the year the response was measured; x = the window's value; y = the yearly number.",
+               "# A link with fewer than six year-pairs is listed here and carries no correlation anywhere in the app.",
+               R_NOT_COMPARABLE)
+      writeLines(c(hdr, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(m, file, sep = ",", row.names = FALSE, append = TRUE, qmethod = "double"))
+    })
 
   # ---- QC-flag panel (§7 gold standard): ranked "verify, not wrong" flags for the
   # selected site, behind its own tab (clean by default, never in the Overview). Each
@@ -683,16 +758,8 @@ server <- function(input, output, session) {
   qc <- reactive({ req(input$site); cascade_qc(ann(), links(), SIGNALS, input$site) })
   qc_icon <- function(level) switch(level, high="exclamation-octagon-fill",
     warn="exclamation-triangle-fill", info="info-circle-fill", "check-circle-fill")
-
-  # The flag text comes from the build-time helper; map its old tab names and
-  # jargon to the words on screen without touching the hashed helper file.
-  qc_plain <- function(x) {
-    x <- gsub("on Across NEON", "on All sites", x, fixed = TRUE)
-    x <- gsub("Across NEON", "All sites", x, fixed = TRUE)
-    x <- gsub("vote-eligible", "judged", x, fixed = TRUE)
-    x <- gsub("context-only", "context", x, fixed = TRUE)
-    gsub("\u2014", ", ", x)
-  }
+  # House copy rule: no em dashes on screen or in an export.
+  qc_plain <- function(x) gsub("\\s*\u2014\\s*", ", ", x)
   output$qcFlags <- renderUI({
     q <- qc(); qf <- q$flags
     has_real <- length(qf) && !identical(qf[[1]]$level, "clean")
@@ -700,8 +767,8 @@ server <- function(input, output, session) {
     tagList(
       p(class="qc-cap-note qc-intro", "Each flag marks a value worth a second look, not an error. ",
         info_pop("Why these are flags, not bugs",
-          p("The atlas uses explicit QC choices: bounded non-left-censored green-up intervals with recurrent-species/composition gates, complete-month climate gates, the within-site MAD temperature filter, and the CI-spans-zero guard on “apparent” rows."),
-          p("This panel surfaces ", tags$b("where those rules bit"), " for the selected site, ranked worst-first, so a reader verifies a thin or missing value before reading too much into it."))),
+          p("The atlas applies stated rules: green-up years need enough recurrent species and plants that were not already active at the first visit, a stated driver needs six year-pairs before any direction is read, and some yearly numbers are held as not ready."),
+          p("This panel shows ", tags$b("where those rules bit"), " for the selected site, ranked worst-first, so a reader checks a thin or missing value before reading too much into it."))),
       div(class="qc-flags", lapply(qf, function(f){
         clickable <- !identical(f$level, "clean") && f$n > 0
         div(class = paste0("qc-flag qc-flag-", f$level, if (clickable) " qc-flag-click" else ""),
@@ -761,25 +828,170 @@ server <- function(input, output, session) {
       level <- if (length(f)) f[[1]]$level else "unknown"
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s data-quality flag: %s (level %s, %d row%s; verify, not wrong).",
                        input$site, title, level, nrow(st), if (nrow(st) == 1) "" else "s"),
-               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
+               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.")
+      writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(st, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
   output$dlQcReport <- downloadHandler(
     filename = function() sprintf("%s-response-atlas-qc.csv", input$site),
     content = function(file){ rep <- cascade_qc_report(ann(), links(), SIGNALS, input$site)
       if (is.null(rep)) rep <- data.frame(note="No data-quality flags at this site.")
-      # Same wording cleanup the screen gets (current tab names, no em dashes).
       for (col in intersect(c("flag", "detail"), names(rep))) rep[[col]] <- qc_plain(as.character(rep[[col]]))
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s data-quality review (verify, not wrong).", input$site),
-               "# Each flag is a value worth a second look, not automatically an error; review the documented QC rule and source record.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
+               "# Each flag is a value worth a second look, not automatically an error; review the documented QC rule and source record.")
+      writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(rep, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double")) })
 
-  # ---- top-bar Report: the focal site's report card (one self-describing CSV) ----
-  # Reuses the existing reactives/helpers: the verdict sentence, the annual signals,
-  # the registry-defined link scorecard, and the QC review. Sections are stacked in one
-  # file so the export is the site's whole story, not a single table.
+  # ---- the site's rows for a table: one per measure, the words on the first screen ----
+  measure_rows <- function(g, lk) {
+    do.call(rbind, lapply(seq_len(nrow(g)), function(i) {
+      r <- g[i, ]; R <- reg_row(r$response)
+      none <- lk[lk$response == r$response & lk$role == "none", , drop = FALSE]
+      data.frame(
+        Measure = R$measure,
+        `Expected main driver` = if (r$state == "none") "none stated" else driver_cell(r$label, r$lag),
+        Record = if (r$state %in% c("none", "not_measured")) "" else sprintf("%d %s", r$n, pairs_word(r$lag, r$n)),
+        Result = switch(r$state,
+          none = sprintf("No weather driver stated. %s.", if (nrow(none)) sub("\\.$", "", none$reason[1]) else "No reason recorded"),
+          too_few = "Too few years. Six are needed.",
+          not_measured = sprintf("The Atlas holds no yearly value for %s here.", R$plural),
+          not_ready = R$ready_reason,
+          sprintf("%s. %s, %s%s.", tier_lab(r$state), cascade_fmt_r(r$r), cascade_fmt_p(r$p),
+                  direction_note(r$state, r$direction))),
+        check.names = FALSE, stringsAsFactors = FALSE)
+    }))
+  }
+
+  # ---- ALL SITES: what the stated links show across NEON ----
+  # Every sentence is computed once at boot (NETWORK_LINES) from the bundle's
+  # pooled table, so the page, the report and the tests read the same strings.
+  # A row stated with low confidence is a count here and never carries a p.
+  output$networkPanel <- renderUI({
+    nl <- NETWORK_LINES
+    items <- function(x) tags$ul(class = "net-list", lapply(x, function(s) tags$li(paste0(cascade_cap(s), "."))))
+    block <- function(title, lines, note = NULL) if (length(lines)) div(class = "net-block",
+      tags$h4(class = "net-h", title), if (!is.null(note)) p(class = "net-note", note), items(lines))
+    tested <- lapply(nl$tested, function(t) div(class = "net-tested",
+      p(class = "pooled-headline", tags$b(t$headline), " ", t$detail, cpop("vote")),
+      p(class = "net-verdict", paste(c(t$verdict, t$against, t$waiting), collapse = " ")),
+      p(class = "net-setting", tags$b("By climate setting: "), sprintf("%s.", t$by_setting)),
+      if (identical(t$response, "greenup_doy")) p(class = "net-note",
+        "Green-up here is a timing index computed in the Atlas from NEON phenology visits. The pre-season window is the month green-up usually falls in at each site and the two months before it.")))
+    rs <- RESPONSE_SUMMARY
+    sum_row <- function(i) { r <- rs[i, ]
+      held <- r$sites_six == 0L && r$sites_not_ready > 0L
+      tags$tr(
+        tags$th(scope = "row", `data-label` = "Measure", r$measure),
+        tags$td(`data-label` = "Sites with a stated driver", sprintf("%d of %d", r$sites_lead, r$n_sites)),
+        tags$td(`data-label` = "With six or more year-pairs", if (held) "not ready" else as.character(r$sites_six)),
+        tags$td(`data-label` = "Went the stated way", if (r$sites_six > 0L) sprintf("%d of %d", r$sites_went, r$sites_six) else ""),
+        tags$td(`data-label` = "No weather driver leads", sprintf("%d of %d", r$sites_no_lead, r$n_sites)))
+    }
+    tagList(
+      if (length(tested)) tested,
+      if (!is.null(nl$only)) p(class = if (length(tested)) "net-only" else "pooled-headline", nl$only),
+      p(class = "net-only net-none", nl$none_line, " The table of stated drivers says so for those climate settings, and that is a result."),
+      p(class = "prereg-caveat", PRIOR_TABLE_STATUS),
+      block("Counted, not tested", nl$counted, "Three or four sites with six years: a count and no p."),
+      block("Named by site", nl$named, "The stated link, then the one or two sites with six years, each with its own result."),
+      block("Waiting for six years", nl$waiting, "The stated link. No site has six years yet."),
+      block("Stated with low confidence, not tested", nl$low,
+            "A count of sites only. These rows enter no tested verdict."),
+      block("Not ready", nl$not_ready, "The stated link. The yearly number is not yet the measure the row is written for, so nothing is counted."),
+      div(class = "net-block",
+        tags$h4(class = "net-h", "Every measure"),
+        tags$table(class = "inspect-tbl net-tbl stack-tbl",
+          tags$caption(class = "visually-hidden", "For each yearly measure: sites with a stated weather driver, sites with six or more year-pairs, sites that went the stated way, and sites where no weather driver leads"),
+          tags$thead(tags$tr(tags$th(scope = "col", "Measure"), tags$th(scope = "col", "Sites with a stated driver"),
+            tags$th(scope = "col", "With six or more year-pairs"), tags$th(scope = "col", "Went the stated way"),
+            tags$th(scope = "col", "No weather driver leads"))),
+          tags$tbody(lapply(seq_len(nrow(rs)), sum_row))),
+        p(class = "pt-note", "Went the stated way is a count of sites, whatever each site's own result, and it includes rows stated with low confidence.")))
+  })
+
+  # ---- ALL SITES: every site, every measure ----
+  # A cell shows how far the stated main driver's record goes and which way it
+  # went. r sits in the tooltip; the grid is never sorted or coloured by r.
+  GRID_WORD <- c(supported = "supported", suggestive = "suggestive", no_clear_link = "no clear link",
+                 opposite = "opposite", too_few = "too few years", none = "none stated",
+                 not_measured = "not measured", not_ready = "not ready")
+  grid_glyph <- function(state, direction) switch(state,
+    supported = "✓✓", suggestive = "✓", opposite = "✗", too_few = "…",
+    none = "∅", not_measured = "–", not_ready = "◐",
+    no_clear_link = switch(direction, "as stated" = "(✓)", "other way" = "(✗)", "(0)"), "")
+  MEASURE_SHORT <- c(mammal_cpue = "Mam", greenup_doy = "Grn", plant_richness_m2 = "Spp", plant_intro_pct = "Intr",
+                     beetle_activity = "Btl", mosq_activity = "Mosq", bird_index = "Bird")
+  output$scoreboard <- renderUI({
+    g <- SITE_GRID; req(nrow(g))
+    resp <- CASCADE_RESPONSES$response
+    sm <- SITE_META[, c("site", "setting", "setting_label"), drop = FALSE]
+    by_setting <- !identical(input$sbSort %||% "default", "abc")
+    sm <- if (by_setting) sm[order(sm$setting_label, sm$site), , drop = FALSE] else sm[order(sm$site), , drop = FALSE]
+    cell_for <- function(s, k) {
+      r <- g[g$site == s & g$response == k, , drop = FALSE]
+      R <- reg_row(k)
+      if (!nrow(r)) return(tags$td(class = "sb-cell"))
+      state <- as.character(r$state)
+      word <- if (identical(state, "no_clear_link") && nzchar(r$direction))
+        sprintf("no clear link, %s", if (identical(r$direction, "as stated")) "stated way" else if (identical(r$direction, "other way")) "other way" else "flat")
+        else GRID_WORD[[state]]
+      detail <- switch(state,
+        none = "No weather driver is stated for this climate setting.",
+        not_measured = sprintf("Expected main driver: %s. The Atlas holds no yearly value here.", driver_cell(r$label, r$lag)),
+        not_ready = sprintf("Expected main driver: %s. The yearly number is not ready to read.", driver_cell(r$label, r$lag)),
+        too_few = sprintf("Expected main driver: %s. %d %s so far; six are needed.", driver_cell(r$label, r$lag), r$n, pairs_word(r$lag, r$n)),
+        sprintf("Expected main driver: %s. %s over %d %s%s.", driver_cell(r$label, r$lag), cascade_fmt_r(r$r), r$n,
+                pairs_word(r$lag, r$n), direction_note(state, r$direction)))
+      ttl <- sprintf("%s · %s: %s. %s%s", s, R$measure, tier_lab(state), detail,
+                     if (identical(r$confidence, "low")) " Stated with low confidence." else "")
+      tags$td(class = paste0("sb-cell sb-clk st-", state), title = ttl, role = "button", tabindex = "0",
+        `aria-label` = paste(ttl, "Open this link."), `data-word` = word,
+        `data-shiny-input` = "sbCell", `data-shiny-value` = sprintf("%s|%s", s, k),
+        tags$span(class = "sb-g", `aria-hidden` = "true", grid_glyph(state, as.character(r$direction))),
+        tags$span(class = "sb-w", word))
+    }
+    row_for <- function(i) {
+      s <- sm$site[i]
+      tags$tr(tags$th(class = "sb-site", scope = "row",
+        tags$a(href = "#", class = "sb-sitelink", `data-shiny-input` = "goSite", `data-shiny-value` = s,
+          `aria-label` = sprintf("Open site %s", s), s),
+        if (!by_setting) tags$div(class = "sb-setting", sm$setting_label[i])),
+        lapply(resp, function(k) cell_for(s, k)))
+    }
+    rows <- if (by_setting) unlist(lapply(unique(sm$setting_label), function(lab) {
+        idx <- which(sm$setting_label == lab)
+        c(list(tags$tr(class = "sb-group", tags$th(scope = "colgroup", colspan = length(resp) + 1L,
+            sprintf("%s · %d site%s", lab, length(idx), if (length(idx) == 1L) "" else "s")))),
+          lapply(idx, row_for))
+      }), recursive = FALSE) else lapply(seq_len(nrow(sm)), row_for)
+    key <- function(state, glyph, text) tags$span(class = paste0("sb-key st-", state),
+      tags$span(class = "sb-g", `aria-hidden` = "true", glyph), " ", text)
+    tagList(
+      tags$table(class = "sb-table sb-grid",
+        tags$caption(class = "visually-hidden", "For each NEON site and yearly measure: how far the stated main driver's record goes and which way it went"),
+        tags$thead(tags$tr(tags$th(class = "sb-site", scope = "col", "Site"),
+          lapply(resp, function(k) { R <- reg_row(k)
+            tags$th(class = "sb-col", scope = "col", title = R$measure,
+              tags$span(class = "sb-h-long", sub(" per m²$", "", sub(" date$", "", R$measure))),
+              tags$span(class = "sb-h-short", `aria-hidden` = "true", MEASURE_SHORT[[k]])) }))),
+        tags$tbody(rows)),
+      div(class = "sb-legend", role = "group", `aria-label` = "What each cell means",
+        p(class = "sb-legend-h", "A stated main driver with six or more year-pairs"),
+        div(class = "sb-keyline",
+          key("supported", "✓✓", "supported at this site"), key("suggestive", "✓", "suggestive, not settled"),
+          key("no_clear_link", "(✓)", "no clear link, went the stated way"),
+          key("no_clear_link", "(✗)", "no clear link, went the other way"),
+          key("opposite", "✗", "opposite to expected")),
+        p(class = "sb-legend-h", "Four different kinds of empty cell"),
+        div(class = "sb-keyline",
+          key("none", "∅", "none stated: the table states no weather driver here, which is a result"),
+          key("too_few", "…", "too few years: under six year-pairs, waiting"),
+          key("not_measured", "–", "not measured here: the Atlas holds no yearly value"),
+          key("not_ready", "◐", "not ready: the yearly number is not yet per unit of effort"))),
+      p(class = "qc-cap-note", "Select a cell to open that link at that site. r is in each cell's tooltip; it is a within-site number, so the grid is never sorted or coloured by it."))
+  })
+
+  # ---- top-bar Report: the selected site's report (one self-describing CSV) ----
   output$dlReport <- downloadHandler(
     filename = function() sprintf("response-atlas-%s-report-card.csv", input$site),
     content = function(file){
@@ -787,42 +999,36 @@ server <- function(input, output, session) {
       row <- neon_sites[neon_sites$site == s, ]
       nm  <- if (nrow(row)) row$name[1] else s
       st  <- if (nrow(row)) row$state[1] else ""
-      sm  <- smatch(); lk <- links(); a <- ann()
-      f <- site_facts()
-      verdict <- paste(counts_line(f, s), judged_sentence(f))
+      lk <- links(); a <- ann(); f <- site_facts(); stg <- setting()
       con <- file(file, open = "w", encoding = "UTF-8")
       on.exit(close(con))
       writeLines(c(
-        sprintf("# NEON Cross-Product Response Atlas: site report card for %s (%s%s)", s, nm,
+        sprintf("# NEON Cross-Product Response Atlas: site report for %s (%s%s)", s, nm,
                 if (nzchar(st)) paste0(", ", st) else ""),
-        sprintf("# Heuristic site group: %s", site_blabel(s)),
+        sprintf("# Climate setting: %s", stg$fact),
+        sprintf("# Setting rule (from the 1991 to 2020 Daymet normals): %s", stg$rule),
         sprintf("# NEON domain: %s", if (nrow(row)) row$domain[1] else "unknown"),
-        sprintf("# Years on record: %d", nrow(a)),
-        sprintf("# Vote-eligible associations matching their stated direction: %s",
-                if (!is.na(sm$n) && sm$n > 0) sprintf("%d of %d (descriptive within-site tally; links are not independent)",
-                  sm$k, sm$n) else "too few overlapping years"),
-        sprintf("# Verdict: %s", verdict),
-        "# An educational synthesis tool. r-values are within-site only; never read as causation.",
+        sprintf("# %s", counts_line(f, s)),
+        sprintf("# %s", paste(summary_lines(), collapse = " ")),
+        "# The expected drivers are stated in the suite table before any test. A correlation here cannot show that weather sets a number.",
+        R_NOT_COMPARABLE,
         ""), con)
       writeLines(c(export_provenance(), ""), con)
-      # section 1: conditional site context and its denominators
+      writeLines("## Yearly measures and the weather driver stated for each", con)
+      suppressWarnings(utils::write.table(measure_rows(grid(), lk), con, sep = ",", row.names = FALSE, qmethod = "double"))
+      writeLines("", con)
+      writeLines("## Stated links at this site (one row per measure, role, driver and lag; no number under six year-pairs)", con)
+      suppressWarnings(utils::write.table(lk, con, sep = ",", row.names = FALSE, qmethod = "double"))
+      writeLines("", con)
       site_context <- SITE_META[SITE_META$site == s, , drop = FALSE]
       if (nrow(site_context)) {
         writeLines("## Site context (vegetation values are conditional on qualifying-record plots)", con)
         suppressWarnings(utils::write.table(site_context, con, sep = ",", row.names = FALSE, qmethod = "double"))
         writeLines("", con)
       }
-      # section 2: annual signals
       writeLines("## Annual signals (one row per year)", con)
       suppressWarnings(utils::write.table(a, con, sep = ",", row.names = FALSE, qmethod = "double"))
       writeLines("", con)
-      # section 3: link scorecard
-      if (!is.null(lk) && nrow(lk)) {
-        writeLines("## Direct-pair scorecard (within-site)", con)
-        suppressWarnings(utils::write.table(lk, con, sep = ",", row.names = FALSE, qmethod = "double"))
-        writeLines("", con)
-      }
-      # section 4: QC review (flags are prompts for review, not automatic errors)
       qcrep <- tryCatch(cascade_qc_report(a, lk, SIGNALS, s), error = function(e) NULL)
       if (!is.null(qcrep)) for (col in intersect(c("flag", "detail"), names(qcrep))) qcrep[[col]] <- qc_plain(as.character(qcrep[[col]]))
       writeLines("## Data-quality review (each flag is a prompt to inspect the source/support, not automatically an error)", con)
@@ -833,119 +1039,176 @@ server <- function(input, output, session) {
     })
 
   # ---- top-bar Report (.pdf): the same site story on paper ----
-  # Base graphics via atlas_report_pdf() in global.R: the hero tally, the signal
-  # table, the pairings at this site, the exploratory caveat and the build stamp.
+  # Base graphics via atlas_report_pdf() in global.R: the climate setting, the
+  # measures and their stated drivers, the signal table and the build stamp.
   report_pdf_blocks <- function(s) {
     row <- neon_sites[neon_sites$site == s, ]
     nm <- if (nrow(row)) row$name[1] else s
     st <- if (nrow(row)) row$state[1] else ""
-    a <- ann(); lk <- links(); f <- site_facts()
+    a <- ann(); lk <- links(); f <- site_facts(); stg <- setting(); wk <- site_weather_keys(lk)
     sig_rows <- do.call(rbind, lapply(c("climate", "phenology", "producer", "consumer"), function(L) {
-      ks <- SIGNALS$key[SIGNALS$layer == L & SIGNALS$key %in% LADDER_KEYS]
+      ks <- if (L == "climate") names(wk) else SIGNALS$key[SIGNALS$layer == L & SIGNALS$key %in% LADDER_KEYS]
       do.call(rbind, lapply(ks, function(k) {
         v <- a[[k]]; nf <- sum(is.finite(v)); if (nf < 1) return(NULL)
         yrs <- range(a$year[is.finite(v)])
-        data.frame(Layer = LAYER_META[[L]]$title, Signal = sig_label(k), Unit = sig_unit(k),
-                   Years = as.character(nf), Span = sprintf("%s to %s", yrs[1], yrs[2]),
+        data.frame(Layer = LAYER_META[[L]]$title, Signal = if (L == "climate") unname(wk[[k]]) else sig_label(k),
+                   Unit = sig_unit(k), Years = as.character(nf), Span = sprintf("%s to %s", yrs[1], yrs[2]),
                    stringsAsFactors = FALSE)
       }))
     }))
-    ids <- pair_id(lk$from, lk$to, lk$lag); judged <- ids %in% JUDGED_IDS
-    ord <- c(which(judged), which(!judged)[order(-lk$n[!judged])])
-    assoc <- data.frame(
-      Driver = vapply(ord, function(i) sig_label(lk$from[i]), character(1)),
-      Response = vapply(ord, function(i) sprintf("%s%s", sig_label(lk$to[i]), if (lk$lag[i] > 0) " (next year)" else ""), character(1)),
-      `Years (n)` = as.character(lk$n[ord]),
-      `Direction found` = ifelse(is.finite(lk$r[ord]), sprintf("r = %+.2f", lk$r[ord]), "-"),
-      `Reads as` = tier_words(lk$tier[ord]),
-      Counted = ifelse(judged[ord], "Judged", "Context"),
-      check.names = FALSE, stringsAsFactors = FALSE)
     m <- CASCADE$meta
     list(
       list(type = "title", text = "NEON Cross-Product Response Atlas: site report"),
       list(type = "p", font = 2, text = sprintf("%s · %s%s", s, nm, if (nzchar(st)) paste0(", ", st) else "")),
-      list(type = "p", text = paste(counts_line(f, s), judged_sentence(f))),
+      list(type = "p", font = 2, text = stg$fact),
+      list(type = "p", text = paste(c(summary_lines(), counts_line(f, s)), collapse = " ")),
       list(type = "note", text = paste(
-        "Exploratory, not preregistered: the pairings were chosen while exploring these data. Each row is a within-site association over a few years. It cannot show that weather drives plants",
-        "or that plants drive animals, and no row is a tested chain. Below six overlapping years no direction is judged.",
-        "Judged pairings count toward the cross-site summary; context pairings are shown and never counted.",
-        "Animal indices are relative within one site, not headcounts, and are not comparable across sites.")),
+        PRIOR_TABLE_STATUS,
+        "Each expected driver is stated for the site's climate setting before any test. A correlation over a few years cannot show that weather sets a number.",
+        "Under six year-pairs no correlation is shown. r is a within-site number and is not comparable between sites.",
+        "Every yearly number is a within-site index, not a headcount.")),
+      list(type = "h2", text = "Yearly measures and the weather driver stated for each"),
+      list(type = "table", df = measure_rows(grid(), lk), widths = c(1.4, 1.9, 0.9, 3.2), empty = "No measures at this site."),
       list(type = "h2", text = "What is measured here"),
       list(type = "table", df = sig_rows, widths = c(1.3, 2.4, 1.3, 0.7, 1.1), empty = "No signals with a value at this site."),
-      list(type = "h2", text = "Pairings at this site"),
-      list(type = "table", df = assoc, widths = c(1.6, 2.0, 0.8, 1.1, 1.8, 0.9), empty = "No pairings at this site."),
       list(type = "h2", text = "Build and sources"),
-      list(type = "p", text = sprintf("Bundle built from source state %s; snapshot ends %s (%s); schema %s; prior family %s (%s).",
+      list(type = "p", text = sprintf("Bundle built from source state %s; snapshot ends %s (%s); schema %s; table of stated drivers %s.",
                                       m$built_when, m$last_complete_year, m$last_complete_year_basis,
-                                      m$schema_version, m$prior_family_version, m$prior_family_status)),
+                                      m$schema_version, m$priors_version)),
       if (!is.null(ri <- source_release_info())) list(type = "p", text = paste0("Releases: ",
         paste(vapply(seq_len(nrow(ri)), function(i) sprintf("%s %s", tolower(ri$label[i]), release_text(ri[i, ])), character(1)),
               collapse = "; "), ".")),
       list(type = "p", text = paste0("Data: NEON ",
         paste(sprintf("%s (%s)", tolower(SOURCE_PRODUCTS$label), SOURCE_PRODUCTS$dpid), collapse = ", "),
-        "; climate from NEON ", paste(sprintf("%s (%s)", tolower(CLIMATE_PRODUCTS$label), CLIMATE_PRODUCTS$dpid), collapse = " and "),
-        ". NEON data are provided under CC BY 4.0. This is an independent tool, not endorsed by NEON, Battelle or the NSF.")))
+        ". ", weather_source_sentence(),
+        " NEON data are provided under CC BY 4.0. This is an independent tool, not endorsed by NEON, Battelle or the NSF.")))
   }
   output$dlReportPdf <- downloadHandler(
     filename = function() sprintf("response-atlas-%s-report-card.pdf", input$site),
     content = function(file) {
       s <- input$site
       atlas_report_pdf(file, report_pdf_blocks(s),
-        footer = sprintf("NEON Cross-Product Response Atlas · %s · built %s · exploratory, not causal",
+        footer = sprintf("NEON Cross-Product Response Atlas · %s · built %s · expected drivers, within-site only",
                          s, CASCADE$meta$built_when))
     })
 
   # ---- About ----
   output$aboutPanel <- renderUI({
     pr <- PRIORS
-    conf_badge <- function(c) {
-      col <- switch(c %||% "", strong="#1a6b35", moderate="#e0b43a", weak="#9c2931", "#53606d")
-      ink <- if (identical(c, "moderate")) "#2e2406" else "#ffffff"
-      tags$span(class="dt-chip", style=sprintf("background:%s;color:%s", col, ink), c %||% "n/a")
-    }
-    eligibility_badge <- function(ec) {
-      vote <- identical(as.character(ec), "all")
-      tags$span(class="dt-chip", style=sprintf("background:%s;color:#fff", if (vote) "#1a6b35" else "#53606d"),
-                if (vote) "Yes" else "No, context")
-    }
     about_fold <- function(icon, title, ...) tags$details(class = "picker-list about-fold",
       tags$summary(class = "picker-list-summary",
         tags$span(class = "pls-label", bs_icon(icon), " ", title),
         tags$span(class = "pls-chevron", bs_icon("chevron-down"))),
       div(class = "measured-body", ...))
-    # Each pairing is two rows: its facts, then its plain-English note across the
-    # full width (a note squeezed into a seventh column made the table ~3,800 px tall).
-    prow <- function(i){ r <- pr[i,]; arrow <- if (r$sign>0) "↑ more → more" else "↓ more → earlier/less"
-      tagList(
-        tags$tr(class="pr-row", tags$td(sig_label(r$from)), tags$td(sig_label(r$to)), tags$td(arrow),
-          tags$td(if (r$lag>0) sprintf("%d yr later", r$lag) else "same yr"),
-          tags$td(conf_badge(r$conf)), tags$td(eligibility_badge(r$expected_class))),
-        tags$tr(class="pr-note-row", tags$td(class="pr-note", colspan="6",
-          tags$span(class="visually-hidden", "In plain English: "),
-          gsub("\\s*\u2014\\s*", ", ", r$note)))) }
     gloss <- function(term, def) div(class="gloss-item", tags$b(term), tags$span(HTML(def)))
+    n_settings <- length(unique(SITE_META$setting))
+    tested <- POOLED[POOLED$display == "tested", , drop = FALSE]
+    n_lead <- sum(pr$tier == "lead"); n_none <- sum(pr$tier == "none"); n_second <- sum(pr$tier == "second")
+    # The table of stated drivers, one row per setting, measure and role.
+    setting_words <- stats::setNames(as.character(SETTINGS$setting_label), as.character(SETTINGS$setting))
+    setting_words <- setting_words[!duplicated(names(setting_words))]
+    set_lab <- function(id) { w <- unname(setting_words[id]); ifelse(is.na(w), id, w) }
+    # An early-green-up site, to show what the pre-season window can include.
+    clbj <- local({
+      v <- ANNUAL$greenup_doy[ANNUAL$site == "CLBJ"]; v <- v[is.finite(v)]
+      lab <- as.character(SITE_META$preseason_label[SITE_META$site == "CLBJ"])
+      if (length(v) && length(lab) == 1L && nzchar(lab))
+        sprintf(" At CLBJ the usual green-up is day %d and the window is %s.", as.integer(round(stats::median(v))), lab)
+      else ""
+    })
+    used <- pr[pr$setting %in% SITE_META$setting, , drop = FALSE]
+    used <- used[order(set_lab(used$setting), match(used$response, CASCADE_RESPONSES$response),
+                       match(used$tier, c("lead", "second", "none"))), , drop = FALSE]
+    drv_lab <- function(d) { hit <- match(d, SUITE_LINKS$driver)
+      if (identical(d, "temp_preseason")) "Pre-season temperature"
+      else if (!is.na(hit)) as.character(SUITE_LINKS$label[hit]) else if (nzchar(d)) sig_label(d) else "" }
+    prow <- function(i) { r <- used[i, ]
+      R <- reg_row(r$response)
+      tagList(
+        tags$tr(class = "pr-row",
+          tags$td(set_lab(r$setting), if (nzchar(r$site)) sprintf(" (%s only)", r$site)),
+          tags$td(R$measure),
+          tags$td(switch(r$tier, lead = "expected main driver", second = "second", none = "none stated")),
+          tags$td(if (identical(r$tier, "none")) "" else sprintf("%s%s", drv_lab(r$driver),
+                  if (isTRUE(as.integer(r$lag_years) >= 1L)) ", the year before" else "")),
+          tags$td(if (identical(r$tier, "none")) "" else if (identical(r$sign, "+")) "more, then higher or later"
+                  else "more, then lower or earlier"),
+          tags$td(r$confidence), tags$td(r$basis)),
+        tags$tr(class = "pr-note-row", tags$td(class = "pr-note", colspan = "7",
+          tags$span(class = "visually-hidden", "Reason: "), sprintf("%s.", sub("\\.$", "", r$reason)),
+          if (nzchar(r$waiting_for)) sprintf(" Waiting for %s.", sub("\\.$", "", r$waiting_for)))))
+    }
     div(class="about-wrap",
       div(class="about-card", h3("\U0001F517 What this is"),
-        p(HTML(paste0("The NEON Cross-Product Response Atlas puts annual weather, plant timing and animal counts from seven NEON products on one calendar, site by site. Each product has its own explorer in the suite: ",
+        p(HTML(paste0("The NEON Cross-Product Response Atlas shows each site's yearly numbers from seven NEON products beside the weather that the site's climate setting says should matter, and counts across sites how often each stated link went the stated way. NEON is the National Ecological Observatory Network, which measures the same things the same way at sites across the United States. Each product has its own explorer in the suite: ",
           paste(vapply(list(c("mammal", "small mammals"), c("plant", "plant diversity"), c("veg", "vegetation structure"),
                             c("phe", "plant phenology"), c("bird", "breeding birds"), c("mosq", "mosquitoes")),
                        function(k) as.character(suite_link(k[1], k[2])), character(1)), collapse = ", "),
-          " and ", as.character(suite_link("beetle", "ground beetles")), ". This one lines them up.")))),
+          " and ", as.character(suite_link("beetle", "ground beetles")), ".")))),
 
       div(class="about-card about-plain", h3(bs_icon("exclamation-triangle"), " What this can and cannot say"),
         tags$ul(
-          tags$li("It lines up annual weather, plant timing and animal counts from seven NEON products on one calendar."),
-          tags$li("It judges two pairings across sites, both temperature and green-up, and shows ten others for context."),
-          tags$li("The pairings, lags and seasons were chosen and revised while these data were explored; they are fixed for this build, and the app does not let a reader slide them."),
-          tags$li("It cannot show that weather drives plants or that plants drive animals, and no page is a tested chain."))),
+          tags$li("It shows seven yearly measures per site beside seasonal weather from Daymet."),
+          tags$li("It tests only the links stated in the suite's table of drivers, one site at a time, with the same test every product explorer uses. The Atlas holds no driver list of its own and picks nothing by its correlation."),
+          tags$li("It counts across sites how often each stated link went the stated way: one vote per site, and r is never compared between sites."),
+          tags$li(PRIOR_TABLE_STATUS),
+          tags$li("It cannot show that weather sets any of these numbers. Under six year-pairs it reads no direction at all."))),
+
+      div(class="about-card about-plain", h3(bs_icon("signpost-split"), " How the expected drivers are chosen"),
+        p(sprintf("Each site gets one climate setting, set by rule from its 1991 to 2020 Daymet normals: how much of evaporative demand a year's precipitation covers, how much of the year's rain falls in July to September or October to March, how many months stay below freezing. The %d sites here fall into %d settings.",
+                  nrow(SITE_META), n_settings)),
+        p(sprintf("For each setting and each yearly measure the suite's table (version %s) states an expected main driver, sometimes a second driver, or that no weather driver is expected. It holds %d rows: %d main drivers, %d second drivers and %d rows that state none. Each row gives its reason, its confidence (low, moderate or strong) and its basis.",
+                  CASCADE$meta$priors_version, nrow(pr), n_lead, n_second, n_none)),
+        p("A row that states no weather driver is a result. Forest mice follow the seed crop; a perennial understory does not turn over from year to year. The page shows those rows with the same weight as a row with a number."),
+        about_fold("table", "The table of stated drivers for the settings on this page",
+          tags$table(class="inspect-tbl priors-tbl",
+            tags$caption(class="visually-hidden", "The table of stated drivers: climate setting, measure, role, driver, direction, confidence and basis, each followed by its reason"),
+            tags$thead(tags$tr(tags$th(scope="col", "Climate setting"), tags$th(scope="col", "Measure"),
+              tags$th(scope="col", "Role"), tags$th(scope="col", "Driver"), tags$th(scope="col", "Stated direction"),
+              tags$th(scope="col", "Confidence"), tags$th(scope="col", "Basis"))),
+            tags$tbody(lapply(seq_len(nrow(used)), prow))),
+          div(class="codebook-dl",
+            downloadButton("dlPriors", tagList(bs_icon("filetype-csv"), " Table of stated drivers (CSV)"), icon = NULL,
+                           class="btn-outline-dark btn-sm")))),
+
+      div(class="about-card about-plain", h3(bs_icon("calculator"), " How far a result goes"),
+        gloss("Year-pair", "One year of the weather window set against one year of the yearly number. Where the driver is stated a year ahead, this year's rain is paired with next year's number."),
+        gloss("Too few years", "Under <b>six year-pairs</b> the points are shown and nothing else: no correlation, no line, no direction."),
+        gloss("The shuffle test", "With six or more, the yearly numbers are shuffled among their years 2,000 times. p is the share of shuffles whose correlation is at least as large as the one observed, counting the observed order as one of them, so p is never zero."),
+        gloss("No clear link", "p is 0.05 or more. The sign of r still says which way the record leans, and that sign is the site's one vote across sites."),
+        gloss("Suggestive, not settled", "p is under 0.05 in the stated direction. With this many sites, a p near 0.05 at one of them is expected by chance."),
+        gloss("Supported at this site", "Only an expected main driver can reach it: ten or more year-pairs, p under 0.01, a 95% interval clear of zero, and the same direction with the trend removed from both series."),
+        gloss("Opposite to expected", "p is under 0.05 and the direction is the reverse of the stated one."),
+        gloss("Corrected p", "Where a card states more than one driver, each p is also corrected for all of them. A second driver is read on the corrected p and never says more than suggestive.")),
+
+      div(class="about-card about-plain", h3(bs_icon("globe-americas"), " The count across sites"),
+        p("A stated link is one measure, one kind of driver (water, temperature or snow), one direction and one timing. The same link stated in several climate settings is one question, and each site answers it with its own setting's window."),
+        tags$ul(
+          tags$li("One vote per site: did r go the stated way. The size of r plays no part. An r of exactly zero abstains, and a site under six year-pairs does not vote."),
+          tags$li("A site votes only where the link is its setting's expected main driver, stated with moderate or strong confidence, on a yearly number that is ready to read, with a window that ends before or in the month the response is usually measured."),
+          tags$li("Five or more voting sites: an exact one-sided sign test, corrected (Holm) for every link tested this way. Three or four: the count only. One or two: the sites by name."),
+          tags$li("A link holds across sites only with a corrected p under 0.05, most sites going the same way with the trend removed, and most NEON domains going the same way. Sites in one domain share weather years, so the domain count guards against counting one pattern many times."),
+          tags$li("Rows stated with low confidence are shown as counts and are not tested. Their sign-test p values are in the pooled download only, marked exploratory.")),
+        if (nrow(tested)) p(sprintf("In this snapshot %s tested this way: %s.",
+          if (nrow(tested) == 1L) "one link is" else sprintf("%s links are", cascade_num_word(nrow(tested))),
+          paste(vapply(seq_len(nrow(tested)), function(i) sprintf("%s at %d of %d sites", tolower(tested$phrase[i]), tested$went[i], tested$sites_voting[i]), character(1)), collapse = "; "))),
+        p(tags$b("Green-up and pre-season temperature. "), "Until December 2026 this read 15 of 18 with NEON tower annual temperature. That number is retired, not corrected: the weather now comes from Daymet, which has no missing months, and the window is the pre-season."),
+        p("The pre-season window ends in the month green-up usually falls at the site and covers that month and the two before it, the window Menzel and others (2006) used. Where green-up falls early in its month, the window's last month includes days after green-up.", clbj),
+        p("Green-up is a timing index computed in the Atlas from NEON phenology visits, not a date published by the Plant Phenology explorer."),
+        p("NEON sampled less in 2020 and 2021. Beside each tested link the page gives the same count with 2020 left out and with both years left out. A site left with under six year-pairs does not vote in that count.")),
+
+      div(class="about-card about-plain", h3(bs_icon("cloud-sun"), " Where the weather comes from"),
+        p(weather_source_sentence(), " ",
+          tags$a(href = WEATHER_SOURCE$url, target = "_blank", rel = "noopener", WEATHER_SOURCE$url)),
+        p("Daymet is modelled from weather stations, so a value is an estimate for the 1 km cell, not a reading at the tower. Its snow values are modelled too. It replaced NEON's own tower and gauge series here because those have missing months at many sites, and a season with a missing month cannot be totalled.")),
 
       local({
         m <- CASCADE$meta; sp <- m$source_products
         about_fold("fingerprint", "Snapshot and provenance",
           p(HTML(sprintf("The displayed snapshot ends at <b>%s</b> (<code>%s</code>). Its deterministic source-state timestamp is <code>%s</code>.",
             m$last_complete_year, m$last_complete_year_basis, m$built_when))),
-          p(HTML(sprintf("Bundle schema <code>%s</code>; prior family <code>%s</code> (<b>%s</b>); source snapshot <code>%s</code>.",
-            m$schema_version, m$prior_family_version, m$prior_family_status,
+          p(HTML(sprintf("Bundle schema <code>%s</code>; table of stated drivers <code>%s</code> (checksum <code>%s</code>); climate bundle <code>%s</code> (checksum <code>%s</code>); source snapshot <code>%s</code>.",
+            m$schema_version, m$priors_version, m$priors_md5, m$climate_schema, m$climate_md5,
             m$source_snapshot_method %||% "recorded commits + verified input hashes"))),
           if (is.data.frame(sp) && nrow(sp)) tags$details(
             tags$summary(sprintf("Seven source commits · %d tracked RDS inputs", nrow(m$source_inputs))),
@@ -954,69 +1217,24 @@ server <- function(input, output, session) {
             p(class="qc-cap-note", "The full relative-path input hashes and local build-code fingerprints are stored in the downloadable bundle metadata and repeated in export headers."))
           else p(class="qc-cap-note", "Source provenance is unavailable; this should have failed the runtime contract."))
       }),
-      div(class="about-card about-plain", h3(bs_icon("signpost-split"), " Site groups"),
-        p("The dryland group is a keyword rule on the site's one-line description (desert, sagebrush or semi-desert), not a measured climate class. It can misgroup dry forests, semiarid grasslands and mixed sites.")),
 
       div(class="about-card about-plain", h3(bs_icon("chat-square-text"), " Plain words for the terms on screen"),
-        gloss("Green-up timing index", "A yearly index of when plants leafed out at a site, built from NEON phenology visits. Each species is centred on its own usual timing before species are averaged, so a smaller value means earlier than usual, not a calendar date. A data refresh can revise past values. NEON changed how often plants were observed during the record (fewer visits from March 2020 through 2021 because of COVID-19, one visit a week at gradient sites from August 2024, and core sites only from January 2026), so a change in visit frequency can move the index on its own."),
-        gloss("Lag", "A calendar offset. A <b>one-year lag</b> pairs this year's weather with <em>next</em> year's response. The lag states a proposed pathway; the data cannot prove it."),
+        gloss("Climate setting", sprintf("One of %d settings on this page, set by rule from the site's 30-year normals and never from its results. The rule and the numbers behind it are in each site's What is measured here.", n_settings)),
+        gloss("Expected main driver", "The weather window the table states for a measure in a climate setting, before any test. It stays expected until the record supports it."),
+        gloss("Green-up timing index", "A yearly index of when plants leafed out at a site, computed in the Atlas from NEON phenology visits. Each species is centred on its own usual timing before species are averaged, so a smaller value means earlier than usual, not a calendar date. A data refresh can revise past values. NEON changed how often plants were observed during the record (fewer visits from March 2020 through 2021 because of COVID-19, one visit a week at gradient sites from August 2024, and core sites only from January 2026), so a change in visit frequency can move the index on its own."),
         gloss(MAMMAL_UI$gloss_title, MAMMAL_UI$gloss_body),
         gloss("The timeline", "Each strip is one measurement layer, scaled to that signal's own average year: up is above average, down is below. Compare timing, not heights; stacking the strips does not test a chain.")),
 
-      about_fold("calculator", "For statisticians",
-      div(class="about-card about-plain", h3(bs_icon("calculator"), " The statistics"),
-        gloss("“Could this be luck?” (the circular-shift test)", "For each link we rotate the response over its full calendar grid, retaining missing years. That preserves order, annual spacing, and the gap pattern while breaking the original alignment. The exact finite floor is <b>1/(valid null shifts + 1)</b> and is reported for each link. This coarse p is transparency, not a per-site significance claim."),
-        gloss("The uncertainty band (95% CI)", "An indicative range from a circular moving-block bootstrap, which resamples contiguous wrapped year blocks to retain short-range temporal structure. With only ~6 years it is often <b>very wide</b>; it diagnoses instability rather than promising precision."),
-        gloss("“Too few years to judge”", "Below <b>6 overlapping years</b> we show the lined-up data but give <b>no verdict</b>; there isn't enough to tell signal from noise."),
-        gloss("The direction verdicts", "<b>Aligned</b> = points in the stated direction <em>and</em> the block-bootstrap interval excludes zero (a clean per-site direction, not significance). <b>Apparent</b> = same direction but the interval crosses zero. <b>No usable direction</b> = an effectively zero or undefined correlation; neither casts a vote. <b>Counter</b> = opposite direction. Across-site exact-binomial p-values are one-sided against 0.5 sign symmetry and shown raw plus Holm-adjusted for vote-eligible rows."),
-        gloss("Sign-match score", "Of the vote-eligible links with at least 6 years, how many point in the stated literature-motivated direction. Within one site this is a <b>descriptive tally only</b>, because links share years and variables. The cross-site sign screen gives one site vote to one current literature-motivated link at a time; its p-values remain exploratory because the family was not preregistered."),
-        p(class="qc-cap-note", bs_icon("info-circle"), " We never say a driver “causes” anything; a handful of yearly points cannot prove cause. These are exploratory direct-association screens, not proof of a mechanism or a trophic chain.")),
-
-      local({
-        meta <- CASCADE_META
-        gp <- if (!is.null(meta)) Filter(function(x) isTRUE(x$poolable), meta) else list()
-        div(class = "about-card about-plain", h3(bs_icon("graph-up-arrow"), " Companion screen: meta-analysis of temperature–green-up associations"),
-          p(HTML("The cross-site table uses an exact <b>binomial sign calculation</b> (how many sites agree in direction), with Holm adjustment across its current poolable family. For temperature&ndash;green-up rows meeting the five-site minimum, a <b>random-effects meta-analysis</b> summarizes per-site correlations. It is an exploratory effect-size sensitivity analysis, not evidence of a broader cascade and not a way to make the historically selected family confirmatory.")),
-          if (length(gp)) tags$ul(class = "meta-list", lapply(gp, function(r) { rma <- r$rma
-            ts <- r$trend_sensitivity; es <- r$estimator_sensitivity; ss <- r$spatial_sensitivity
-            sensitivity <- if (!is.null(ts) && !is.null(es) && !is.null(ss)) sprintf(
-              "; direction sensitivity: residuals %d/%d, consecutive changes %d/%d, additive green-up index %d/%d, NEON-domain majorities %d/%d%s",
-              ts$detrended$k, ts$detrended$sites, ts$change$k, ts$change$sites,
-              es$outcome_alt$k, es$outcome_alt$sites, ss$k_domain, ss$domains,
-              if (ss$domain_ties > 0) sprintf(" (+%d tied)", ss$domain_ties) else "") else ""
-            tags$li(HTML(sprintf("<b>%s &rarr; %s</b>: raw-level direction %s%s%s",
-              sig_label(r$from), sig_label(r$to), r$sign_match, sensitivity,
-              if (!is.null(rma)) sprintf(paste0(
-                "; REML + truncated Knapp&ndash;Hartung pooled r = %+.2f (95%% CI [%.2f, %.2f])",
-                "; 95%% prediction interval [%.2f, %.2f]; I&sup2; = %.0f%%",
-                "; raw one-sided p = %.3g; Holm p = %.3g (k = %d sites, df = %d)"),
-                rma$pooled_r, rma$ci_r[1], rma$ci_r[2], rma$pi_r[1], rma$pi_r[2],
-                rma$I2, rma$p_one_sided, rma$p_one_sided_holm, rma$k, rma$df)
-              else " (the validated companion contains no effect-size estimate for this row)"))) }))
-          else p(class = "qc-cap-note", bs_icon("info-circle"),
-            "No association met the companion meta-analysis eligibility contract in this snapshot."),
-          p(class = "qc-cap-note", "The prediction interval and heterogeneity lead interpretation; the directional p-values are secondary. The random-effects summary uses Knapp-Hartung inference with the ad hoc truncation, so its interval is never narrower than the standard random-effects interval, and Holm adjustment covers both eligible temperature-green-up rows. The Fisher-z sampling variance still assumes effectively independent paired years and does not model within-site serial dependence. The entire companion remains exploratory, is not a posterior probability, and does not upgrade any per-site verdict."),
-          p(class = "qc-cap-note", "March to May temperature is a same-season comparison, not a test of what triggers green-up: at every vote-eligible site the median green-up falls before May 1 (site medians from day 41 to day 119), so part of the window is weather after green-up."))
-      })),
-
-      div(class="about-card about-wide", h3(bs_icon("diagram-3"), " The twelve pairings"),
-        tags$table(class="inspect-tbl priors-tbl",
-          tags$caption(class="visually-hidden", "The twelve pairings, their expected direction, lag and whether each is counted, each followed by a note in plain English"),
-          tags$thead(tags$tr(tags$th(scope="col", "Driver"), tags$th(scope="col", "Response"),
-          tags$th(scope="col", "Stated direction"), tags$th(scope="col", "Lag"),
-            tags$th(scope="col", "Literature basis"), tags$th(scope="col", "Counted?"))),
-          tags$tbody(lapply(seq_len(nrow(pr)), prow))),
-        p(class="qc-cap-note", style="margin-top:8px", HTML("Sources: warmer-springs→earlier green-up · <b>Fu et al. 2015</b> (<i>Nature</i>), Richardson et al. 2013; rain→desert rodents (lagged, non-linear) · <b>Brown &amp; Ernest 2002</b>, Thibault et al. 2010; rain-timing · Zhang et al. 2021; dryland productivity~precipitation · Sala et al. 1988, Huxman et al. 2004, Knapp et al. 2017; the “green wave” · Merkle et al. 2016. A green-up→bird link is <b>deliberately omitted</b>: the mismatch literature is about timing-synchrony, not “later green-up → more birds.”"))),
-
       div(class="about-card", h3(bs_icon("database"), " Data and limits"),
-        p("Per-site annual signals assembled from seven sibling apps' bundles plus the NEON-tower climate overlays. ",
+        p("Each yearly number here is computed in the Atlas from the product explorers' bundles. ",
           tags$b(MAMMAL_UI$about_label), MAMMAL_UI$about_text,
-          tags$b("Temperature"), " is either a complete annual average or a complete March–May average. Neither is guaranteed to precede the green-up events it is paired with, so both are contemporaneous proxies rather than trigger measurements. ",
-          tags$b("Plant richness"), " is composition, not productivity. Beetle effort is observed only for catch-bearing events, so beetle indices are descriptive and cannot cast inferential votes. Other non-green-up links likewise remain contextual until their response windows, effort, and directional basis support stronger use."),
+          tags$b("Plant species"), " is held as not ready: the Atlas holds a raw species count, not species per 1 m² quadrat, and in the monsoon desert the stated driver is written for the spring survey, which the bundle does not mark. ",
+          tags$b("Ground beetles"), " are held as not ready: the trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. ",
+          tags$b("Years"), " with thin sampling are not yet marked or left out of any test here."),
         p(bs_icon("envelope"), " ", tags$a(href="mailto:desertdatalabs@gmail.com","desertdatalabs@gmail.com"))),
 
       div(class="about-card", h3(bs_icon("table"), " Codebook and downloads"),
-        p("Every signal, its units, how it's derived, and the n-gates, plus analysis-ready CSV exports."),
+        p("Every signal, its units, how it is derived and its gates, plus CSV exports."),
         uiOutput("codebook")),
 
       cascade_sources(),
@@ -1040,10 +1258,9 @@ server <- function(input, output, session) {
               tags$b(SOURCE_PRODUCTS$label[i]), " ",
               product_link(SOURCE_PRODUCTS$dpid[i]),
               rel_for(SOURCE_PRODUCTS$product[i]))),
-            tags$li(tags$b("Climate overlays"), " NEON tower ",
-              tolower(CLIMATE_PRODUCTS$label[1]), " ", product_link(CLIMATE_PRODUCTS$dpid[1]), " and ",
-              tolower(CLIMATE_PRODUCTS$label[2]), " ", product_link(CLIMATE_PRODUCTS$dpid[2]),
-              "(monthly summaries carried in the Small Mammals bundle)")),
+            tags$li(tags$b("Weather"), " ", WEATHER_SOURCE$name, ", ",
+              tags$a(href = WEATHER_SOURCE$url, target = "_blank", rel = "noopener", WEATHER_SOURCE$url),
+              sprintf(" · %d to %d, not a NEON product", WEATHER_SOURCE$years[1], WEATHER_SOURCE$years[2]))),
           p(class = "qc-cap-note", if (is.null(ri))
             "Each product page lists its releases and their DOIs. This snapshot does not record which release each product came from."
             else "Each product page lists its releases and their DOIs."))
@@ -1060,226 +1277,13 @@ server <- function(input, output, session) {
 
       suite_registry_card())
   })
-  # ---- SEASONAL CLIMATE reveal (the desert insight made visible) ----
-  output$seasonalPlot <- renderPlotly({
-    a <- ann(); req(nrow(a))
-    if (!is_desert(input$site)) return(note_plot("The winter/monsoon illustration is shown only for sites in the descriptive dryland-keyword group."))
-    d <- a[is.finite(a$precip_winter) | is.finite(a$precip_monsoon), c("year","precip_winter","precip_monsoon")]
-    if (!nrow(d)) return(note_plot("No seasonal precipitation reconstructed for this site yet."))
-    winter_col <- if (is_dark()) "#43b8e8" else "#126c91"
-    monsoon_col <- if (is_dark()) "#ffd24a" else "#7a5900"
-    # Each season's bars draw only the years that season has a value (no NA rows).
-    plotly::plot_ly() %>%
-      plotly::add_bars(data=d[is.finite(d$precip_winter), , drop=FALSE], x=~year, y=~precip_winter,
-                       name="Winter rain (Oct–Mar)", marker=list(color=winter_col)) %>%
-      plotly::add_bars(data=d[is.finite(d$precip_monsoon), , drop=FALSE], x=~year, y=~precip_monsoon,
-                       name="Monsoon rain (Jul–Sep)", marker=list(color=monsoon_col)) %>%
-      theme_plotly() %>% plotly::layout(barmode="group", legend=list(orientation="h", y=-0.22),
-        yaxis=list(title="precipitation (mm)"), xaxis=list(title="", dtick=1), margin=list(l=55,r=20,t=10,b=40))
-  })
-  # ---- Winter rain and monsoon rain: dryland sites only, no card elsewhere ----
-  output$seasonalCard <- renderUI({
-    if (!is_desert(input$site)) return(NULL)
-    a <- ann(); req(nrow(a))
-    rc <- function(from, to, lag) {
-      if (!all(c(from, to) %in% names(a))) return(list(r = NA_real_, n = 0L, years = integer(0)))
-      m <- lag_pairs(a, from, to, lag)
-      r <- if (nrow(m) >= 3) suppressWarnings(stats::cor(m$x, m$y)) else NA_real_
-      list(r = if (is.finite(r)) r else NA_real_, n = nrow(m), years = m$year)
-    }
-    ann_mam <- rc("precip", "mammal_cpue", 1); mon_mam <- rc("precip_monsoon", "mammal_cpue", 1)
-    show_r <- function(x) if (is.finite(x$r)) sprintf("r = %+.2f, n = %d", x$r, x$n)
-      else sprintf("n = %d, too few years for r", x$n)
-    reading <- if (is.finite(ann_mam$r) && is.finite(mon_mam$r)) {
-        better <- if (abs(mon_mam$r) > abs(ann_mam$r)) "the monsoon total fits better than the annual total"
-          else if (abs(mon_mam$r) < abs(ann_mam$r)) "the annual total fits better than the monsoon total"
-          else "the two totals fit about equally"
-        nmax <- max(ann_mam$n, mon_mam$n)
-        sprintf("At %s %s, but %d years is too few to call it.", input$site, better, nmax)
-      } else sprintf("At %s there are too few years with both values to compare the two totals.", input$site)
-    yrs_all <- c(ann_mam$years, mon_mam$years)
-    seas <- a[is.finite(a$precip_monsoon) | is.finite(a$precip_winter), , drop = FALSE]
-    ex <- if (nrow(seas)) seas[which.max(seas$year), ] else NULL
-    example <- if (is.null(ex)) sprintf("%s has no seasonal rain on record.", input$site)
-      else sprintf("In %d at %s, winter rain was %s and monsoon rain was %s.", ex$year, input$site,
-                   fmt_val(ex$precip_winter, "precip_winter"), fmt_val(ex$precip_monsoon, "precip_monsoon"))
-    card(
-      card_head("droplet-half", "Winter rain and monsoon rain"),
-      spin(plotlyOutput("seasonalPlot", height = "300px")),
-      div(class = "seasonal-cmps",
-        div(class = "seasonal-cmp",
-          div(class = "sc-title", "Rain, then small-mammal catch the next year"),
-          div(class = "sc-row", span(class = "sc-k", "Annual rain"), span(class = "sc-v", show_r(ann_mam))),
-          div(class = "sc-row", span(class = "sc-k", "Monsoon rain"), span(class = "sc-v", show_r(mon_mam))))),
-      p(class = "sc-reading", reading),
-      plain_lines(
-        shows = "Rain in two seasons, one pair of bars per year: winter (October to March) and monsoon (July to September).",
-        example = example,
-        from = sprintf("NEON tower weather; NEON small mammals (DP1.10072.001)%s.",
-                       if (length(yrs_all)) sprintf(", %d to %d", min(yrs_all), max(yrs_all)) else ""),
-        cannot = "Show that rain sets the catch. A short record can favour either total by chance."))
-  })
-
-  # ---- ALL SITES: the judged pairings across NEON (card X1) ----
-  # One headline line computed from POOLED, one bar per judged pairing, the
-  # statistics in a fold. Context pairings are never pooled and are not listed here.
-  plain_sig <- function(k) switch(k, temp = "annual temperature", temp_spring = "March to May temperature",
-    greenup_doy = "green-up timing", tolower(sig_label(k)))
-  cap1 <- function(x) paste0(toupper(substring(x, 1, 1)), substring(x, 2))
-  num_word <- function(n) if (n >= 1 && n <= 12) c("one","two","three","four","five","six","seven",
-    "eight","nine","ten","eleven","twelve")[n] else as.character(n)
-  lag_words <- function(lag) if (lag == 1) "next yr" else sprintf("%d yr later", lag)
-  output$pooledHeadline <- renderUI({
-    pl <- POOLED; if (!nrow(pl)) return(NULL)
-    judged <- if ("expected_class" %in% names(pl)) pl[pl$expected_class %in% "all", , drop = FALSE] else pl
-    poolable <- if ("poolable" %in% names(judged)) judged$poolable %in% TRUE else judged$sites >= 3L
-    rank <- judged[poolable, , drop = FALSE]; under <- judged[!poolable, , drop = FALSE]
-    prior_sign <- function(r) {
-      m <- PRIORS[PRIORS$from == r$from & PRIORS$to == r$to & PRIORS$lag == r$lag, , drop = FALSE]
-      if (nrow(m)) m$sign[1] else NA_real_
-    }
-    direction_words <- function(r) {
-      s <- prior_sign(r); down <- isTRUE(s < 0)
-      drv <- if (r$from %in% c("temp", "temp_spring")) "Warmer years" else sprintf("More %s", plain_sig(r$from))
-      rsp <- if (identical(r$to, "greenup_doy")) (if (down) "earlier green-up" else "later green-up")
-             else sprintf("%s %s", if (down) "less" else "more", plain_sig(r$to))
-      paste0(drv, ", ", rsp)
-    }
-    pair_words <- function(r) paste0(cap1(plain_sig(r$from)), " → ", plain_sig(r$to),
-      if (r$lag > 0) sprintf(" (%s)", lag_words(r$lag)) else "")
-    headline <- if (nrow(rank)) {
-      bits <- vapply(seq_len(nrow(rank)), function(i) { r <- rank[i, ]
-        if (i == 1) sprintf("at %d of the %d sites with enough years using %s", r$k, r$sites, plain_sig(r$from))
-        else sprintf("at %d of %d using %s", r$k, r$sites, plain_sig(r$from)) }, character(1))
-      joined <- if (length(bits) == 1) bits else
-        paste0(paste(bits[-length(bits)], collapse = ", "), ", and ", bits[length(bits)])
-      sprintf("%s: the direction fits %s.", direction_words(rank[1, ]), joined)
-    } else "Neither judged pairing has enough sites to pool in this snapshot."
-    rows <- lapply(seq_len(nrow(rank)), function(i) { r <- rank[i, ]
-      div(class = "pooled-row",
-        div(class = "pl-link", pair_words(r)),
-        div(class = "pl-bar-wrap", `aria-hidden` = "true",
-          div(class = "pl-bar", style = sprintf("width:%.0f%%", 100 * r$k / r$sites))),
-        div(class = "pl-stat", tags$b(sprintf("fits at %d of %d sites", r$k, r$sites))))
-    })
-    under_rows <- if (nrow(under)) div(class = "pooled-under", lapply(seq_len(nrow(under)), function(i) { r <- under[i, ]
-      div(class = "pooled-row pooled-underfloor",
-        div(class = "pl-link", pair_words(r)),
-        div(class = "pl-stat", span(class = "pl-notpool", sprintf("%d site%s, not poolable", r$sites, if (r$sites == 1) "" else "s"))))
-    })) else NULL
-    n_ctx <- sum(PRIORS$expected_class %in% "none")
-    count_of <- function(r, k, n, unit = "sites") {
-      if (!all(c(k, n) %in% names(r)) || !is.finite(r[[n]]) || r[[n]] <= 0) return("n/a")
-      sprintf("%d of %d %s", as.integer(r[[k]]), as.integer(r[[n]]), unit)
-    }
-    stat_rows <- lapply(seq_len(nrow(rank)), function(i) { r <- rank[i, ]
-      holm <- if ("p_holm" %in% names(r) && is.finite(r$p_holm)) sprintf("%.3f", r$p_holm) else "n/a"
-      dom <- count_of(r, "k_domain", "domains", "domains")
-      if (dom != "n/a" && "domain_ties" %in% names(r) && is.finite(r$domain_ties) && r$domain_ties > 0)
-        dom <- sprintf("%s (+%d tied)", dom, as.integer(r$domain_ties))
-      pair <- function(lab, val) tagList(tags$dt(lab), tags$dd(val))
-      div(class = "pooled-stats",
-        tags$h4(class = "ps-title", pair_words(r)),
-        tags$dl(class = "ps-list",
-          pair("Raw p", if (is.finite(r$p)) sprintf("%.3f", r$p) else "n/a"),
-          pair("Holm p", holm),
-          pair("Median r", if (is.finite(r$median_r)) sprintf("%+.2f", r$median_r) else "n/a"),
-          pair("Detrended", count_of(r, "k_detrended", "sites_detrended")),
-          pair("Consecutive change", count_of(r, "k_change", "sites_change")),
-          pair("Additive green-up", count_of(r, "k_outcome_alt", "sites_outcome_alt")),
-          pair("NEON-domain majority", dom)))
-    })
-    tagList(
-      p(class = "pooled-headline", tags$b(headline)),
-      p(class = "prereg-caveat", "Exploratory, not preregistered: the pairings were chosen while exploring these data."),
-      div(class = "pooled-list", rows),
-      under_rows,
-      p(class = "qc-cap-note", sprintf("%s other pairings are shown for context and never counted; the About tab lists them.",
-        cap1(num_word(n_ctx)))),
-      tags$details(class = "picker-list",
-        tags$summary(class = "picker-list-summary",
-          tags$span(class = "pls-label", bs_icon("calculator"), " The statistics"),
-          tags$span(class = "pls-chevron", bs_icon("chevron-down"))),
-        div(class = "measured-body",
-          stat_rows,
-          p(class = "qc-cap-note", "The exact binomial is one-sided against a 0.5 sign split and treats sites as independent. The family was chosen and revised while these data were explored, so these are exploratory screens, not preregistered tests."))))
-  })
-  # ---- ALL SITES: every site, every pairing (card X2) ----
-  output$scoreboard <- renderUI({
-    sl <- SUITE_LINKS; if (!nrow(sl)) return(p(class="qc-cap-note","The site table is unavailable; the data bundle needs a rebuild."))
-    pr <- PRIORS
-    judged_j  <- which(pr$expected_class %in% "all")
-    context_j <- which(!pr$expected_class %in% "all")
-    show_ctx  <- isTRUE(input$showContext)
-    col_j <- if (show_ctx) c(judged_j, context_j) else judged_j
-    plain_tier <- c(consistent = "Fits the expected direction", apparent = "Fits, but the range includes zero",
-      counter = "Runs the other way", neutral = "No direction", exploratory = "Too few years to judge",
-      insufficient = "Not testable here")
-    col_head <- function(j) {
-      lab <- sprintf("%s → %s", sig_abbr(pr$from[j]), tolower(sig_abbr(pr$to[j])))
-      if (pr$lag[j] > 0) lab <- sprintf("%s (%s)", lab, lag_words(pr$lag[j]))
-      tags$th(class = paste0("sb-col", if (j %in% context_j) " sb-col-ctx" else ""), scope = "col",
-        title = sprintf("%s → %s%s", sig_label(pr$from[j]), sig_label(pr$to[j]),
-                        if (j %in% context_j) ", context" else ", judged"), lab)
-    }
-    hd_judged  <- lapply(judged_j, col_head)
-    hd_context <- if (show_ctx) lapply(context_j, col_head) else NULL
-    sm <- SITE_META
-    sm$em <- vapply(sm$site, function(s){ d <- sl[sl$site==s & sl$expected %in% TRUE & sl$n>=6 & !is.na(sl$sign_match),]; sum(d$sign_match) }, numeric(1))
-    # testable-link count (the denominator behind em): judged links with n>=6 and a known sign
-    sm$ntest <- vapply(sm$site, function(s){ sum(sl$site==s & sl$expected %in% TRUE & sl$n>=6 & !is.na(sl$sign_match)) }, numeric(1))
-    # pairings with enough years: every pairing at the site with n >= 6
-    sm$nenough <- vapply(sm$site, function(s){ sum(sl$site==s & sl$n>=6, na.rm = TRUE) }, numeric(1))
-    sm <- switch(input$sbSort %||% "default",
-      abc      = sm[order(sm$site), , drop=FALSE],                       # A to Z
-      agree    = sm[order(-sm$em, -sm$ntest, sm$site), , drop=FALSE],     # most fits
-      sm[order(sm$biome_class, -sm$em, sm$site), , drop=FALSE])           # default: group, then most fits
-    cell_for <- function(s, j){
-      d <- sl[sl$site==s & sl$from==pr$from[j] & sl$to==pr$to[j] & sl$lag==pr$lag[j], , drop=FALSE]
-      ctx <- j %in% context_j
-      if (!nrow(d)) return(tags$td(class=paste0("sb-cell sb-na", if (ctx) " sb-dim" else "")))
-      tier <- d$tier[1]
-      ttl <- sprintf("%s · %s → %s: %s, %d year%s%s. %s", s, sig_label(pr$from[j]), sig_label(pr$to[j]),
-        if (tier %in% names(plain_tier)) plain_tier[[tier]] else tier, d$n[1], if (isTRUE(d$n[1] == 1)) "" else "s",
-        if (is.finite(d$r[1])) sprintf(", r = %+.2f", d$r[1]) else "",
-        if (ctx) "Context, never counted." else "Judged.")
-      # The glyph travels with the colour so the verdict is never colour-only.
-      gly <- switch(tier, consistent="✓", apparent="≈",
-                    neutral=if (is.finite(d$r[1])) "0" else "",
-                    counter="✗", exploratory="·", "")
-      cell_txt <- if (is.finite(d$r[1])) {
-        if (nzchar(gly)) sprintf("%s %+.2f", gly, d$r[1]) else sprintf("%+.2f", d$r[1])
-      } else gly
-      tags$td(class=paste0("sb-cell sb-clk sb-", tier, if (ctx) " sb-dim" else ""),
-        title=ttl,
-        role="button", tabindex="0", `aria-label`=paste(ttl, "Open this pairing."),
-        `data-shiny-input`="sbCell",
-        `data-shiny-value`=sprintf("%s|%s|%s|%d", s, pr$from[j], pr$to[j], pr$lag[j]),
-        cell_txt)
-    }
-    rowfor <- function(i){
-      s <- sm$site[i]
-      tags$tr(tags$th(class="sb-site", scope="row",
-        tags$a(href="#", class="sb-sitelink", `data-shiny-input`="goSite", `data-shiny-value`=s,
-          `aria-label`=sprintf("Open site %s", s), s),
-        tags$div(class="sb-biome", sm$biome_label[i])),
-        lapply(judged_j, function(j) cell_for(s, j)),
-        tags$td(class="sb-cell sb-count", sprintf("%d of %d", as.integer(sm$nenough[i]), nrow(pr))),
-        if (show_ctx) lapply(context_j, function(j) cell_for(s, j)))
-    }
-    rows <- lapply(seq_len(nrow(sm)), rowfor)
-    tagList(
-      tags$table(class="sb-table",
-        tags$caption(class="visually-hidden", "Direction found for each pairing at each NEON site"),
-        tags$thead(tags$tr(tags$th(class="sb-site", scope="col", "Site"), hd_judged,
-          tags$th(class="sb-col sb-col-count", scope="col", "Pairings with enough years"), hd_context)),
-        tags$tbody(rows)),
-      p(class="qc-cap-note sb-keyline", style="margin-top:10px",
-        HTML("<span class='sb-key sb-consistent'>✓ fits</span> <span class='sb-key sb-apparent'>≈ fits, but the range includes zero</span> <span class='sb-key sb-counter'>✗ runs the other way</span> <span class='sb-key sb-exploratory'>· too few years</span> <span class='sb-key sb-insufficient'>blank: not testable</span>")),
-      p(class="qc-cap-note", "Context columns are never counted."))
-  })
 
   # ---- DOWNLOADS (the suite's signature export funnel) ----
+  site_name <- function(s) { r <- neon_sites[neon_sites$site == s, ]; if (nrow(r)) r$name[1] else s }
+  LINK_EXPORT_NOTE <- c(
+    "# One row per site, measure (response), role, driver and lag. role = lead (expected main driver), second, or none (the table states no weather driver).",
+    "# n = year-pairs. r, p, p_adj, lo, hi and r_detrended are blank under six year-pairs and where the yearly number is not ready or not measured.",
+    "# vote = +1 when r went the stated way, -1 the other way, 0 flat; only an expected main driver with six or more year-pairs has one. vote_eligible marks the rows that may enter a tested count across sites.")
   output$dlAnnual <- downloadHandler(
     filename = function() sprintf("%s-response-atlas-annual.csv", input$site),
     content = function(file) {
@@ -1288,56 +1292,65 @@ server <- function(input, output, session) {
       # codebook is the source of truth, so a future builder field cannot be
       # silently omitted by a stale hand-maintained keep-vector here.
       cols <- c("year", CODEBOOK$key[CODEBOOK$key %in% names(a)])
-      hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s (%s), %s", input$site, site_blabel(input$site), if (nrow(neon_sites[neon_sites$site==input$site,])) neon_sites$name[neon_sites$site==input$site][1] else input$site),
+      hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s (%s), %s", input$site, site_slabel(input$site), site_name(input$site)),
                MAMMAL_UI$export_header,
-               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. precip_winter = Oct-Mar sum (year it ends); precip_monsoon = Jul-Sep sum.",
-               "# See the downloadable codebook in the About tab for units, NA semantics, and gates.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
+               sprintf("# %s", weather_source_sentence()),
+               "# A weather window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ends. temp_preseason is this site's own pre-season window.",
+               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.")
+      writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(a[, cols, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
   output$dlLinks <- downloadHandler(
-    filename = function() sprintf("%s-response-atlas-link-scorecard.csv", input$site),
+    filename = function() sprintf("%s-response-atlas-stated-links.csv", input$site),
     content = function(file) {
-      lk <- links(); keep <- intersect(c("from","to","lag","n","r","lo","hi","p","p_floor","n_null","series_span",
-        "r_detrended","n_detrended","sign_match_detrended","r_change","n_change","sign_match_change",
-        "r_outcome_alt","n_outcome_alt","sign_match_outcome_alt",
-        "prior_sign","sign_match","ci_excludes_zero","tier","verdict","expected","expected_class","conf","note"), names(lk))
-      hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s direct-pair scorecard. r is within-site only:", input$site),
-               "# expected=TRUE means vote-eligible at every supported site; expected_class=none means context-only at every site and excluded from pooling.",
-               "# r_detrended, r_change, and r_outcome_alt are descriptive trend/outcome-construction sensitivities; animal indices are not comparable in magnitude across sites.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
-      suppressWarnings(utils::write.table(lk[, keep, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
+      lk <- links()
+      hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s: the weather drivers stated for each yearly measure, and what the record shows.", input$site),
+               LINK_EXPORT_NOTE, R_NOT_COMPARABLE)
+      writeLines(c(hdr, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(lk, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
   output$dlSuite <- downloadHandler(
-    filename = function() "neon-response-atlas-scoreboard.csv",
+    filename = function() "neon-response-atlas-stated-links-all-sites.csv",
     content = function(file) {
-      keep <- intersect(c("site","domain","biome","biome_class","from","to","lag","n","r","lo","hi","p","p_floor",
-        "n_null","series_span","r_detrended","n_detrended","sign_match_detrended","r_change","n_change","sign_match_change",
-        "r_outcome_alt","n_outcome_alt","sign_match_outcome_alt",
-        "prior_sign","sign_match","ci_excludes_zero","tier","verdict","expected","expected_class","conf","note"), names(SUITE_LINKS))
-      hdr <- c("# NEON Cross-Product Response Atlas · cross-site scoreboard (every site × current build-locked direct pairing).",
-               "# expected=TRUE only for vote-eligible temperature–green-up rows; expected_class=none rows are context-only everywhere.",
-               "# Raw-level, detrended, consecutive-change, and alternate-green-up directions plus NEON domain membership are included; animal index magnitudes are not comparable across sites.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
-      suppressWarnings(utils::write.table(SUITE_LINKS[, keep, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
+      hdr <- c("# NEON Cross-Product Response Atlas · every site: the weather drivers stated for each yearly measure, and what the record shows.",
+               LINK_EXPORT_NOTE, R_NOT_COMPARABLE)
+      writeLines(c(hdr, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(SUITE_LINKS, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
-
   output$dlPooled <- downloadHandler(
-    filename = function() "neon-response-atlas-pooled-direction-tests.csv",
+    filename = function() "neon-response-atlas-count-across-sites.csv",
     content = function(file) {
-      keep <- intersect(c("from", "to", "lag", "expected_class", "sites", "k", "median_r",
-                          "sites_detrended", "k_detrended", "sites_change", "k_change",
-                          "sites_outcome_alt", "k_outcome_alt",
-                          "domains", "k_domain", "domain_ties",
-                          "p", "p_holm", "p_fdr", "poolable"), names(POOLED))
+      # Beside each tested link: the same count with the thin-sampling years left out.
+      pl <- POOLED
+      for (set in names(attr(CASCADE_META, "leave_out"))) {
+        went <- voting <- under <- rep(NA_integer_, nrow(pl))
+        for (x in CASCADE_META) {
+          i <- which(pl$unit == x$unit & pl$display == "tested")
+          lo <- x$leave_out[[set]]
+          if (length(i) == 1L && !is.null(lo)) { went[i] <- lo$went; voting[i] <- lo$voting; under[i] <- lo$under_six }
+        }
+        pl[[paste0("went_without_", set)]] <- went
+        pl[[paste0("voting_without_", set)]] <- voting
+        pl[[paste0("under_six_without_", set)]] <- under
+      }
       hdr <- c(
-        "# NEON Cross-Product Response Atlas · one-raw-level-vote-per-site exact-binomial direction screens.",
-        "# p = raw one-sided exact-binomial p; p_holm = familywise adjustment; p_fdr = Benjamini-Hochberg adjustment across poolable current associations.",
-        "# Residual, consecutive-change, alternate-green-up, and NEON-domain-majority counts are descriptive sensitivities, not additional p-values; tied domains abstain.",
-        "# expected_class=none rows are context-only by design and excluded from pooling; they are not merely below the site-count floor.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
-      suppressWarnings(utils::write.table(POOLED[, keep, drop=FALSE], file, sep=",", row.names=FALSE,
-                                          append=TRUE, qmethod="double"))
+        "# NEON Cross-Product Response Atlas · the count across sites: one row per stated link (measure, kind of driver, direction, timing) and class.",
+        "# One vote per site: did r go the stated way. went / sites_voting is the count. p_sign = exact one-sided sign test, only for a link with five or more voting sites; p_holm = corrected across the family_size links tested this way.",
+        "# p_exploratory: the same sign test for rows stated with low confidence. EXPLORATORY ONLY: these rows enter no tested verdict and the page does not print this p.",
+        "# went_detrended and domains_went are counts beside the verdict and carry no p. The went_without_ columns repeat the count with those response years left out (NEON sampled less in 2020 and 2021); a site left with under six year-pairs does not vote.",
+        sprintf("# %s", PRIOR_TABLE_STATUS),
+        R_NOT_COMPARABLE)
+      writeLines(c(hdr, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(pl, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
+    })
+  output$dlPriors <- downloadHandler(
+    filename = function() sprintf("neon-suite-stated-drivers-%s.csv", CASCADE$meta$priors_version),
+    content = function(file) {
+      hdr <- c(sprintf("# NEON Explorer Suite · the table of stated drivers, version %s, as carried in the climate bundle this Atlas was built from.", CASCADE$meta$priors_version),
+               "# tier = lead (expected main driver), second, or none (no weather driver is stated). A blank site means the row holds for every site in the setting.",
+               sprintf("# %s", PRIOR_TABLE_STATUS))
+      writeLines(c(hdr, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(PRIORS, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
 
   output$dlCodebook <- downloadHandler(
@@ -1347,8 +1360,9 @@ server <- function(input, output, session) {
       hdr <- c("# NEON Cross-Product Response Atlas · data codebook (every emitted signal, its unit, NA-semantics, and n-gate).",
                "# Generated from the actual exported keep-vector, so it cannot drift from the columns the app emits.",
                "# na_meaning = the QC gate that produces an NA cell; n_gate = the per-signal coverage gate.",
-               "# Source: NEON multi-product synthesis (DP1.10072.001, DP1.10003.001, DP1.10058.001, DP1.10098.001, DP1.10055.001, DP1.10043.001, DP1.10022.001, DP1.00002.001, DP1.00044.001), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); aggregated and derived by this app.", "")
-      writeLines(c(hdr[seq_len(length(hdr) - 1L)], export_provenance(), ""), file)
+               sprintf("# Source: NEON multi-product synthesis (%s), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); weather from %s (%s); aggregated and derived by this app.",
+                       paste(SOURCE_PRODUCTS$dpid, collapse = ", "), WEATHER_SOURCE$name, WEATHER_SOURCE$url))
+      writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(cb, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
 
@@ -1366,23 +1380,23 @@ server <- function(input, output, session) {
           tags$th(scope="col", "unit"), tags$th(scope="col", "“more” ="))),
         tags$tbody(rows)),
       tags$ul(class="codebook-notes",
-        tags$li(HTML("<b>precip</b> = annual total mm and <b>temp</b> = annual mean &deg;C; both require all <b>12 distinct months</b>. The export preserves <code>precip_n_months</code>/<code>temp_n_months</code>; a within-site MAD filter can additionally NA an implausible temperature year.")),
-        tags$li(HTML("<b>precip_winter</b> = Oct&ndash;Mar sum keyed to the year it ENDS (6 of 6 months). <b>precip_monsoon</b> = Jul&ndash;Sep sum (3 of 3). <b>temp_spring</b> = Mar&ndash;May mean (3 of 3). Reconstructed from the monthly NEON-tower overlays.")),
-        tags$li(HTML("<b>greenup_doy</b> is a legacy key for a full-precision, DOY-anchored composition-adjusted timing index, not a pooled observed date. Left-censored earliest records are excluded; retained species need &ge;3 bounded individual midpoint estimates in &ge;3 years. The connected, species-centered/equal-species annual index needs &ge;2 recurrent species and therefore at least 6 contributors. <b>greenup_doy_additive</b> fits an unweighted species+year model over the same eligible cells as an alternate method; it is a sensitivity field, not a second timeline signal. Both are retrospective full-panel standardizations: a refresh can revise historical values when the eligible species&times;year panel changes. Censoring, exclusions, contributor/species support, reference, interval-width diagnostics, and snapshot hashes are exported.")),
+        tags$li(HTML(sprintf("<b>Weather windows</b> (<code>precip_*</code>, <code>temp_*</code>, <code>swe_max_mm</code>, <code>melt_doy</code>) are %s values at the site's coordinates, %d to %d: totals in mm, means in &deg;C. A window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ENDS. <b>temp_preseason</b> is the mean over the month green-up usually falls in at the site and the two before it, so its months differ by site. Snow values are modelled.",
+                             htmlEscape(WEATHER_SOURCE$name), WEATHER_SOURCE$years[1], WEATHER_SOURCE$years[2]))),
+        tags$li(HTML("<b>greenup_doy</b> is a legacy key for a full-precision, DOY-anchored composition-adjusted timing index computed in the Atlas, not a pooled observed date. Left-censored earliest records are excluded; retained species need &ge;3 bounded individual midpoint estimates in &ge;3 years. The connected, species-centered/equal-species annual index needs &ge;2 recurrent species and therefore at least 6 contributors. <b>greenup_doy_additive</b> fits an unweighted species+year model over the same eligible cells as an alternate method; it is a sensitivity field, not a second timeline signal. Both are retrospective full-panel standardizations: a refresh can revise historical values when the eligible species&times;year panel changes. Censoring, exclusions, contributor/species support, reference, interval-width diagnostics, and snapshot hashes are exported.")),
         tags$li(HTML(MAMMAL_UI$codebook_note)),
-        tags$li(HTML("<b>plant_richness</b> = observed species count: an effort-sensitive COMPOSITION signal, not productivity; <code>plant_n_plots</code>/<code>plant_n_sampling_units</code> expose effort and richness-based links are excluded from inferential tallies unless standardized. <b>plant_intro_pct</b> counts only canonical introduced (<code>I</code>) cover; ambiguous <code>NI</code> is unknown, not introduced. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity; it remains context-only.")),
-        tags$li(HTML("<b>bird_index</b> = detected cluster size per observed point-count visit after excluding flyovers; zero-detection visits may be absent. Mosquito activity has a complete effort calendar but is annual rather than season-window matched. Beetle effort includes catch-bearing events only, so its outcome-conditioned denominator is not a valid CPUE series; all three remain descriptive here.")),
+        tags$li(HTML("<b>plant_richness</b> = observed species count: an effort-sensitive COMPOSITION signal, not productivity and not species per 1 m&sup2; quadrat, so the stated plant-species drivers are held as not ready; <code>plant_n_plots</code>/<code>plant_n_sampling_units</code> expose effort. <b>plant_intro_pct</b> counts only canonical introduced (<code>I</code>) cover; ambiguous <code>NI</code> is unknown, not introduced. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity.")),
+        tags$li(HTML("<b>bird_index</b> = detected cluster size per observed point-count visit after excluding flyovers; zero-detection visits may be absent. Mosquito activity has a complete effort calendar but is annual rather than season-window matched. Beetle effort includes catch-bearing events only, so its outcome-conditioned denominator is not a valid CPUE series and the stated beetle drivers are held as not ready.")),
         if (VEG_EVENT_SHAPED)
           tags$li(HTML("<b>Conditional woody structure</b> (per site, not annual) is the mean live basal area m&sup2;/ha over plots whose selected survey has a qualifying live stem. Each plot contributes its latest usable NEON survey, and its stems are divided by that survey's own sampled area. <code>veg_n_plots</code>, <code>veg_area_eligible_plots</code>, and <code>veg_record_plots</code> expose its denominator, and <code>veg_event_year_min</code> to <code>veg_event_year_max</code> give the survey years. The Atlas keeps the conditional estimand: plots whose selected survey has no qualifying live stem, including NEON-recorded absences, are left out rather than counted as zero; this is not a site-wide stock or productivity rate."))
         else
           tags$li(HTML("<b>Conditional woody structure</b> (per site, not annual) is the mean live basal area m&sup2;/ha among plots containing qualifying records. <code>veg_n_plots</code>, <code>veg_area_eligible_plots</code>, and <code>veg_record_plots</code> expose its denominator. Because the source cannot distinguish sampled-zero from unsampled plots, zero-stem and unobserved plots are not imputed; this is not a site-wide stock or productivity rate.")),
-        tags$li(HTML("<b>n-gates:</b> &lt;3 yrs &rarr; no comparison; 3&ndash;5 &rarr; exploratory; &ge;6 &rarr; circular-shift p + circular block-bootstrap interval + a direction verdict. Only the two temperature–green-up rows are judged, at every supported site; context rows never pool. Raw-level exact-binomial p-values are shown with Holm adjustment plus detrended, consecutive-change, and outcome-estimator direction sensitivities.")),
-        tags$li(HTML("<b>NA semantics:</b> a blank/NA cell is never a zero; it means the signal failed its documented coverage/composition gate that year (for example, an incomplete climate window, too few recurrent green-up species, or no trapping effort). The downloadable codebook CSV documents every rule."))),
+        tags$li(HTML("<b>Year-pair gates:</b> under 6 year-pairs no correlation is shown anywhere. With 6 or more a stated driver gets r, a shuffle-test p, a 95% interval and r with the trend removed. Supported needs an expected main driver, 10 or more year-pairs, p under 0.01, an interval clear of zero and the same direction with the trend removed.")),
+        tags$li(HTML("<b>NA semantics:</b> a blank/NA cell is never a zero; it means the signal failed its documented coverage/composition gate that year (for example, too few recurrent green-up species, or no trapping effort). The downloadable codebook CSV documents every rule."))),
       div(class="codebook-dl",
         downloadButton("dlAnnual", tagList(bs_icon("filetype-csv"), " This site's annual data"), icon = NULL, class="btn-outline-dark btn-sm"),
-        downloadButton("dlLinks",  tagList(bs_icon("filetype-csv"), " This site's link scorecard"), icon = NULL, class="btn-outline-dark btn-sm"),
+        downloadButton("dlLinks",  tagList(bs_icon("filetype-csv"), " This site's stated links"), icon = NULL, class="btn-outline-dark btn-sm"),
         downloadButton("dlCodebook", tagList(bs_icon("filetype-csv"), " Codebook (every signal, unit, NA-rule)"), icon = NULL, class="btn-outline-dark btn-sm"),
-        tags$span(class="codebook-dl-note", "(the full cross-site CSV is on the All sites tab)")))
+        tags$span(class="codebook-dl-note", "(the all-sites CSVs are on the All sites tab)")))
   })
 
   # A site link (the browse list, the All sites table) selects that site and opens This site.
@@ -1393,23 +1407,24 @@ server <- function(input, output, session) {
     focus_after_update(tab = "site")
   })
 
-  # ---- All sites: a table cell opens that pairing at that site on One pairing ----
+  # ---- All sites: a grid cell opens that measure at that site on One link ----
   observeEvent(input$sbCell, {
     parts <- strsplit(input$sbCell %||% "", "|", fixed = TRUE)[[1]]
-    if (length(parts) != 4) return()
-    s <- parts[1]
-    if (!s %in% neon_sites$site) return()
-    updateSelectInput(session, "site", selected = s)
-    updateTabsetPanel(session, "tabs", selected = "pairing")
-    updateSelectInput(session, "pairing", selected = paste(parts[2], parts[3], parts[4], sep = "|"))
-    focus_after_update(tab = "pairing")
+    if (length(parts) != 2) return()
+    if (!parts[1] %in% ALL_SITES || !parts[2] %in% CASCADE_RESPONSES$response) return()
+    link_user_set(TRUE)
+    updateSelectInput(session, "site", selected = parts[1])
+    updateSelectInput(session, "linkPick", selected = parts[2])
+    updateTabsetPanel(session, "tabs", selected = "link")
+    focus_after_update(tab = "link")
   })
   observeEvent(input$help, showModal(modalDialog(easyClose = TRUE,
     title = tagList(bs_icon("question-circle"), " How to read this"),
     tags$ul(
       tags$li(tags$b("Pick a site."), " On This site, choose a NEON site from the list or browse them by name."),
-      tags$li(tags$b("Read the timeline."), " Each strip is one kind of record, year by year; up means above that record's own average year."),
-      tags$li(tags$b("Open one pairing."), " One pairing puts one weather record against one plant or animal record, one dot per year."),
-      tags$li(tags$b("See all sites."), " All sites shows how the two temperature and green-up pairings came out at every site.")),
+      tags$li(tags$b("Read its climate setting."), " The first line says what kind of climate the site has. That setting, not the site's results, decides which weather is expected to matter for each yearly measure."),
+      tags$li(tags$b("Read the rows."), " Each yearly measure has a weather driver stated in advance, or a stated reason why none is expected. Both are results."),
+      tags$li(tags$b("Open one link."), " One link shows the years behind a row, one labelled dot per year. Under six year-pairs there is no correlation to read."),
+      tags$li(tags$b("See all sites."), " All sites counts how often each stated link went the stated way, one vote per site.")),
     footer = modalButton("Got it"))))
 }
