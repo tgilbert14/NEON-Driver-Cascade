@@ -1,7 +1,7 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, ui.R
-# Four tabs: This site, One pairing, All sites, About. The output and input
-# ids below are the contract the server builds to (docs/SIMPLIFY-PLAN-2026-10-20.md).
+# Four tabs: This site, One link, All sites, About. The output and input ids
+# below are the contract the server builds to.
 # ===========================================================================
 ui <- bslib::page_fillable(
   theme = app_theme, title = "NEON Cross-Product Response Atlas", lang = "en",
@@ -45,7 +45,7 @@ ui <- bslib::page_fillable(
   ),
   tags$main(
     class = "app-main", id = "mainContent", tabindex = "-1",
-    # The hero: site name, its years, one counts-first line, three tiles.
+    # The hero: site name, its years, the climate setting line, three tiles.
     uiOutput("heroStats"),
     div(class = "visually-hidden", role = "status", `aria-live` = "polite", `aria-atomic` = "true",
         textOutput("siteStatus", inline = TRUE)),
@@ -102,20 +102,20 @@ ui <- bslib::page_fillable(
               )
             })
           ),
-          # The one picture of this tab: the layered timeline.
+          # The site's first screen: its climate setting, then one row per yearly
+          # measure with the weather driver stated for it, or the reason none is.
+          card(
+            card_head("cloud-sun", "The weather expected to matter here, and what the record shows"),
+            uiOutput("siteSummary"),
+            uiOutput("measuresTable")
+          ),
+          # The layered timeline follows the table.
           card(
             full_screen = TRUE,
             card_head("bar-chart-steps", "Weather and living records, year by year"),
             spin(plotlyOutput("ladderPlot", height = "560px")),
             uiOutput("ladderLines")
           ),
-          # The twelve pairings at this site, as one plain table.
-          card(
-            card_head("link-45deg", "Pairings at this site"),
-            uiOutput("pairingsTable")
-          ),
-          # Winter rain versus monsoon rain. Rendered only at dryland sites.
-          uiOutput("seasonalCard"),
           # What is measured here: the signal table and the woody-structure line.
           tags$details(
             class = "picker-list measured-fold",
@@ -135,30 +135,37 @@ ui <- bslib::page_fillable(
         ),
 
         # ================================================================
-        # Tab 2: One pairing
+        # Tab 2: One link
         # ================================================================
         nav_panel(
-          title = tagList(bs_icon("bullseye"), " One pairing"), value = "pairing",
-          scope_chip("scopePairing"),
-          div(class = "select-panel", uiOutput("pairingPicker")),
-          card(
-            full_screen = TRUE,
-            card_head("graph-up", "Driver → response, one dot per year"),
-            uiOutput("linkScatterHeader"),
-            spin(plotlyOutput("linkScatter", height = "360px")),
-            uiOutput("scatterLines"),
-            uiOutput("scatterYearPicker"),
-            uiOutput("scatterDetail"),
-            tags$details(
-              class = "picker-list more-numbers",
-              tags$summary(
-                class = "picker-list-summary",
-                tags$span(class = "pls-label", bs_icon("calculator"), " More numbers"),
-                tags$span(class = "pls-chevron", bs_icon("chevron-down"))
-              ),
-              div(class = "measured-body", uiOutput("scatterMore"))
+          title = tagList(bs_icon("bullseye"), " One link"), value = "link",
+          scope_chip("scopeLink"),
+          div(class = "select-panel",
+            selectInput("linkPick", label = tagList(bs_icon("list-check"), " Measure"),
+              choices = stats::setNames(CASCADE_RESPONSES$response, CASCADE_RESPONSES$measure),
+              selected = CASCADE_RESPONSES$response[1], selectize = FALSE, width = "100%")),
+          # The card: climate setting, the driver stated for it, how far the record goes.
+          uiOutput("linkCard"),
+          conditionalPanel(
+            "output.linkHasPairs",
+            card(
+              full_screen = TRUE,
+              card_head("graph-up", "The years behind it, one dot per year"),
+              uiOutput("linkScatterHeader"),
+              spin(plotlyOutput("linkScatter", height = "380px")),
+              uiOutput("linkContext"),
+              uiOutput("scatterYearPicker"),
+              uiOutput("scatterDetail")
             )
-          )
+          ),
+          conditionalPanel(
+            "output.linkHasSecond",
+            card(
+              card_head("list-ul", "Every driver stated for this measure here"),
+              uiOutput("linkDrivers")
+            )
+          ),
+          uiOutput("linkNotes")
         ),
 
         # ================================================================
@@ -169,28 +176,26 @@ ui <- bslib::page_fillable(
           div(class = "scope-row", tags$span(class = "scope-chip scope-all", bs_icon("globe-americas"),
             sprintf(" All %d sites", length(ALL_SITES)))),
           card(
-            card_head("clipboard-data", "The judged pairings across NEON",
-              downloadButton("dlPooled", tagList(bs_icon("filetype-csv"), " Pooled CSV"), icon = NULL,
+            card_head("clipboard-data", "What the stated links show across NEON",
+              downloadButton("dlPooled", tagList(bs_icon("filetype-csv"), " Counts CSV"), icon = NULL,
                 class = "btn-outline-dark btn-sm ms-auto")),
-            uiOutput("pooledHeadline")
+            uiOutput("networkPanel")
           ),
           card(
             full_screen = TRUE,
-            card_head("grid-3x3-gap", "Every site, every pairing",
+            card_head("grid-3x3-gap", "Every site, every measure",
               downloadButton("dlSuite", tagList(bs_icon("filetype-csv"), " CSV"), icon = NULL, class = "btn-outline-dark btn-sm ms-auto")),
             div(
               class = "sb-sortbar",
-              tags$label(class = "sb-sort-lab", `for` = "sbSort", bs_icon("sort-down"), " Sort sites by"),
-              selectInput("sbSort", NULL, width = "210px", selectize = FALSE,
+              tags$label(class = "sb-sort-lab", `for` = "sbSort", bs_icon("sort-down"), " Order sites by"),
+              selectInput("sbSort", NULL, width = "230px", selectize = FALSE,
                 choices = c(
-                  "Site group, then most fits" = "default",
-                  "Site name (A to Z)"         = "abc",
-                  "Most fits"                  = "agree"
-                ), selected = "default"),
-              checkboxInput("showContext", "Show the ten context pairings", value = FALSE)
+                  "Climate setting, then site" = "default",
+                  "Site code (A to Z)"         = "abc"
+                ), selected = "default")
             ),
             div(class = "sb-scroll", role = "region", tabindex = "0",
-                `aria-label` = "Site by pairing table", uiOutput("scoreboard"))
+                `aria-label` = "Site by measure table", uiOutput("scoreboard"))
           )
         ),
 
@@ -221,6 +226,7 @@ ui <- bslib::page_fillable(
       tags$a(href = "mailto:desertdatalabs@gmail.com?subject=NEON%20Response%20Atlas", "desertdatalabs@gmail.com")
     ),
     suite_footer_row(),
-    p(class = "ddl-foot-src", "Built from NEON DP1.10072.001 (small mammals), DP1.10003.001 (birds), DP1.10058.001 (plants), DP1.10098.001 (veg structure), DP1.10055.001 (phenology), DP1.10043.001 (mosquitoes), DP1.10022.001 (ground beetles), and NEON tower climate (DP1.00002.001, DP1.00044.001). Not affiliated with NEON, Battelle, or the NSF.")
+    p(class = "ddl-foot-src", sprintf("Built from NEON DP1.10072.001 (small mammals), DP1.10003.001 (birds), DP1.10058.001 (plants), DP1.10098.001 (veg structure), DP1.10055.001 (phenology), DP1.10043.001 (mosquitoes) and DP1.10022.001 (ground beetles), with weather from %s (doi:%s). Not affiliated with NEON, Battelle, or the NSF.",
+      WEATHER_SOURCE$name, sub("^https?://(dx\\.)?doi\\.org/", "", WEATHER_SOURCE$url)))
   )
 )

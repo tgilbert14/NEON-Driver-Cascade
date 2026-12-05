@@ -36,188 +36,145 @@ check_cols <- function(x, cols, label) {
   check(!length(missing), label,
         if (length(missing)) paste("missing", paste(missing, collapse = ", ")) else sprintf("%d columns", length(cols)))
 }
-link_id <- function(x) paste(x$from, x$to, x$lag, sep = "|")
 is_integerish <- function(x) all(is.na(x) | (is.finite(x) & x == floor(x)))
 same_num <- function(a, b, tolerance = 1e-10) {
   length(a) == length(b) && all((is.na(a) & is.na(b)) |
     (is.finite(a) & is.finite(b) & abs(a - b) <= tolerance))
 }
 
-# Independent monthly-environment oracle. This is deliberately test-owned:
-# production builders are never sourced, and raw sibling bundles are treated as
-# inert data. It reproduces only the documented completeness, alignment, robust
-# outlier, and fruiting gates that the committed annual artifact promises.
-oracle_env_bundle <- function(e, site = "TEST", min_year = -Inf, max_year = Inf) {
-  required <- c("temp_c", "precip_mm", "fruiting_pct", "fruiting_pct_n")
+# Independent fruiting oracle. This is deliberately test-owned: production
+# builders are never sourced, and raw sibling overlays are treated as inert data.
+# Weather no longer comes from these overlays (it comes from data/climate.rds and
+# is checked by the weather oracle below); only the opportunistic fruiting peak
+# and its two support counts are read from them.
+oracle_fruiting_bundle <- function(e, site = "TEST", min_year = -Inf, max_year = Inf) {
+  required <- c("fruiting_pct", "fruiting_pct_n")
   missing <- setdiff(required, names(e))
   if (length(missing) || !any(c("date", "ym") %in% names(e)))
-    stop(sprintf("environment fixture lacks required field(s): %s",
+    stop(sprintf("fruiting fixture lacks required field(s): %s",
                  paste(c(missing,
                          if (!any(c("date", "ym") %in% names(e))) "date/ym"),
                        collapse = ", ")), call. = FALSE)
-
   e$.date <- as.Date(if ("date" %in% names(e)) e$date else paste0(e$ym, "-01"))
   e$year <- suppressWarnings(as.integer(format(e$.date, "%Y")))
   e$month <- suppressWarnings(as.integer(format(e$.date, "%m")))
-  e_all <- e[is.finite(e$year) & is.finite(e$month), , drop = FALSE]
-  e <- e_all[e_all$year >= min_year & e_all$year <= max_year, , drop = FALSE]
+  e <- e[is.finite(e$year) & is.finite(e$month) &
+           e$year >= min_year & e$year <= max_year, , drop = FALSE]
   if (!nrow(e)) return(NULL)
   if (anyDuplicated(paste(e$year, e$month, sep = "-")))
-    stop("environment fixture has duplicate year-month rows", call. = FALSE)
-
-  annual_oracle <- e %>%
-    group_by(.data$year) %>%
-    summarise(
-      temp_n_months = sum(is.finite(.data$temp_c) &
-                            .data$temp_c > -40 & .data$temp_c < 50),
-      precip_n_months = sum(is.finite(.data$precip_mm) &
-                              .data$precip_mm >= 0 & .data$precip_mm < 2000),
-      temp = {
-        ok <- is.finite(.data$temp_c) & .data$temp_c > -40 & .data$temp_c < 50
-        if (sum(ok) == 12L) mean(.data$temp_c[ok]) else NA_real_
-      },
-      precip = {
-        ok <- is.finite(.data$precip_mm) &
-          .data$precip_mm >= 0 & .data$precip_mm < 2000
-        if (sum(ok) == 12L) sum(.data$precip_mm[ok]) else NA_real_
-      },
-      fruiting_n_eligible_months = sum(is.finite(.data$fruiting_pct) &
-        is.finite(.data$fruiting_pct_n) & .data$fruiting_pct_n >= 5),
-      fruiting_peak_n_individuals = {
-        ok <- is.finite(.data$fruiting_pct) &
-          is.finite(.data$fruiting_pct_n) & .data$fruiting_pct_n >= 5
-        if (!any(ok)) NA_real_ else {
-          peak <- max(.data$fruiting_pct[ok])
-          min(.data$fruiting_pct_n[ok & .data$fruiting_pct == peak])
-        }
-      },
-      fruiting_pct = {
-        ok <- is.finite(.data$fruiting_pct) &
-          is.finite(.data$fruiting_pct_n) & .data$fruiting_pct_n >= 5
-        if (any(ok)) max(.data$fruiting_pct[ok]) else NA_real_
-      },
-      .groups = "drop")
-
-  robust_na <- function(x) {
-    finite <- is.finite(x)
-    if (sum(finite) >= 4L) {
-      centre <- stats::median(x[finite])
-      threshold <- max(6, 3 * stats::mad(x[finite]))
-      x[finite & abs(x - centre) > threshold] <- NA_real_
-    }
-    x
-  }
-  annual_oracle$temp <- robust_na(annual_oracle$temp)
-
-  climate <- e_all
-  climate$precip_mm[!(is.finite(climate$precip_mm) &
-                        climate$precip_mm >= 0 & climate$precip_mm < 2000)] <- NA_real_
-  climate$temp_c[!(is.finite(climate$temp_c) &
-                     climate$temp_c > -40 & climate$temp_c < 50)] <- NA_real_
-  climate$winter_year <- ifelse(climate$month >= 10L,
-                                climate$year + 1L, climate$year)
-  winter <- climate %>%
-    filter(.data$month %in% c(10L, 11L, 12L, 1L, 2L, 3L)) %>%
-    group_by(year = .data$winter_year) %>%
-    summarise(
-      precip_winter_n_months = sum(!is.na(.data$precip_mm)),
-      precip_winter = if (precip_winter_n_months == 6L)
-        sum(.data$precip_mm) else NA_real_,
-      .groups = "drop")
-  monsoon <- climate %>%
-    filter(.data$month %in% 7:9) %>%
-    group_by(year = .data$year) %>%
-    summarise(
-      precip_monsoon_n_months = sum(!is.na(.data$precip_mm)),
-      precip_monsoon = if (precip_monsoon_n_months == 3L)
-        sum(.data$precip_mm) else NA_real_,
-      .groups = "drop")
-  spring <- climate %>%
-    filter(.data$month %in% 3:5) %>%
-    group_by(year = .data$year) %>%
-    summarise(
-      temp_spring_n_months = sum(!is.na(.data$temp_c)),
-      temp_spring = if (temp_spring_n_months == 3L)
-        mean(.data$temp_c) else NA_real_,
-      .groups = "drop")
-  seasonal <- Reduce(function(a, b) full_join(a, b, by = "year",
-                                               relationship = "one-to-one"),
-                     list(winter, monsoon, spring))
-  seasonal <- seasonal[is.finite(seasonal$year) &
-                         seasonal$year >= min_year &
-                         seasonal$year <= max_year, , drop = FALSE]
-  seasonal$temp_spring <- robust_na(seasonal$temp_spring)
-
-  full_join(annual_oracle, seasonal, by = "year",
-            relationship = "one-to-one") %>%
-    mutate(site = site, .before = 1) %>%
-    arrange(.data$year)
+    stop("fruiting fixture has duplicate year-month rows", call. = FALSE)
+  rows <- lapply(split(e, e$year), function(y) {
+    eligible <- is.finite(y$fruiting_pct) & is.finite(y$fruiting_pct_n) &
+      y$fruiting_pct_n >= 5
+    peak <- if (any(eligible)) max(y$fruiting_pct[eligible]) else NA_real_
+    data.frame(
+      site = site, year = y$year[1],
+      fruiting_n_eligible_months = sum(eligible),
+      fruiting_peak_n_individuals = if (any(eligible))
+        min(y$fruiting_pct_n[eligible & y$fruiting_pct == peak]) else NA_real_,
+      fruiting_pct = peak, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  out <- out[order(out$year), , drop = FALSE]
+  rownames(out) <- NULL
+  out
 }
 
-# Synthetic oracle tests make every completeness and QC branch non-vacuous,
-# even if a future raw snapshot happens not to contain a partial window.
-env_fixture <- expand.grid(year = 2018:2023, month = 1:12,
-                           KEEP.OUT.ATTRS = FALSE)
-env_fixture <- env_fixture[!(env_fixture$year == 2023 & env_fixture$month == 12) &
-                           !(env_fixture$year == 2021 & env_fixture$month %in% c(4, 8)), ]
-env_fixture$date <- as.Date(sprintf("%04d-%02d-01",
-                                    env_fixture$year, env_fixture$month))
-env_fixture$temp_c <- ifelse(env_fixture$year == 2022, 30, 10)
-env_fixture$precip_mm <- ifelse(
-  env_fixture$year == 2019, 100 + env_fixture$month,
-  ifelse(env_fixture$year == 2020, 200 + env_fixture$month,
-         env_fixture$month))
-env_fixture$fruiting_pct <- ifelse(env_fixture$month == 6, 70, 99)
-env_fixture$fruiting_pct_n <- ifelse(env_fixture$month == 6, 5L, 4L)
-env_oracle <- oracle_env_bundle(env_fixture)
-env_2020 <- env_oracle[env_oracle$year == 2020, , drop = FALSE]
-env_2021 <- env_oracle[env_oracle$year == 2021, , drop = FALSE]
-env_2022 <- env_oracle[env_oracle$year == 2022, , drop = FALSE]
-check(nrow(env_2020) == 1L && env_2020$temp_n_months == 12L &&
-        env_2020$precip_n_months == 12L && env_2020$temp == 10 &&
-        env_2020$precip == 2478,
-      "environment oracle enforces complete 12-month annual summaries")
-check(env_2021$temp_n_months == 10L && env_2021$precip_n_months == 10L &&
-        is.na(env_2021$temp) && is.na(env_2021$precip),
-      "environment oracle rejects partial annual windows")
-check(env_2020$precip_winter_n_months == 6L &&
-        env_2020$precip_winter == 939,
-      "winter oracle credits Oct-Dec to the year the six-month window ends")
-check(env_2020$precip_monsoon_n_months == 3L &&
-        env_2020$precip_monsoon == 624 &&
-        env_2021$precip_monsoon_n_months == 2L &&
-        is.na(env_2021$precip_monsoon) &&
-        env_2021$temp_spring_n_months == 2L &&
-        is.na(env_2021$temp_spring),
-      "seasonal oracle enforces complete 3-month monsoon and spring windows")
-check(env_2022$temp_n_months == 12L && is.na(env_2022$temp) &&
-        env_2022$temp_spring_n_months == 3L && is.na(env_2022$temp_spring),
-      "annual and spring temperatures apply the within-site MAD gate")
-check(env_2020$fruiting_pct == 70 &&
-        env_2020$fruiting_n_eligible_months == 1L &&
-        env_2020$fruiting_peak_n_individuals == 5L,
-      "fruiting oracle exposes unequal observed-month opportunity and peak support")
+# Synthetic fixtures make every branch non-vacuous: a qualifying month, a tie at
+# the peak, a year in which no month reaches five individuals, and the cutoff.
+fruit_fixture <- expand.grid(year = 2019:2021, month = 1:12, KEEP.OUT.ATTRS = FALSE)
+fruit_fixture$date <- as.Date(sprintf("%04d-%02d-01", fruit_fixture$year, fruit_fixture$month))
+fruit_fixture$fruiting_pct <- ifelse(fruit_fixture$month == 6, 70, 99)
+fruit_fixture$fruiting_pct_n <- ifelse(fruit_fixture$month == 6, 5L, 4L)
+fruit_tie <- fruit_fixture$year == 2020 & fruit_fixture$month == 7
+fruit_fixture$fruiting_pct[fruit_tie] <- 70
+fruit_fixture$fruiting_pct_n[fruit_tie] <- 7L
+fruit_fixture$fruiting_pct_n[fruit_fixture$year == 2020 & fruit_fixture$month == 6] <- 9L
+fruit_fixture$fruiting_pct_n[fruit_fixture$year == 2021] <- 4L
+fruit_oracle <- oracle_fruiting_bundle(fruit_fixture)
+fruit_row <- function(year) fruit_oracle[fruit_oracle$year == year, , drop = FALSE]
+check(nrow(fruit_oracle) == 3L && fruit_row(2019)$fruiting_pct == 70 &&
+        fruit_row(2019)$fruiting_n_eligible_months == 1L &&
+        fruit_row(2019)$fruiting_peak_n_individuals == 5L,
+      "fruiting oracle keeps the peak among months with five or more individuals")
+check(fruit_row(2020)$fruiting_pct == 70 && fruit_row(2020)$fruiting_n_eligible_months == 2L &&
+        fruit_row(2020)$fruiting_peak_n_individuals == 7L,
+      "fruiting oracle reports the smaller support among months tied at the peak")
+check(is.na(fruit_row(2021)$fruiting_pct) && fruit_row(2021)$fruiting_n_eligible_months == 0L &&
+        is.na(fruit_row(2021)$fruiting_peak_n_individuals),
+      "fruiting oracle gives no peak when no month reaches five individuals")
+check(identical(oracle_fruiting_bundle(fruit_fixture, min_year = 2020, max_year = 2020)$year, 2020L),
+      "fruiting oracle applies the year cutoff")
 
-# A historical cutoff must be applied before robust QC. Without the cutoff,
-# later warm years change the median and rescue the 2021 value.
-cutoff_fixture <- expand.grid(year = 2018:2026, month = 1:12,
-                              KEEP.OUT.ATTRS = FALSE)
-cutoff_fixture$date <- as.Date(sprintf("%04d-%02d-01",
-                                       cutoff_fixture$year,
-                                       cutoff_fixture$month))
-cutoff_fixture$temp_c <- ifelse(cutoff_fixture$year <= 2020, 0, 10)
-cutoff_fixture$precip_mm <- 1
-cutoff_fixture$fruiting_pct <- NA_real_
-cutoff_fixture$fruiting_pct_n <- NA_real_
-cutoff_limited <- oracle_env_bundle(cutoff_fixture, min_year = 2018,
-                                    max_year = 2021)
-cutoff_full <- oracle_env_bundle(cutoff_fixture)
-check(max(cutoff_limited$year) == 2021L &&
-        is.na(cutoff_limited$temp[cutoff_limited$year == 2021L]) &&
-        is.finite(cutoff_full$temp[cutoff_full$year == 2021L]) &&
-        is.na(cutoff_limited$temp_spring[cutoff_limited$year == 2021L]) &&
-        is.finite(cutoff_full$temp_spring[cutoff_full$year == 2021L]),
-      "annual and seasonal MAD thresholds exclude out-of-window years")
+# Independent weather oracle. The Atlas takes every weather window from the suite
+# climate bundle's seasonal table (Daymet). This recomputes each window from the
+# bundle's monthly table with test-owned month lists, so a wrong column map, a
+# wrong year rule or a stale seasonal table fails here. A window is a sum or a
+# mean of whole months; one that starts late in a year belongs to the year in
+# which it ends; a window missing a month is NA.
+ORACLE_WINDOWS <- list(
+  precip          = list(var = "precip_mm", months = 1:12,             stat = "sum"),
+  temp            = list(var = "temp_c",    months = 1:12,             stat = "mean"),
+  precip_winter   = list(var = "precip_mm", months = c(10:12, 1:3),    stat = "sum"),
+  precip_monsoon  = list(var = "precip_mm", months = 7:9,              stat = "sum"),
+  temp_spring     = list(var = "temp_c",    months = 3:5,              stat = "mean"),
+  precip_cool     = list(var = "precip_mm", months = c(10:12, 1:5),    stat = "sum"),
+  precip_gs       = list(var = "precip_mm", months = 4:9,              stat = "sum"),
+  temp_summer     = list(var = "temp_c",    months = 6:8,              stat = "mean"),
+  precip_wet_trop = list(var = "precip_mm", months = 8:11,             stat = "sum"))
+oracle_window <- function(monthly_site, var, months, stat) {
+  last <- months[length(months)]
+  carried <- months[months > last]          # October to December of an October to March window
+  x <- monthly_site[monthly_site$month %in% months, , drop = FALSE]
+  if (!nrow(x)) return(data.frame(year = integer(), value = numeric()))
+  end_year <- ifelse(x$month %in% carried, x$year + 1L, x$year)
+  f <- if (identical(stat, "sum")) sum else mean
+  v <- tapply(x[[var]], end_year, function(z)
+    if (length(z) == length(months) && all(is.finite(z))) f(z) else NA_real_)
+  data.frame(year = as.integer(names(v)), value = as.numeric(v))
+}
+# Day of a 365-day year to its month, and the three months that end in a month.
+ORACLE_MONTH_DAYS <- c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+oracle_month_of_day <- function(doy)
+  findInterval(min(max(round(doy), 1), 365), c(0, cumsum(ORACLE_MONTH_DAYS)), left.open = TRUE)
+oracle_three_months_to <- function(k) {
+  m <- c(k - 2L, k - 1L, k)
+  m[m < 1L] <- m[m < 1L] + 12L
+  as.integer(m)
+}
+
+# Hand arithmetic on a three-year fixture: precipitation is the month number plus
+# 100 for each year after 2001, temperature is the month number.
+window_fixture <- expand.grid(month = 1:12, year = 2001:2003, KEEP.OUT.ATTRS = FALSE)
+window_fixture$precip_mm <- window_fixture$month + 100 * (window_fixture$year - 2001)
+window_fixture$temp_c <- window_fixture$month
+window_value <- function(key, year, data = window_fixture) {
+  w <- ORACLE_WINDOWS[[key]]
+  o <- oracle_window(data, w$var, w$months, w$stat)
+  o$value[o$year == year]
+}
+check(window_value("precip", 2001) == 78 && window_value("precip_monsoon", 2002) == 324 &&
+        window_value("precip_gs", 2003) == 1239 && window_value("temp", 2002) == 6.5 &&
+        window_value("temp_spring", 2003) == 4 && window_value("temp_summer", 2001) == 7 &&
+        window_value("precip_wet_trop", 2002) == 438,
+      "weather oracle sums and averages whole calendar windows (hand arithmetic)")
+check(is.na(window_value("precip_winter", 2001)) && window_value("precip_winter", 2002) == 339 &&
+        is.na(window_value("precip_cool", 2001)) && window_value("precip_cool", 2002) == 548 &&
+        is.na(window_value("precip_winter", 2004)),
+      "weather oracle credits October to December to the year the window ends; a window cut short at either end is NA")
+check(is.na(window_value("precip_monsoon", 2002,
+                         window_fixture[!(window_fixture$year == 2002 & window_fixture$month == 8), ])),
+      "weather oracle leaves a window with a missing month NA")
+check(identical(vapply(c(1, 31, 32, 59, 60, 62.4, 151, 152, 365, 400), oracle_month_of_day, numeric(1)),
+                c(1, 1, 2, 2, 3, 3, 5, 6, 12, 12)) &&
+        identical(oracle_three_months_to(3L), 1:3) && identical(oracle_three_months_to(1L), c(11L, 12L, 1L)) &&
+        identical(oracle_three_months_to(2L), c(12L, 1L, 2L)),
+      "pre-season oracle maps a day of year to its month and takes that month and the two before")
+preseason_fixture <- oracle_window(window_fixture, "temp_c", c(12L, 1L, 2L), "mean")
+check(is.na(preseason_fixture$value[preseason_fixture$year == 2001]) &&
+        preseason_fixture$value[preseason_fixture$year == 2002] == 5,
+      "a pre-season window that starts in December belongs to the year it ends")
+
 
 # Unit fixtures exercise the reviewed local source adapters themselves.
 phen_fixture <- data.frame(
@@ -277,255 +234,245 @@ check(!length(phen_empty_warnings) && !nrow(phen_empty_collapse) &&
       "zero phase-level rows return a typed empty onset table without warnings")
 
 expect_error <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
-expected_plant_schema <- c(
-  "year", "is_species", "scientificName", "percentCover", "plotID",
-  "subplotID", "scale", "bout", "nativeStatusCode")
-check(identical(CASCADE_PLANT_OCC_REQUIRED, expected_plant_schema),
-      "plant occurrence adapter publishes an explicit exact schema")
-plant_stub <- as.data.frame(stats::setNames(
-  replicate(length(expected_plant_schema), logical(0), simplify = FALSE),
-  expected_plant_schema), optional = TRUE)
-check(expect_error(cascade_bundle_table(1, "occ", "plant", "TEST")) &&
-        expect_error(cascade_bundle_table(list(), "occ", "plant", "TEST")) &&
-        expect_error(cascade_bundle_table(list(occ = 1), "occ", "plant", "TEST")) &&
-        expect_error(cascade_require_columns(
-          plant_stub[, setdiff(names(plant_stub), "percentCover"), drop = FALSE],
-          CASCADE_PLANT_OCC_REQUIRED, "plant fixture")),
-      "existing malformed product bundles and plant schemas fail closed")
-expected_mammal_tokens <- c(
-  "1 - trap not set",
-  "2 - trap disturbed/door closed but empty",
-  "3 - trap door open or closed w/ spoor left",
-  "4 - more than 1 capture in one trap",
-  "5 - capture", "6 - trap set and empty")
-expected_mammal_schema <- c(
-  "collectDate", "nightuid", "plotID", "trapCoordinate", "trapStatus",
-  "tagID", "remarks")
-check(identical(CASCADE_MAMMAL_REQUIRED, expected_mammal_schema) &&
-        identical(names(CASCADE_MAMMAL_TRAP_EFFORT), expected_mammal_tokens) &&
-        identical(unname(CASCADE_MAMMAL_TRAP_EFFORT), c(0, 0.5, 0.5, 1, 1, 1)) &&
-        identical(cascade_mammal_trap_effort(expected_mammal_tokens),
-                  c(0, 0.5, 0.5, 1, 1, 1)) &&
-        identical(cascade_mammal_trap_effort(
-          c("  1 - TRAP NOT SET  ", "5 - CAPTURE")), c(0, 1)) &&
-        all(vapply(c(
-          "1 - trap not set garbage",
-          "3 - trap door open w/ spoor left",
-          "4 - >1 capture in one trap",
-          "7 - trap set and empty", "", NA_character_),
-          function(token) expect_error(cascade_mammal_trap_effort(token)),
-          logical(1))) &&
-        expect_error(cascade_data_frame(
-          list(data = data.frame()), "mammal fixture")),
-      "mammal contract locks the six exact pinned tokens and direct data-frame container")
 
-mammal_fixture <- data.frame(
-  collectDate = rep("2020-06-01", 8L),
-  nightuid = c("MULTI", "MULTI", "DOUBLE", "DOUBLE",
-               "PLACEHOLDER", "PLACEHOLDER", "REPEAT", "REPEAT"),
-  plotID = rep("TEST_001", 8L),
-  trapCoordinate = c("A1", "A1", "B1", "B1", "X10", "X10", "C1", "C2"),
-  trapStatus = c(
-    "4 - more than 1 capture in one trap", "5 - capture",
-    "6 - trap set and empty", "1 - trap not set",
-    "5 - capture", "6 - trap set and empty",
-    "5 - capture", "5 - capture"),
-  tagID = c("M1", "M2", NA, NA, "P1", NA, "REPEAT", "REPEAT"),
-  remarks = c(
-    NA, NA,
-    rep("double trap method (two traps set at each location)", 2L),
-    NA, NA, NA, NA),
+# ---------------------------------------------------------------------------
+# Feeds, contract neon-annual-signals-v1. Small mammals, plants, birds and
+# mosquitoes reach the Atlas as the yearly numbers each product app publishes in
+# its own data/annual_signals.rds. The Atlas validates a feed and computes none
+# of its numbers. These fixtures are built here, so every rule runs without a
+# sibling checkout; the real feeds are checked against the bundle further down.
+# ---------------------------------------------------------------------------
+feed_fixture <- function(product, sites = c("SRER", "HARV"), years = 2018:2022) {
+  reg <- CASCADE_FEED_REGISTRY[CASCADE_FEED_REGISTRY$product == product, , drop = FALSE]
+  d <- expand.grid(site = sites, year = as.integer(years), signal = reg$feed_signal,
+                   KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  d <- d[order(d$site, d$year, d$signal), , drop = FALSE]
+  by_site <- reg$unit_by_site[match(d$signal, reg$feed_signal)]
+  d$value <- seq_len(nrow(d)) / 10
+  d$unit <- ifelse(by_site, paste("units of", d$signal, "at", d$site), paste("units of", d$signal))
+  d$effort <- 100 + seq_len(nrow(d))
+  d$effort_unit <- paste("effort of", d$signal)
+  d$thin <- FALSE
+  d$note <- ""
+  rownames(d) <- NULL
+  attr(d, "contract") <- CASCADE_FEED_CONTRACT
+  attr(d, "product") <- unname(CASCADE_FEED_PRODUCTS[[product]])
+  attr(d, "release") <- "RELEASE-2026"
+  attr(d, "data_through") <- "2022-12"
+  attr(d, "thin_rule") <- "A year is thin when its effort is under 100."
+  attr(d, "signals") <- stats::setNames(sprintf("One sentence about %s.", reg$feed_signal), reg$feed_signal)
+  if (identical(product, "plant"))
+    attr(d, "survey_month") <- stats::setNames(rep(NA_integer_, length(sites)), sites)
+  d
+}
+feed_keep <- function(new, old) {            # a changed copy keeps the feed's attributes
+  for (a in setdiff(names(attributes(old)), c("names", "class", "row.names")))
+    attr(new, a) <- attr(old, a)
+  new
+}
+feed_names <- names(CASCADE_FEED_PRODUCTS)
+feed_clean <- stats::setNames(lapply(feed_names, feed_fixture), feed_names)
+check(identical(feed_names, c("mammal", "plant", "bird", "mosq")) &&
+        identical(unname(CASCADE_FEED_PRODUCTS),
+                  c("DP1.10072.001", "DP1.10058.001", "DP1.10003.001", "DP1.10043.001")) &&
+        identical(CASCADE_FEED_CONTRACT, "neon-annual-signals-v1") &&
+        identical(CASCADE_FEED_FILE, "data/annual_signals.rds") &&
+        identical(names(CASCADE_FEED_COLUMNS),
+                  c("site", "year", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")) &&
+        all(vapply(feed_names, function(p) !length(cascade_feed_problems(feed_clean[[p]], p)), logical(1))),
+      "a well-formed feed passes the contract for each of the four products")
+
+# Which feed signal becomes which Atlas column, and which yearly measure it is tested as,
+# is a decision, so it is written out here by hand and the registry must match it.
+registry_oracle <- data.frame(
+  product = c("mammal", "mammal", "plant", "plant", "bird", "bird", "mosq", "mosq", "mosq", "mosq"),
+  feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2", "plant_intro_pct",
+                  "bird_index", "bird_richness_rare", "mosq_activity_night", "mosq_activity_pooled",
+                  "mosq_richness_rare", "mosq_culex_share"),
+  key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct",
+          "bird_index", "bird_richness", "mosq_activity", "mosq_activity_pooled",
+          "mosq_richness", "mosq_culex"),
+  response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct", "bird_index", "",
+               "mosq_activity", "", "", ""),
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
   stringsAsFactors = FALSE)
-mammal_fixture_events <- cascade_mammal_effort_events(
-  mammal_fixture, rep(2020L, nrow(mammal_fixture)), "mammal fixture")
-mammal_fixture_rules <- table(mammal_fixture_events$effort_rule)
-check(nrow(mammal_fixture_events) == 6L &&
-        sum(mammal_fixture_events$trap_effort) == 6 &&
-        unname(mammal_fixture_rules["canonical-multi-capture-one-trap"]) == 1L &&
-        unname(mammal_fixture_rules["reviewed-double-trap-rows"]) == 1L &&
-        unname(mammal_fixture_rules["placeholder-row-level"]) == 2L &&
-        unname(mammal_fixture_rules["canonical-single"]) == 2L &&
-        sum(cascade_mammal_tag_present(mammal_fixture$tagID)) == 5L &&
-        length(unique(trimws(mammal_fixture$tagID[
-          cascade_mammal_tag_present(mammal_fixture$tagID)]))) == 4L,
-      paste("mammal resolver separates one-trap multi-captures, exact reviewed",
-            "double traps, placeholders, and repeated tags at distinct events"))
-check(identical(CASCADE_MAMMAL_GRID_COORDINATE_RE,
-                "^[A-J](?:[1-9]|10)$") &&
-        identical(CASCADE_MAMMAL_PLACEHOLDER_COORDINATE_RE,
-                  "^(?:[A-J]X|X(?:[1-9]|10)|XX)$") &&
-        identical(CASCADE_MAMMAL_REVIEWED_MULTI_TRAP_MARKERS, c(
-          "trap accidentally double set",
-          "double trap method (two traps set at each location)")) &&
-        identical(unname(cascade_mammal_multi_trap_marker(c(
-          "TRAP ACCIDENTALLY DOUBLE SET after deployment",
-          "double trap method (two traps set at each location) were used",
-          "trap double set"))), c(1L, 2L, 0L)),
-      "mammal coordinate grammar and two reviewed remark substrings are exact")
+feed_resp <- CASCADE_FEED_REGISTRY[nzchar(CASCADE_FEED_REGISTRY$response), , drop = FALSE]
+check(identical(CASCADE_FEED_REGISTRY[names(registry_oracle)], registry_oracle) &&
+        !anyDuplicated(CASCADE_FEED_REGISTRY$key) &&
+        identical(CASCADE_RESPONSES$signal[match(feed_resp$response, CASCADE_RESPONSES$response)],
+                  feed_resp$key) &&
+        all(CASCADE_FEED_REGISTRY$layer %in% c("producer", "consumer")) &&
+        all(nzchar(CASCADE_FEED_REGISTRY$label)) && all(nzchar(CASCADE_FEED_REGISTRY$unit)) &&
+        all(nzchar(CASCADE_FEED_REGISTRY$higher_is)),
+      "the feed registry maps each feed signal to the Atlas column and measure written out by hand")
 
-mammal_duplicate_fixture <- function(status, tag, remarks = NA_character_,
-                                      coordinate = "A1") {
-  n <- length(status)
-  data.frame(
-    collectDate = rep("2020-06-01", n),
-    nightuid = rep("AMBIGUOUS", n), plotID = rep("TEST_001", n),
-    trapCoordinate = rep(coordinate, n), trapStatus = status,
-    tagID = tag, remarks = rep(remarks, length.out = n),
-    stringsAsFactors = FALSE)
+# Every way a feed can fail the contract, as (what is wrong, the phrase the
+# validator must use, a function that breaks a clean feed that way).
+feed_breaks <- list(
+  list("columns out of order", "in that order", function(d)
+    feed_keep(d[c("year", "site", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")], d)),
+  list("year stored as a double", "wrong type", function(d) { d$year <- as.numeric(d$year); d }),
+  list("a thin flag that is text", "wrong type", function(d) { d$thin <- as.character(d$thin); d }),
+  list("a missing note", "note has missing values", function(d) { d$note[2] <- NA; d }),
+  list("a missing unit", "unit has missing values", function(d) { d$unit[2] <- NA; d }),
+  list("text that is not UTF-8", "not valid UTF-8", function(d) {
+    d$unit[2] <- rawToChar(as.raw(c(0x63, 0x61, 0x66, 0xe9))); d }),
+  list("a missing value on a row that is not thin", "not thin", function(d) { d$value[3] <- NA; d }),
+  list("a missing value with no note", "carries no note", function(d) {
+    d$value[3] <- NA; d$thin[3] <- TRUE; d }),
+  list("an infinite value", "infinite", function(d) { d$value[3] <- Inf; d }),
+  list("negative effort", "effort is not finite", function(d) { d$effort[3] <- -1; d }),
+  list("two rows for one site, year and signal", "more than once", function(d)
+    feed_keep(rbind(d, d[1, ]), d)),
+  list("a site code that is not four capital letters", "four-letter", function(d) {
+    d$site[d$site == "HARV"] <- "harv"; d }),
+  list("two units for one signal at one site", "more than one unit string", function(d) {
+    d$unit[2] <- "another unit"; d }),
+  list("two effort units for one signal", "more than one effort unit", function(d) {
+    d$effort_unit[2] <- "another effort unit"; d }),
+  list("the wrong contract", "contract is", function(d) { attr(d, "contract") <- "neon-annual-signals-v2"; d }),
+  list("the wrong product", "product is", function(d) { attr(d, "product") <- "DP1.00000.001"; d }),
+  list("a built_at attribute", "attributes are", function(d) { attr(d, "built_at") <- "2026-12-05"; d }),
+  list("no thin_rule attribute", "attributes are", function(d) { attr(d, "thin_rule") <- NULL; d }),
+  list("a signals attribute that misses a signal", "differ from the signals", function(d) {
+    attr(d, "signals") <- attr(d, "signals")[-1]; d }),
+  list("a signal the registry does not know", "not in the registry", function(d) {
+    first <- d$signal[1]; d$signal[d$signal == first] <- "a_new_signal"
+    s <- attr(d, "signals"); names(s)[names(s) == first] <- "a_new_signal"; attr(d, "signals") <- s; d }),
+  list("a required signal missing", "required signal", function(d) {
+    first <- d$signal[1]; s <- attr(d, "signals")
+    out <- feed_keep(d[d$signal != first, , drop = FALSE], d)
+    attr(out, "signals") <- s[names(s) != first]; out }),
+  list("no rows", "no rows", function(d) feed_keep(d[0, , drop = FALSE], d)),
+  list("a tibble", "plain data frame", function(d) { class(d) <- c("tbl_df", "tbl", "data.frame"); d }),
+  list("a list", "plain data frame", function(d) as.list(d)))
+feed_missed <- character()
+for (b in feed_breaks) for (p in feed_names) {
+  res <- cascade_feed_problems(b[[3]](feed_clean[[p]]), p)
+  if (!any(grepl(b[[2]], res, fixed = TRUE))) feed_missed <- c(feed_missed, sprintf("%s (%s)", b[[1]], p))
 }
-mammal_fixture_errors <- list(
-  mammal_duplicate_fixture(rep("5 - capture", 2L), c("A", "B")),
-  mammal_duplicate_fixture(
-    c("6 - trap set and empty", "1 - trap not set"), c(NA, NA)),
-  mammal_duplicate_fixture(
-    rep("4 - more than 1 capture in one trap", 2L), c("A", "A")),
-  mammal_duplicate_fixture(
-    c("4 - more than 1 capture in one trap", "5 - capture"), c("A", NA)),
-  mammal_duplicate_fixture(
-    c("4 - more than 1 capture in one trap", "5 - capture"), c("A", "B"),
-    "trap accidentally double set"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 3L), c("A", "B", "C"),
-    "trap accidentally double set"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 2L), c("A", "A"),
-    "trap accidentally double set"),
-  within(mammal_duplicate_fixture(
-    rep("4 - more than 1 capture in one trap", 2L), c("A", "B")), {
-      collectDate <- c("2020-06-01", "2020-06-02")
-    }),
-  mammal_duplicate_fixture("5 - capture", "A", coordinate = "K1"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 2L), c("A", "B"), "trap double set"))
-check(all(vapply(mammal_fixture_errors, function(x)
-        expect_error(cascade_mammal_effort_events(
-          x, rep(2020L, nrow(x)), "ambiguous mammal fixture")), logical(1))),
-      "mammal resolver fails closed on every unreviewed duplicate/key ambiguity")
-check(identical(names(mammal_fixture_events),
-                c("year", "trap_event", "trap_effort", "effort_rule",
-                  "source_row_count", "plotID", "year_month")) &&
-        all(mammal_fixture_events$plotID == "TEST_001") &&
-        all(mammal_fixture_events$year_month == "2020-06"),
-      "mammal trap events carry their plot and trap-night month")
+check(!length(feed_missed) &&
+        all(vapply(feed_names, function(p) expect_error(cascade_feed_validate(
+          feed_breaks[[1]][[3]](feed_clean[[p]]), p)), logical(1))) &&
+        identical(cascade_feed_problems(feed_clean$mammal, "beetle"),
+                  "'beetle' is not a product that reads a feed"),
+      sprintf("each of %d ways a feed can break the contract is refused by name, for all four products",
+              length(feed_breaks)),
+      paste(feed_missed, collapse = "; "))
 
-# Bundle shape: schema1 has none of the three schema-2 columns, schema2 has all
-# three; a partial bundle or a mixed bundle set stops.
-mammal_schema2 <- function(x) {
-  x$gridCompletion <- "complete"; x$samplingImpractical <- "OK"
-  x$eventID <- "EVENT"; x
-}
-check(identical(cascade_mammal_bundle_shape(mammal_fixture, "TEST"), "schema1") &&
-        identical(cascade_mammal_bundle_shape(mammal_schema2(mammal_fixture), "TEST"),
-                  "schema2") &&
-        expect_error(cascade_mammal_bundle_shape(
-          transform(mammal_fixture, eventID = "EVENT"), "TEST")) &&
-        expect_error(cascade_mammal_bundle_shape(list(a = 1), "TEST")) &&
-        expect_error(cascade_mammal_resolve_shape(
-          list(ABBY = "schema1", SRER = "schema2"))) &&
-        identical(cascade_mammal_resolve_shape(
-          list(ABBY = "schema2", BART = NULL, SRER = "schema2")), "schema2") &&
-        identical(cascade_mammal_resolve_shape(list(ABBY = NULL)), NA_character_) &&
-        identical(CASCADE_MAMMAL_SCHEMA2_FIELDS,
-                  c("gridCompletion", "samplingImpractical", "eventID")),
-      "mammal bundle shape resolves schema1/schema2 and stops on partial or mixed sets")
+# Rules that belong to one product, and the two places a unit may differ by site.
+feed_extra <- list(
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- NULL; d }),
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 13L, HARV = 6L); d }),
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 7L); d }),
+  list("mammal", "attributes are", function(d) { attr(d, "survey_month") <- c(SRER = 7L, HARV = 6L); d }),
+  list("bird", "must have one unit", function(d) {
+    d$unit[d$signal == "bird_index" & d$site == "HARV"] <- "another unit"; d }),
+  list("mammal", "must have one unit", function(d) {
+    d$unit[d$signal == "mammal_cpue" & d$site == "HARV"] <- "another unit"; d }))
+feed_extra_missed <- vapply(feed_extra, function(b)
+  !any(grepl(b[[2]], cascade_feed_problems(b[[3]](feed_clean[[b[[1]]]]), b[[1]]), fixed = TRUE)), logical(1))
+plant_months <- feed_clean$plant; attr(plant_months, "survey_month") <- c(SRER = 7L, HARV = NA_integer_)
+check(!any(feed_extra_missed) &&
+        !length(cascade_feed_problems(plant_months, "plant")) &&
+        !length(cascade_feed_problems(feed_clean$bird, "bird")) &&
+        length(unique(feed_clean$bird$unit[feed_clean$bird$signal == "bird_richness_rare"])) == 2L &&
+        length(unique(feed_clean$mosq$unit[feed_clean$mosq$signal == "mosq_richness_rare"])) == 2L &&
+        all(CASCADE_FEED_REGISTRY$unit_by_site[CASCADE_FEED_REGISTRY$feed_signal %in%
+              c("bird_richness_rare", "mosq_richness_rare")]) &&
+        sum(CASCADE_FEED_REGISTRY$unit_by_site) == 2L,
+      "survey_month is required of plants only; only rarefied richness may change unit between sites")
 
-# Month-adjusted index fixture. Plot-month CPUE (captures per 100 TN):
-#   2020: P1 May 10, Jun 20, Jul 30; P2 May 0          (400 TN, 3 months)
-#   2021: P1 May 30, Jun 20, Jul 10                    (300 TN, 3 months)
-#   2022: P1 May 20, Jun 20 (two 100-TN nights)        (300 TN, 2 months: fails)
-#   2023: P1 May 10, Jun 20, Jul 30 at 50 TN each      (150 TN: fails)
-# Month means: May (10+0+30+20+10)/5 = 14, Jun 20, Jul (30+10+30)/3 = 70/3.
-# Anomaly means: 2020 (-4+0+20/3-14)/4 = -17/6; 2021 (16+0-40/3)/3 = 8/9;
-# 2022 (6+0)/2 = 3; 2023 (-4+0+20/3)/3 = 8/9.
-mammal_index_night <- function(plot, date, traps, caps) {
-  i <- seq_len(traps)
-  data.frame(
-    collectDate = date, nightuid = paste(plot, date), plotID = plot,
-    trapCoordinate = paste0(rep(LETTERS[1:10], each = 10L), rep(1:10, 10L))[i],
-    trapStatus = ifelse(i <= caps, "5 - capture", "6 - trap set and empty"),
-    tagID = ifelse(i <= caps, paste(plot, date, i, sep = "-"), NA_character_),
-    remarks = NA_character_, stringsAsFactors = FALSE)
-}
-mammal_index_fixture <- do.call(rbind, list(
-  mammal_index_night("P1", "2020-05-10", 100L, 10L),
-  mammal_index_night("P1", "2020-06-10", 100L, 20L),
-  mammal_index_night("P1", "2020-07-10", 100L, 30L),
-  mammal_index_night("P2", "2020-05-11", 100L, 0L),
-  mammal_index_night("P1", "2021-05-10", 100L, 30L),
-  mammal_index_night("P1", "2021-06-10", 100L, 20L),
-  mammal_index_night("P1", "2021-07-10", 100L, 10L),
-  mammal_index_night("P1", "2022-05-10", 100L, 20L),
-  mammal_index_night("P1", "2022-06-01", 100L, 20L),
-  mammal_index_night("P1", "2022-06-02", 100L, 20L),
-  mammal_index_night("P1", "2023-05-10", 50L, 5L),
-  mammal_index_night("P1", "2023-06-10", 50L, 10L),
-  mammal_index_night("P1", "2023-07-10", 50L, 15L)))
-mammal_index_year <- as.integer(substr(mammal_index_fixture$collectDate, 1L, 4L))
-mammal_index_direct <- cascade_mammal_month_index(
-  cascade_mammal_effort_events(mammal_index_fixture, mammal_index_year,
-                               "mammal index fixture"),
-  mammal_index_fixture, "mammal index fixture")
-check(identical(mammal_index_direct$year, 2020:2023) &&
-        identical(mammal_index_direct$n_months, c(3L, 3L, 2L, 3L)) &&
-        identical(mammal_index_direct$trap_nights, c(400, 300, 300, 150)) &&
-        identical(mammal_index_direct$ok, c(TRUE, TRUE, FALSE, FALSE)) &&
-        isTRUE(all.equal(mammal_index_direct$index, c(-17/6, 8/9, 3, 8/9),
-                         tolerance = 1e-12)),
-      "mammal month-adjusted index matches hand-computed plot-month anomalies")
-mammal_annual_s1 <- cascade_mammal_annual(mammal_index_fixture, "TEST", "schema1")
-mammal_annual_s2 <- cascade_mammal_annual(mammal_schema2(mammal_index_fixture),
-                                          "TEST", "schema2")
-mammal_pooled_cols <- setdiff(names(mammal_annual_s1), "mammal_cpue")
-check(identical(mammal_annual_s1$mammal_cpue, c(15, 20, 20, 20)) &&
-        identical(mammal_annual_s1$mammal_cpue,
-                  100 * mammal_annual_s1$mammal_captures /
-                    mammal_annual_s1$mammal_trap_nights) &&
-        identical(names(mammal_annual_s2), names(mammal_annual_s1)) &&
-        identical(mammal_annual_s2[mammal_pooled_cols],
-                  mammal_annual_s1[mammal_pooled_cols]) &&
-        identical(mammal_annual_s2$mammal_trap_nights, c(400, 300, 300, 150)) &&
-        identical(mammal_annual_s2$mammal_captures, c(60L, 60L, 60L, 30L)) &&
-        isTRUE(all.equal(mammal_annual_s2$mammal_cpue[1:2], c(-17/6, 8/9),
-                         tolerance = 1e-12)) &&
-        identical(is.na(mammal_annual_s2$mammal_cpue), c(FALSE, FALSE, TRUE, TRUE)),
-      "schema2 replaces only mammal_cpue, gates 3 months and 300 TN, keeps support pooled")
-mammal_fixture_annual <- cascade_mammal_annual(mammal_fixture, "TEST", "schema1")
-check(nrow(mammal_fixture_annual) == 1L &&
-        identical(mammal_fixture_annual$mammal_cpue, 100 * 5 / 6) &&
-        identical(mammal_fixture_annual$mammal_trap_nights, 6) &&
-        identical(mammal_fixture_annual$mammal_mnka, 4L) &&
-        expect_error(cascade_mammal_annual(mammal_fixture, "TEST", "schema3")),
-      "schema1 mammal fixture reproduces pooled CPUE through the production adapter")
+# A feed on disk: read, marked as UTF-8, validated; a missing, damaged or
+# mismatched file stops the build and there is no fallback reader.
+feed_file <- tempfile(fileext = ".rds")
+saveRDS(feed_clean$mammal, feed_file)
+feed_back <- cascade_feed_read(feed_file, "mammal")
+feed_unmarked <- feed_clean$mammal
+feed_unmarked$unit <- rep(rawToChar(as.raw(c(0x6d, 0xc2, 0xb2))), nrow(feed_unmarked))
+feed_marked <- cascade_feed_mark_utf8(feed_unmarked)
+feed_damaged <- tempfile(fileext = ".rds"); writeLines("this is not an rds file", feed_damaged)
+check(identical(feed_back$value, feed_clean$mammal$value) &&
+        identical(attr(feed_back, "contract"), CASCADE_FEED_CONTRACT) &&
+        expect_error(cascade_feed_read(tempfile(fileext = ".rds"), "mammal")) &&
+        expect_error(cascade_feed_read(feed_damaged, "mammal")) &&
+        expect_error(cascade_feed_read(feed_file, "plant")) &&
+        all(Encoding(feed_marked$unit) == "UTF-8") && all(validUTF8(feed_marked$unit)) &&
+        identical(feed_marked$unit[1], "m²") &&
+        identical(cascade_feed_release(feed_clean$mammal)$release, "RELEASE-2026") &&
+        identical(cascade_feed_release(feed_clean$mammal)$data_through, "2022-12"),
+      "a feed file is read, marked UTF-8 and validated; a missing, damaged or wrong-product file stops the build")
 
-# The UI picks its mammal wording from the committed signal unit. Evaluate only
-# the three global.R definitions (the app itself is not booted).
-mammal_ui_env <- new.env(parent = baseenv())
-for (expr in parse("global.R", encoding = "UTF-8", keep.source = FALSE))
-  if (is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
-      is.name(expr[[2L]]) && as.character(expr[[2L]]) %in% c("MAMMAL_INDEX_UNIT",
-                                      "mammal_signals_month_adjusted",
-                                      "mammal_ui_text"))
-    eval(expr, mammal_ui_env)
-mammal_ui_schema1 <- mammal_ui_env$mammal_ui_text(
-  mammal_ui_env$mammal_signals_month_adjusted(
-    data.frame(key = "mammal_cpue", unit = "per 100 TN")))
-mammal_ui_schema2 <- mammal_ui_env$mammal_ui_text(
-  mammal_ui_env$mammal_signals_month_adjusted(
-    data.frame(key = "mammal_cpue", unit = CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]])))
-check(identical(mammal_ui_env$MAMMAL_INDEX_UNIT, CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]]) &&
-        identical(mammal_ui_schema1, list(
-          plain_name = "small-mammal catch",
-          gloss_title = "Catch rate (per 100 trap-nights)",
-          gloss_body = "Small mammals caught for every 100 trap-nights of effort, so years with more trapping compare fairly. It is a <b>relative index within one site</b>, not a headcount.",
-          about_label = "Small-mammal catch rate",
-          about_text = " is a relative annual index (captures per 100 deployed trap-nights), not effort-standardised across sites, so read within-site trends only. ",
-          export_header = "# Annual + seasonal signals. mammal_cpue is a within-site relative index (per 100 trap-nights), NOT cross-site standardized.",
-          codebook_note = "<b>mammal_cpue</b> = 100 &times; captures / deployed trap-nights (sprung/disturbed traps = &frac12; a trap-night, Nelson &amp; Clark 1973; captures counted by tagID): a within-site relative index, NOT cross-site standardized. <b>mammal_mnka</b> = distinct tagged individuals (minimum known alive, Krebs 1966).")) &&
-        identical(names(mammal_ui_schema2), names(mammal_ui_schema1)) &&
-        identical(mammal_ui_schema2$about_label, CASCADE_MAMMAL_INDEX_SIGNAL[["label"]]) &&
-        grepl("month", mammal_ui_schema2$codebook_note, fixed = TRUE) &&
-        !isTRUE(mammal_ui_env$mammal_signals_month_adjusted(NULL)),
-      "mammal UI wording is today's under a pooled artifact and month-adjusted under schema2")
+# Thin years. A thin row stays in annual_long with its value; the analysis table
+# holds it as NA, so it forms no year-pair and enters no mean or spread.
+feed_thin <- feed_clean
+thin_row <- with(feed_thin$mammal, site == "SRER" & year == 2020L & signal == "mammal_cpue")
+feed_thin$mammal$thin[thin_row] <- TRUE
+feed_thin$mammal$note[thin_row] <- "below the effort floor"
+thin_plant <- with(feed_thin$plant, site == "HARV" & year == 2021L & signal == "plant_richness_m2")
+feed_thin$plant$thin[thin_plant] <- TRUE
+feed_thin$plant$value[thin_plant] <- NA_real_
+feed_thin$plant$note[thin_plant] <- "no value: 4 plots surveyed"
+check(!length(cascade_feed_problems(feed_thin$mammal, "mammal")) &&
+        !length(cascade_feed_problems(feed_thin$plant, "plant")),
+      "a thin year may carry a value, or none with a note saying why")
+feed_two <- CASCADE_FEED_REGISTRY[CASCADE_FEED_REGISTRY$product %in% c("mammal", "plant"), , drop = FALSE]
+feed_in <- cascade_feed_assemble(feed_thin[c("mammal", "plant")], scope = c("SRER", "HARV"),
+                                 min_year = 2019L, last_year = 2022L, registry = feed_two)
+feed_long <- feed_in$long; feed_wide <- feed_in$wide
+feed_at <- function(d, site, year) which(d$site == site & d$year == year)
+long_thin <- feed_long[feed_long$site == "SRER" & feed_long$year == 2020L & feed_long$key == "mammal_cpue", ]
+check(identical(names(feed_long), CASCADE_ANNUAL_LONG_COLS) &&
+        setequal(unique(feed_long$key),
+                 c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct")) &&
+        all(feed_long$year >= 2019L & feed_long$year <= 2022L) &&
+        identical(feed_long$feed_signal[feed_long$key == "plant_richness"][1], "plant_richness_m2") &&
+        identical(order(feed_long$site, feed_long$year, feed_long$key, method = "radix"),
+                  seq_len(nrow(feed_long))) &&
+        nrow(long_thin) == 1L && isTRUE(long_thin$thin) && is.finite(long_thin$value) &&
+        identical(long_thin$note, "below the effort floor") &&
+        is.na(feed_long$value[feed_long$site == "HARV" & feed_long$year == 2021L &
+                                feed_long$key == "plant_richness"]) &&
+        !is.na(is.na(feed_long$value[feed_long$site == "HARV" & feed_long$year == 2021L &
+                                       feed_long$key == "plant_intro_pct"])),
+      "annual_long keeps every registered row for the sites and years in scope, thin years with their value and note")
+check(is.na(feed_wide$mammal_cpue[feed_at(feed_wide, "SRER", 2020L)]) &&
+        is.na(feed_wide$mammal_cpue_effort[feed_at(feed_wide, "SRER", 2020L)]) &&
+        all(is.finite(feed_wide$mammal_cpue[feed_wide$year != 2020L | feed_wide$site != "SRER"])) &&
+        is.na(feed_wide$plant_richness[feed_at(feed_wide, "HARV", 2021L)]) &&
+        is.finite(feed_wide$plant_intro_pct[feed_at(feed_wide, "HARV", 2021L)]) &&
+        !"mammal_cpue_pooled" %in% names(feed_wide) &&
+        identical(names(feed_wide)[1:2], c("site", "year")) &&
+        setequal(names(feed_wide), c("site", "year", "mammal_cpue", "plant_richness", "plant_intro_pct",
+                                     "mammal_cpue_effort", "plant_richness_effort", "plant_intro_pct_effort")) &&
+        nrow(feed_wide) == 8L && !anyDuplicated(feed_wide[c("site", "year")]) &&
+        identical(feed_wide$mammal_cpue[feed_at(feed_wide, "HARV", 2019L)],
+                  feed_long$value[feed_long$site == "HARV" & feed_long$year == 2019L &
+                                    feed_long$key == "mammal_cpue"]) &&
+        is.null(cascade_annual_long_problem(feed_long, feed_wide)),
+      "the analysis table holds a thin year as NA, with its effort NA, and a pooled signal only in annual_long")
+feed_narrow <- cascade_feed_assemble(feed_thin[c("mammal", "plant")], scope = "SRER",
+                                     min_year = 2018L, last_year = 2022L, registry = feed_two)
+check(identical(unique(feed_narrow$long$site), "SRER") && nrow(feed_narrow$wide) == 5L &&
+        min(feed_narrow$long$year) == 2018L,
+      "sites and years outside the Atlas scope are dropped")
+# The check that the analysis table is annual_long with thin years left out.
+wide_bad_thin <- feed_wide; wide_bad_thin$mammal_cpue[feed_at(wide_bad_thin, "SRER", 2020L)] <- 1
+wide_bad_value <- feed_wide; wide_bad_value$mammal_cpue[feed_at(wide_bad_value, "HARV", 2019L)] <- 99
+wide_bad_extra <- feed_wide; wide_bad_extra$plant_richness[feed_at(wide_bad_extra, "HARV", 2021L)] <- 3
+long_dup <- rbind(feed_long, feed_long[1, ])
+long_nonthin_na <- feed_long; long_nonthin_na$value[1] <- NA
+long_no_note <- feed_long; long_no_note$note[1] <- NA
+check(all(vapply(list(
+          cascade_annual_long_problem(feed_long, wide_bad_thin),
+          cascade_annual_long_problem(feed_long, wide_bad_value),
+          cascade_annual_long_problem(feed_long, wide_bad_extra),
+          cascade_annual_long_problem(long_dup, feed_wide),
+          cascade_annual_long_problem(long_nonthin_na, feed_wide),
+          cascade_annual_long_problem(long_no_note, feed_wide),
+          cascade_annual_long_problem(feed_long[0, ], feed_wide),
+          cascade_annual_long_problem(NULL, feed_wide)), is.character, logical(1))),
+      "the bundle refuses an analysis table that carries a thin year or differs from annual_long")
 
 cutoff_epoch <- as.numeric(as.POSIXct(
   "2026-07-01 00:00:00", tz = "UTC"))
@@ -1484,20 +1431,28 @@ check(identical(v3_text$contract, "NEON-VST-DP1.10098.001-v3") &&
       "vegetation basis texts name contract v3 under v3 and stay the v2 strings under v2")
 
 adapter_source <- paste(readLines("R/source_adapters.R", warn = FALSE), collapse = "\n")
+helper_source_text <- paste(readLines("R/cascade_helpers.R", warn = FALSE), collapse = "\n")
 build_source <- paste(readLines("scripts/build_cascade.R", warn = FALSE), collapse = "\n")
 check(!grepl("source\\s*\\(", adapter_source),
       "reviewed source adapters never execute sibling repository code")
 check(all(vapply(c(
-        'cascade_bundle_table(b, "occ", "plant", site)',
-        'cascade_bundle_table(b, "obs", "bird", site)',
-        'cascade_bundle_table(b, "obs", "mosquito", site)',
-        'cascade_bundle_table(b, "effort_week", "mosquito", site)',
         'cascade_bundle_table(b, "trees", "vegetation", site)',
         'cascade_bundle_table(b, "plots", "vegetation", site)'),
       grepl, logical(1), x = build_source, fixed = TRUE)) &&
         grepl("cascade_data_frame(d, sprintf(\"%s beetle bundle\", site))",
               build_source, fixed = TRUE),
-      "every existing plant/bird/mosquito/vegetation/beetle bundle fails closed")
+      "every existing vegetation and beetle bundle fails closed")
+# The four feed products are read through the validator, from the feed file only;
+# the readers that recomputed their numbers are gone and nothing calls them.
+adapter_gone <- c("ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_",
+                  "CASCADE_MAMMAL_", "CASCADE_PLANT_OCC_REQUIRED", "CASCADE_BIRD_OBS_REQUIRED",
+                  "CASCADE_MOSQ_", "cascade_mosq_effort", "mammal_mnka", "MAMMAL_SHAPE")
+check(grepl("cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)", build_source, fixed = TRUE) &&
+        grepl("cascade_feed_assemble(FEEDS,", build_source, fixed = TRUE) &&
+        !any(vapply(adapter_gone, grepl, logical(1), x = paste(adapter_source, build_source,
+                                                                 helper_source_text, collapse = "\n"),
+                    fixed = TRUE)),
+      "small mammals, plants, birds and mosquitoes are read from their feeds; the old readers are gone")
 check(!grepl("round\\s*\\(", build_source),
       "analytical annual fields retain full precision in the built artifact")
 check(!any(vapply(list(oracle_veg_bundle, oracle_veg_legacy_bundle, oracle_veg_event_bundle),
@@ -1561,16 +1516,61 @@ check(length(cascade_artifact_text_issues(control_fixture, "control")) == 1L &&
       "artifact text contract rejects C0 control code points")
 bundle_md5 <- unname(tools::md5sum("data/cascade.rds"))
 
-check_cols(cascade, c("annual", "signals", "priors", "codebook", "suite_links",
-                      "pooled", "site_meta", "meta"), "cascade top-level schema")
+check_cols(cascade, c("annual", "annual_long", "signals", "priors", "settings", "codebook", "suite_links",
+                      "pooled", "response_summary", "cards", "link_pairs", "site_meta", "meta"),
+           "cascade top-level schema")
 check(identical(cascade$meta$schema_version, CASCADE_BUNDLE_SCHEMA_VERSION), "cascade schema version",
       cascade$meta$schema_version %||% "<missing>")
 check(identical(cascade$meta$tier_rule, TIER_RULE_VERSION), "bundle/helper tier-rule parity",
       TIER_RULE_VERSION)
-check(identical(cascade$meta$prior_family_version, PRIOR_FAMILY_VERSION),
-      "bundle/helper prior-family version parity", PRIOR_FAMILY_VERSION)
-check(identical(cascade$meta$prior_family_status, PRIOR_FAMILY_STATUS),
-      "bundle carries exploratory prior-family disclosure")
+check(identical(cascade$meta$priors_status, PRIOR_TABLE_STATUS) &&
+        grepl("not a fresh test", PRIOR_TABLE_STATUS, fixed = TRUE),
+      "bundle carries the disclosure that the driver table was not written blind")
+# The Atlas holds no driver list and no climate rule of its own. The bundle names
+# the suite climate bundle and the driver table it was built from, byte for byte.
+clim <- readRDS("data/climate.rds")
+same_table <- function(a, b) {
+  utf8 <- function(d) {
+    d <- as.data.frame(d, stringsAsFactors = FALSE)
+    chr <- vapply(d, is.character, logical(1))
+    d[chr] <- lapply(d[chr], enc2utf8)
+    rownames(d) <- NULL
+    d
+  }
+  isTRUE(all.equal(utf8(a), utf8(b), check.attributes = FALSE))
+}
+check(identical(clim$meta$schema, CASCADE_CLIMATE_SCHEMA) &&
+        identical(cascade$meta$climate_schema, CASCADE_CLIMATE_SCHEMA) &&
+        identical(cascade$meta$climate_md5, unname(tools::md5sum("data/climate.rds"))) &&
+        identical(cascade$meta$priors_md5, unname(tools::md5sum("data/driver_priors.csv"))) &&
+        identical(cascade$meta$priors_md5, clim$meta$priors_md5) &&
+        identical(cascade$meta$priors_version, unique(as.character(clim$priors$version))) &&
+        identical(cascade$meta$climate_doi, clim$meta$doi) &&
+        identical(as.integer(cascade$meta$climate_years), as.integer(clim$meta$years)),
+      "bundle names the exact climate bundle and driver table it was built from",
+      sprintf("driver table %s", cascade$meta$priors_version))
+removed_names <- c("link_stat", "site_links", "perm_p_circular", "perm_circular_result",
+                   "circular_block_boot_cor", "stable_link_seed", "pooled_links",
+                   "signmatch_score", "exp_adj_p", "biome_class", "biome_of", "biome_label",
+                   "pulse_paths", "PRIOR_FAMILY_VERSION", "PRIOR_FAMILY_STATUS",
+                   "BIOME_CLASS_METHOD", "ESTIMATOR_SENSITIVITY_VERSION",
+                   "ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_annual",
+                   "cascade_mammal_effort_events", "cascade_mammal_month_index",
+                   "cascade_mammal_bundle_shape", "cascade_mosq_effort_text",
+                   "CASCADE_MAMMAL_REQUIRED", "CASCADE_PLANT_OCC_REQUIRED",
+                   "CASCADE_BIRD_OBS_REQUIRED", "CASCADE_MOSQ_OBS_REQUIRED")
+helper_source <- paste(readLines("R/cascade_helpers.R", warn = FALSE), collapse = "\n")
+check(!any(vapply(removed_names, exists, logical(1), envir = .GlobalEnv, inherits = FALSE)) &&
+        !any(c("prior_family_version", "prior_family_status", "vote_overlap",
+               "estimator_sensitivity_version") %in% names(cascade$meta)) &&
+        !grepl("tribble\\s*\\(\\s*~from", build_source) &&
+        !grepl("perm_circular|circular_block_boot|PRIOR_FAMILY|biome_class", build_source) &&
+        !grepl("\\bsample\\s*\\(|set\\.seed\\s*\\(", build_source) &&
+        !grepl("\\bsample\\s*\\(|set\\.seed\\s*\\(", helper_source) &&
+        grepl('climate_load("data/climate.rds")', build_source, fixed = TRUE) &&
+        grepl("cascade_site_stated_links(CLIM", build_source, fixed = TRUE) &&
+        grepl("climate_driver_test(", helper_source, fixed = TRUE),
+      "the Atlas's own prior family, circular-shift null and biome heuristic are gone; the suite test is the only test")
 check(identical(cascade$meta$greenup_index_version, GREENUP_INDEX_VERSION) &&
         identical(cascade$meta$greenup_index_note, GREENUP_INDEX_NOTE) &&
         grepl("future refreshes can revise historical", cascade$meta$greenup_index_note,
@@ -1579,9 +1579,6 @@ check(identical(cascade$meta$greenup_index_version, GREENUP_INDEX_VERSION) &&
 check(identical(cascade$meta$trend_sensitivity_version, TREND_SENSITIVITY_VERSION) &&
         identical(cascade$meta$trend_sensitivity_note, TREND_SENSITIVITY_NOTE),
       "bundle carries exact trend-sensitivity lineage")
-check(identical(cascade$meta$estimator_sensitivity_version, ESTIMATOR_SENSITIVITY_VERSION) &&
-        identical(cascade$meta$estimator_sensitivity_note, ESTIMATOR_SENSITIVITY_NOTE),
-      "bundle carries exact estimator-sensitivity lineage")
 check(identical(cascade$meta$spatial_sensitivity_version, SPATIAL_SENSITIVITY_VERSION) &&
         identical(cascade$meta$spatial_sensitivity_note, SPATIAL_SENSITIVITY_NOTE) &&
         identical(unname(cascade$meta$data_caveats[["spatial_sensitivity"]]),
@@ -1589,33 +1586,59 @@ check(identical(cascade$meta$spatial_sensitivity_version, SPATIAL_SENSITIVITY_VE
       "bundle carries exact spatial-sensitivity lineage")
 check(is.finite(cascade$meta$last_complete_year), "last-complete-year recorded",
       as.character(cascade$meta$last_complete_year))
+check(grepl(clim$meta$doi, unname(cascade$meta$data_caveats[["weather"]]), fixed = TRUE) &&
+        grepl(sprintf("%d to %d", as.integer(clim$meta$years[1]), as.integer(clim$meta$years[2])),
+              unname(cascade$meta$data_caveats[["weather"]]), fixed = TRUE) &&
+        grepl("modelled", unname(cascade$meta$data_caveats[["weather"]]), fixed = TRUE),
+      "weather caveat names Daymet's DOI and years from the climate bundle and says the grid is modelled")
 
 annual <- cascade$annual
 signals <- cascade$signals
 priors <- cascade$priors
+settings <- cascade$settings
 suite <- cascade$suite_links
 pooled <- cascade$pooled
+response_summary <- cascade$response_summary
+cards <- cascade$cards
+link_pairs <- cascade$link_pairs
 site_meta <- cascade$site_meta
 
 annual_sites <- sort(unique(annual$site))
 check(!anyDuplicated(site_meta$site) && setequal(site_meta$site, annual_sites) &&
-        setequal(site_meta$site, unique(suite$site)),
-      "site metadata has exact annual/suite site parity")
-expected_biome <- vapply(site_meta$site, biome_of, character(1))
-expected_class <- vapply(site_meta$site, biome_class, character(1))
-expected_label <- vapply(site_meta$site, biome_label, character(1))
-expected_basis <- vapply(site_meta$site, biome_class_basis, character(1))
+        setequal(site_meta$site, unique(suite$site)) &&
+        !anyDuplicated(settings$site) && setequal(settings$site, annual_sites),
+      "site metadata, climate settings, annual rows and stated links cover the same sites",
+      sprintf("%d sites", length(annual_sites)))
 domain_row <- match(site_meta$site, neon_sites$site)
 expected_domain <- as.character(neon_sites$domain[domain_row])
+clim_set <- clim$settings[match(site_meta$site, clim$settings$site), , drop = FALSE]
 check(!anyNA(domain_row) && !anyNA(expected_domain) &&
         identical(as.character(site_meta$domain), expected_domain) &&
-        identical(as.character(site_meta$biome), unname(expected_biome)) &&
-        identical(as.character(site_meta$biome_class), unname(expected_class)) &&
-        identical(as.character(site_meta$biome_label), unname(expected_label)) &&
-        identical(as.character(site_meta$biome_class_basis), unname(expected_basis)) &&
-        all(as.character(site_meta$biome_class_method) == BIOME_CLASS_METHOD) &&
-        identical(unname(cascade$meta$data_caveats[["biome_class"]]), BIOME_CLASS_METHOD),
-      "bundled grouping fields/method match current site-metadata heuristic")
+        !anyNA(clim_set$site) &&
+        identical(enc2utf8(as.character(site_meta$setting)), enc2utf8(as.character(clim_set$setting))) &&
+        identical(enc2utf8(as.character(site_meta$setting_label)),
+                  enc2utf8(as.character(clim_set$setting_label))) &&
+        identical(enc2utf8(as.character(site_meta$setting_fact)), enc2utf8(as.character(clim_set$fact))) &&
+        identical(enc2utf8(as.character(site_meta$setting_rule)), enc2utf8(as.character(clim_set$rule))),
+      "each site's NEON domain is the site table's and its climate setting is the climate bundle's")
+check(same_table(settings, clim$settings[clim$settings$site %in% annual_sites, , drop = FALSE]) &&
+        same_table(priors, clim$priors),
+      "the bundle's climate settings and driver table are the suite's, unchanged",
+      sprintf("%d settings, %d driver rows", nrow(settings), nrow(priors)))
+check(!any(grepl("^biome", names(site_meta))) && !any(grepl("biome", names(suite))) &&
+        !any(grepl("biome", names(cascade$meta$data_caveats))) &&
+        !any(grepl("biome", names(neon_sites))),
+      "no keyword or site-list climate class remains in the bundle or the site table")
+# Named sites, as the suite states them. These expectations are written here, not
+# derived from the producer: Santa Rita and Jornada are monsoon deserts, Harvard
+# Forest a temperate forest, Konza grassland, Utqiagvik cold before it is dry.
+named_setting <- c(SRER = "monsoon_desert", JORN = "monsoon_desert", HARV = "temperate_forest",
+                   KONZ = "grassland_savanna", BARR = "cold_snowbound", MOAB = "cold_desert",
+                   SJER = "mediterranean")
+check(identical(as.character(site_meta$setting[match(names(named_setting), site_meta$site)]),
+                unname(named_setting)),
+      "named sites sit in the climate setting the suite states for them",
+      paste(sprintf("%s %s", names(named_setting), named_setting), collapse = "; "))
 check_cols(site_meta,
   c("veg_ba_ha", "veg_ba_se", "veg_type", "veg_n_plots",
     "veg_record_plots", "veg_matched_record_plots",
@@ -1697,48 +1720,104 @@ check(all(!veg_present |
       "vegetation context fails closed with used/eligible/record/design audits")
 signal_cols <- as.character(signals$key)
 support_cols <- c(
-  "temp_n_months", "precip_n_months", "precip_winter_n_months",
-  "precip_monsoon_n_months", "temp_spring_n_months",
   "fruiting_n_eligible_months", "fruiting_peak_n_individuals",
   "greenup_doy_additive",
   "greenup_onset_interval_median_days", "greenup_onset_interval_p90_days",
   "greenup_onset_interval_max_days",
   "greenup_n_onsets", "greenup_n_left_censored", "greenup_n_taxon_excluded",
   "greenup_n_individuals", "greenup_n_species", "greenup_reference_doy",
-  "plant_n_plots", "plant_n_sampling_units",
-  "plant_unknown_pct", "mammal_trap_nights", "mammal_captures",
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events",
-  "bird_observed_point_visits", "bird_nonflyover_birds", "bird_flyover_birds",
-  "mosq_trap_nights", "mosq_total_catch",
+  paste0(CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide], "_effort"),
   "beetle_catch_event_trap_nights", "beetle_total_catch")
 check_cols(annual, c("site", "year", signal_cols, support_cols), "annual signal/support schema")
 emitted_cols <- setdiff(names(annual), c("site", "year"))
 check(setequal(emitted_cols, c(signal_cols, support_cols)),
       "annual emits only documented signal/support fields",
       sprintf("%d fields", length(emitted_cols)))
+check(!any(c("temp_n_months", "precip_n_months", "precip_winter_n_months",
+             "precip_monsoon_n_months", "temp_spring_n_months") %in% names(annual)),
+      "no tower or gauge month-count column remains in the annual table")
 check(!anyDuplicated(paste(annual$site, annual$year, sep = "|")), "annual site-year key is unique",
       sprintf("%d rows", nrow(annual)))
 check(all(annual$year >= cascade$meta$min_year & annual$year <= cascade$meta$last_complete_year),
       "annual years obey recorded cutoff",
       sprintf("%d-%d", min(annual$year), max(annual$year)))
 
-month_contracts <- list(
-  temp = c(count = "temp_n_months", needed = 12L, max = 12L),
-  precip = c(count = "precip_n_months", needed = 12L, max = 12L),
-  precip_winter = c(count = "precip_winter_n_months", needed = 6L, max = 6L),
-  precip_monsoon = c(count = "precip_monsoon_n_months", needed = 3L, max = 3L),
-  temp_spring = c(count = "temp_spring_n_months", needed = 3L, max = 3L))
-for (key in names(month_contracts)) {
-  spec <- month_contracts[[key]]
-  count <- annual[[spec[["count"]]]]
-  needed <- as.integer(spec[["needed"]]); max_n <- as.integer(spec[["max"]])
-  check(is_integerish(count) && all(is.na(count) | (count >= 0 & count <= max_n)),
-        sprintf("%s month support is valid", key))
-  present <- is.finite(annual[[key]])
-  check(all(!present) || all(is.finite(count[present]) & count[present] == needed),
-        sprintf("%s requires a complete month window", key), sprintf("%d/%d", needed, max_n))
-}
+# Weather is Daymet (data/climate.rds) for every site and every year of the Atlas
+# window that the climate bundle covers. Nothing here reads a NEON tower or gauge.
+weather_keys <- c("precip", "temp", "precip_winter", "precip_monsoon", "temp_spring",
+                  "temp_preseason", "precip_cool", "precip_gs", "temp_summer",
+                  "precip_wet_trop", "swe_max_mm", "melt_doy")
+check(identical(as.character(signals$key[signals$layer == "climate"]), weather_keys),
+      "weather signal inventory", sprintf("%d signals", length(weather_keys)))
+weather_years <- seq(as.integer(cascade$meta$min_year),
+                     min(as.integer(cascade$meta$last_complete_year), as.integer(clim$meta$years[2])))
+weather_calendar <- as.vector(outer(annual_sites, weather_years, paste, sep = "|"))
+in_weather_years <- annual$year %in% weather_years
+check(length(weather_years) > 0L &&
+        all(weather_calendar %in% paste(annual$site, annual$year, sep = "|")) &&
+        all(vapply(setdiff(weather_keys, "melt_doy"), function(key)
+          all(is.finite(annual[[key]][in_weather_years])), logical(1))),
+      "every weather window is present for every site and year the climate bundle covers",
+      sprintf("%d sites x %d years", length(annual_sites), length(weather_years)))
+weather_oracle <- do.call(rbind, lapply(annual_sites, function(s) {
+  monthly_site <- clim$monthly[clim$monthly$site == s, , drop = FALSE]
+  a <- annual[annual$site == s & in_weather_years, c("site", "year", names(ORACLE_WINDOWS)), drop = FALSE]
+  for (key in names(ORACLE_WINDOWS)) {
+    w <- ORACLE_WINDOWS[[key]]
+    o <- oracle_window(monthly_site, w$var, w$months, w$stat)
+    a[[paste0(key, ".oracle")]] <- o$value[match(a$year, o$year)]
+  }
+  a
+}))
+# The suite bundle holds its seasonal values to two decimals, hence the tolerance.
+weather_gap <- vapply(names(ORACLE_WINDOWS), function(key)
+  max(abs(weather_oracle[[key]] - weather_oracle[[paste0(key, ".oracle")]])), numeric(1))
+check(nrow(weather_oracle) == length(weather_calendar) && all(is.finite(weather_gap)) &&
+        all(weather_gap <= 0.0051),
+      "every fixed weather window recomputes from the climate bundle's monthly table",
+      sprintf("%d site-years x %d windows, largest difference %.4f",
+              nrow(weather_oracle), length(ORACLE_WINDOWS), max(weather_gap)))
+# The pre-season window. At a site with green-up years it ends in the month the
+# site's median green-up day falls in and covers that month and the two before
+# (the window green-up is tested against). Elsewhere it is the window the climate
+# bundle states for the setting. Kept to two decimals, as the suite method holds it.
+preseason_oracle <- lapply(stats::setNames(annual_sites, annual_sites), function(s) {
+  a <- annual[annual$site == s, , drop = FALSE]
+  greenup <- a$greenup_doy[is.finite(a$greenup_doy)]
+  months <- if (length(greenup)) oracle_three_months_to(oracle_month_of_day(stats::median(greenup))) else
+    as.integer(strsplit(clim$settings$preseason_months[clim$settings$site == s], ",", fixed = TRUE)[[1]])
+  o <- oracle_window(clim$monthly[clim$monthly$site == s, , drop = FALSE], "temp_c", months, "mean")
+  o$value <- round(o$value, 2)
+  list(from_greenup = length(greenup) > 0L, months = months, series = o,
+       label = paste(month.name[months[1]], "to", month.name[months[3]]),
+       gap = max(abs(a$temp_preseason[a$year %in% weather_years] -
+                       o$value[match(a$year[a$year %in% weather_years], o$year)])))
+})
+preseason_gap <- vapply(preseason_oracle, `[[`, numeric(1), "gap")
+preseason_label <- vapply(preseason_oracle, `[[`, character(1), "label")
+check(all(is.finite(preseason_gap)) && all(preseason_gap <= 1e-9) &&
+        identical(as.character(site_meta$preseason_label[match(annual_sites, site_meta$site)]),
+                  unname(preseason_label)) &&
+        sum(vapply(preseason_oracle, `[[`, logical(1), "from_greenup")) ==
+          length(unique(annual$site[is.finite(annual$greenup_doy)])),
+      "the pre-season window ends in the month green-up usually falls, and recomputes from monthly Daymet",
+      sprintf("%d sites from their green-up dates, %d from the setting",
+              sum(vapply(preseason_oracle, `[[`, logical(1), "from_greenup")),
+              sum(!vapply(preseason_oracle, `[[`, logical(1), "from_greenup"))))
+seasonal_row <- match(paste(annual$site, annual$year), paste(clim$seasonal$site, clim$seasonal$year))
+check(!anyNA(seasonal_row[in_weather_years]) &&
+        same_num(annual$swe_max_mm, as.numeric(clim$seasonal$swe_max_mm[seasonal_row]), tolerance = 0) &&
+        same_num(annual$melt_doy, as.numeric(clim$seasonal$melt_doy[seasonal_row]), tolerance = 0) &&
+        all(is.na(annual$melt_doy) | (annual$melt_doy >= 1 & annual$melt_doy <= 365)) &&
+        all(annual$swe_max_mm[in_weather_years] >= 0),
+      "modelled snow values are the climate bundle's own, unchanged")
+srer_monsoon <- annual[annual$site == "SRER", c("year", "precip_monsoon"), drop = FALSE]
+check(nrow(srer_monsoon) > 0L &&
+        srer_monsoon$year[which.min(srer_monsoon$precip_monsoon)] == 2020L &&
+        srer_monsoon$precip_monsoon[srer_monsoon$year == 2020L] < 30 &&
+        srer_monsoon$year[which.max(srer_monsoon$precip_monsoon)] == 2021L &&
+        srer_monsoon$precip_monsoon[srer_monsoon$year == 2021L] > 400,
+      "at Santa Rita the 2020 monsoon is the driest and the 2021 monsoon the wettest of the Atlas years")
 
 fruiting_opportunity <- annual$fruiting_n_eligible_months
 fruiting_present <- is.finite(annual$fruiting_pct)
@@ -1758,8 +1837,6 @@ check(grepl("Opportunistic maximum", unname(
 
 check(all(is.na(annual$plant_intro_pct) | annual$plant_intro_pct >= 0 & annual$plant_intro_pct <= 100),
       "introduced-cover range is valid")
-check(all(is.na(annual$plant_unknown_pct) | annual$plant_unknown_pct >= 0 & annual$plant_unknown_pct <= 100),
-      "unknown-cover range is valid")
 greenup_present <- is.finite(annual$greenup_doy)
 greenup_support <- is.finite(annual$greenup_n_onsets)
 greenup_count_cols <- c("greenup_n_onsets", "greenup_n_left_censored",
@@ -1794,48 +1871,90 @@ check(all(vapply(annual[greenup_width_cols], function(x)
                  annual$greenup_onset_interval_p90_days <=
                    annual$greenup_onset_interval_max_days)),
       "green-up contributor interval-width keys and ordering reconcile exactly")
-present <- is.finite(annual$bird_index)
-check(all(!present) || same_num(
-        annual$bird_index[present],
-        annual$bird_nonflyover_birds[present] /
-          annual$bird_observed_point_visits[present], tolerance = 1e-15),
-      "bird index uses observed point-count occasions and excludes flyovers")
-# The committed signal unit records the mammal_cpue basis: pooled CPUE
-# ("per 100 TN") reproduces from its support columns; the month-adjusted index
-# ("CPUE anomaly") cannot, so it only requires positive pooled effort.
-mammal_cpue_unit <- signals$unit[signals$key == "mammal_cpue"]
-mammal_pooled_basis <- identical(mammal_cpue_unit, "per 100 TN")
-check(mammal_pooled_basis ||
-        identical(mammal_cpue_unit, CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]]),
-      "mammal_cpue records a known basis", mammal_cpue_unit)
-present <- is.finite(annual$mammal_cpue)
-if (mammal_pooled_basis) {
-  check(all(!present) || same_num(
-          annual$mammal_cpue[present],
-          100 * annual$mammal_captures[present] /
-            annual$mammal_trap_nights[present], tolerance = 1e-15),
-        "mammal CPUE support reproduces index")
-} else {
-  check(all(annual$mammal_trap_nights[present] > 0),
-        "month-adjusted mammal index has positive pooled effort wherever finite")
-}
-mammal_rule_support <- c(
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events")
-mammal_effort_present <- is.finite(annual$mammal_trap_nights)
-check(all(vapply(annual[mammal_rule_support], is_integerish, logical(1))) &&
-        all(vapply(annual[mammal_rule_support], function(x)
-          identical(is.finite(x), mammal_effort_present), logical(1))) &&
-        all(vapply(annual[mammal_rule_support], function(x)
-          all(is.na(x) | x >= 0), logical(1))),
-      paste("mammal effort exposes nonnegative integer placeholder, multi-capture,",
-            "and reviewed-double-trap audit counts on every effort calendar row"))
-present <- is.finite(annual$mosq_activity)
-check(all(!present) || same_num(
-        annual$mosq_activity[present],
-        annual$mosq_total_catch[present] /
-          annual$mosq_trap_nights[present], tolerance = 1e-15),
-      "mosquito effort support reproduces index")
+# The four feed products: annual_long holds the feeds' rows; the analysis table holds
+# the same numbers with each thin year as NA, and the effort behind every number
+# beside it. The numbers themselves are the product apps' own and are compared with
+# the feed files further down when the source snapshot is present.
+feed_long <- cascade$annual_long
+feed_wide_keys <- registry_oracle$key[registry_oracle$wide]
+feed_thin_key <- paste(feed_long$site, feed_long$year, feed_long$key)[feed_long$thin]
+check(is.null(cascade_annual_long_problem(feed_long, annual)) &&
+        setequal(unique(feed_long$key), registry_oracle$key) &&
+        all(feed_long$site %in% annual_sites) &&
+        all(feed_long$year >= cascade$meta$min_year & feed_long$year <= cascade$meta$last_complete_year) &&
+        any(feed_long$thin) && any(!feed_long$thin) &&
+        all(nzchar(feed_long$unit)) && all(nzchar(feed_long$effort_unit)) &&
+        identical(sort(unique(feed_long$product)), sort(names(CASCADE_FEED_PRODUCTS))),
+      "annual_long holds every registered feed row, thin years included, and the analysis table is exactly that with thin years as NA",
+      sprintf("%d rows, %d thin", nrow(feed_long), sum(feed_long$thin)))
+check(all(vapply(feed_wide_keys, function(k)
+          identical(is.finite(annual[[k]]), is.finite(annual[[paste0(k, "_effort")]])) &&
+            all(annual[[paste0(k, "_effort")]][is.finite(annual[[paste0(k, "_effort")]])] >= 0), logical(1))) &&
+        all(vapply(feed_wide_keys, function(k) !any(paste(annual$site, annual$year, k)[is.finite(annual[[k]])] %in%
+                                                    feed_thin_key), logical(1))),
+      "every feed number in the analysis table has its effort beside it, and no thin year holds a number")
+check(all(is.na(annual$mosq_culex) | annual$mosq_culex >= 0 & annual$mosq_culex <= 100) &&
+        all(is.na(annual$mosq_activity) | annual$mosq_activity >= 0) &&
+        all(is.na(annual$bird_index) | annual$bird_index >= 0) &&
+        all(is.na(annual$bird_richness) | annual$bird_richness >= 0) &&
+        all(is.na(annual$plant_richness) | annual$plant_richness >= 0) &&
+        all(is.na(annual$mosq_richness) | annual$mosq_richness >= 0),
+      "feed numbers are within their natural ranges")
+# A thin year forms no year-pair: no stated link uses a response year the feed marks thin.
+pair_signal <- CASCADE_RESPONSES$signal[match(link_pairs$response, CASCADE_RESPONSES$response)]
+check(nrow(link_pairs) > 0L &&
+        !any(paste(link_pairs$site, link_pairs$response_year, pair_signal) %in% feed_thin_key),
+      "no year-pair behind a stated link uses a thin year",
+      sprintf("%d year-pairs, %d thin site-years", nrow(link_pairs), length(feed_thin_key)))
+# Two real site-years where the Atlas's own number used to differ from the app's. Santa
+# Rita (SRER) 2020 small mammals: one trapped month in the COVID year, so the app marks it
+# thin, and the Atlas used to count it. Lyndon B. Johnson National Grassland (CLBJ) 2022
+# plants: 4 plots against the site's floor of 10, thin, and the Atlas used to count a
+# species total over those 4 plots. Each keeps its value in annual_long and is NA in the
+# analysis table, with no effort there.
+srer_2020 <- feed_long[feed_long$site == "SRER" & feed_long$year == 2020L & feed_long$key == "mammal_cpue", ]
+clbj_2022 <- feed_long[feed_long$site == "CLBJ" & feed_long$year == 2022L &
+                         feed_long$key %in% c("plant_richness", "plant_intro_pct"), ]
+srer_row <- annual[annual$site == "SRER" & annual$year == 2020L, ]
+clbj_row <- annual[annual$site == "CLBJ" & annual$year == 2022L, ]
+check(nrow(srer_2020) == 1L && isTRUE(srer_2020$thin) && is.finite(srer_2020$value) && nzchar(srer_2020$note) &&
+        nrow(srer_row) == 1L && is.na(srer_row$mammal_cpue) && is.na(srer_row$mammal_cpue_effort) &&
+        sum(is.finite(annual$mammal_cpue[annual$site == "SRER"])) == sum(
+          !feed_long$thin[feed_long$site == "SRER" & feed_long$key == "mammal_cpue"]),
+      "Santa Rita 2020 small mammals: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("value %.2f over %.0f trap-nights; %s", srer_2020$value, srer_2020$effort, srer_2020$note))
+check(nrow(clbj_2022) == 2L && all(clbj_2022$thin) && all(is.finite(clbj_2022$value)) &&
+        nrow(clbj_row) == 1L && is.na(clbj_row$plant_richness) && is.na(clbj_row$plant_intro_pct) &&
+        is.na(clbj_row$plant_richness_effort),
+      "Lyndon B. Johnson grassland 2022 plants: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("%.1f species per m2 over %.0f quadrat-visits", clbj_2022$value[clbj_2022$key == "plant_richness"],
+              clbj_2022$effort[1]))
+# Birds and mosquitoes, the same two ways. Sterling (STER) 2013 birds: 5 valid counts against
+# a site median of 18, thin; the Atlas used to count that year (12 birds a count). Jornada (JORN)
+# 2020 mosquitoes: 3 weeks sampled, thin; the Atlas used to count it. And a year both count: the
+# Atlas's mosquito number is the feed's night-interval activity, not the day-and-night pooled
+# rate beside it (Central Plains, CPER, 2022: the old Atlas read neither); its bird number is the
+# feed's own (Wind River, WREF, 2024: the old Atlas read 838 birds over 90 counts, 9.3).
+fl <- function(site, year, key) feed_long[feed_long$site == site & feed_long$year == year & feed_long$key == key, ]
+an <- function(site, year) annual[annual$site == site & annual$year == year, ]
+ster_2013 <- fl("STER", 2013L, "bird_index"); jorn_2020 <- fl("JORN", 2020L, "mosq_activity")
+wref_2024 <- fl("WREF", 2024L, "bird_index")
+cper_night <- fl("CPER", 2022L, "mosq_activity"); cper_pooled <- fl("CPER", 2022L, "mosq_activity_pooled")
+check(nrow(ster_2013) == 1L && isTRUE(ster_2013$thin) && is.finite(ster_2013$value) && nzchar(ster_2013$note) &&
+        nrow(an("STER", 2013L)) == 1L && is.na(an("STER", 2013L)$bird_index) && is.na(an("STER", 2013L)$bird_index_effort) &&
+        nrow(jorn_2020) == 1L && isTRUE(jorn_2020$thin) && is.finite(jorn_2020$value) && nzchar(jorn_2020$note) &&
+        nrow(an("JORN", 2020L)) == 1L && is.na(an("JORN", 2020L)$mosq_activity) && is.na(an("JORN", 2020L)$mosq_activity_effort),
+      "Sterling 2013 birds and Jornada 2020 mosquitoes: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("STER 2013: %.0f valid counts; JORN 2020: %.1f 24-trap-hour units", ster_2013$effort, jorn_2020$effort))
+check(nrow(wref_2024) == 1L && !wref_2024$thin && identical(an("WREF", 2024L)$bird_index, wref_2024$value) &&
+        identical(an("WREF", 2024L)$bird_index_effort, wref_2024$effort) &&
+        nrow(cper_night) == 1L && nrow(cper_pooled) == 1L && !cper_night$thin &&
+        identical(an("CPER", 2022L)$mosq_activity, cper_night$value) &&
+        cper_night$value != cper_pooled$value && !"mosq_activity_pooled" %in% names(annual) &&
+        identical(cper_night$effort_unit, cper_pooled$effort_unit),
+      "Wind River 2024 birds and Central Plains 2022 mosquitoes carry the app's own number; the pooled mosquito rate stays in annual_long",
+      sprintf("WREF 2024 %.2f birds a count; CPER 2022 night %.2f against day and night %.2f per 24 trap-hours",
+              wref_2024$value, cper_night$value, cper_pooled$value))
 present <- is.finite(annual$beetle_activity)
 check(all(!present) || same_num(
         annual$beetle_activity[present],
@@ -1858,10 +1977,23 @@ pc <- cascade$meta$product_coverage
 si <- cascade$meta$source_inputs
 lbi <- cascade$meta$local_build_inputs
 bt <- cascade$meta$build_toolchain
-vo <- cascade$meta$vote_overlap
 
 check_cols(sp, c("product", "repo", "origin", "commit", "commit_epoch",
-                 "clean", "n_site_files"), "source-product provenance schema")
+                 "clean", "n_site_files", "input_kind"), "source-product provenance schema")
+# Four products reach the Atlas as one feed file each; the other three as site bundles.
+check(identical(as.character(sp$input_kind[match(names(CASCADE_FEED_PRODUCTS), sp$product)]),
+                rep("feed", 4L)) &&
+        all(sp$input_kind[!sp$product %in% names(CASCADE_FEED_PRODUCTS)] == "sites") &&
+        all(sp$n_site_files[sp$input_kind == "feed"] == 1L) &&
+        all(sp$n_site_files[sp$input_kind == "sites"] > 1L) &&
+        identical(cascade$meta$feed_contract, CASCADE_FEED_CONTRACT) &&
+        identical(as.character(cascade$meta$feeds$product), names(CASCADE_FEED_PRODUCTS)) &&
+        identical(as.character(cascade$meta$feeds$dpid), unname(CASCADE_FEED_PRODUCTS)) &&
+        all(cascade$meta$feeds$contract == CASCADE_FEED_CONTRACT) &&
+        all(nzchar(cascade$meta$feeds$thin_rule)) && all(cascade$meta$feeds$n_rows > 0L) &&
+        all(cascade$meta$feeds$n_sites_in_scope <= length(annual_sites)),
+      "four products are read from their feed files and each feed's contract, release and thin rule are recorded",
+      paste(sprintf("%s %s", cascade$meta$feeds$product, cascade$meta$feeds$data_through), collapse = "; "))
 # F16 release basis: test-owned synthetic bundles with hand-written expectations.
 rel_a <- list(obs = data.frame(collectDate = as.Date(c("2024-06-01", "2025-03-10"))),
               meta = list(release = "RELEASE-2026", doi = "10.48443/abcd-1234",
@@ -1885,7 +2017,8 @@ check(identical(rel_ab$release, "RELEASE-2026; unrecorded") &&
         identical(rel_y$release, "unrecorded") && is.na(rel_y$doi) && is.na(rel_y$schema) &&
         identical(rel_y$data_through, "2025") && identical(rel_y$provisional_from, "2025"),
       "release basis reads only what bundles record and dates provisional months after 2024-12")
-period_ok <- function(x) is.na(x) | grepl("^[0-9]{4}(-(0[1-9]|1[0-2]))?$", x)
+# A feed states its own data-through date, to the day, the month or the year.
+period_ok <- function(x) is.na(x) | grepl("^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$", x)
 check(all(c("release", "doi", "schema", "data_through", "provisional_from") %in% names(sp)) &&
         !anyNA(sp$release) && all(nzchar(sp$release)) &&
         all(is.na(sp$doi) | grepl("^10[.][0-9]{4,}/", sp$doi)) &&
@@ -1941,7 +2074,8 @@ check(identical(as.numeric(cascade$meta$last_complete_year_source_epoch),
 expected_local_build_paths <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
-  "R/site_metadata.R", "R/source_adapters.R")
+  "R/site_metadata.R", "R/source_adapters.R",
+  "R/climate.R", "data/climate.rds", "data/driver_priors.csv")
 check(is.data.frame(lbi) &&
         identical(names(lbi), c("relative_path", "md5")) &&
         identical(as.character(lbi$relative_path),
@@ -1966,8 +2100,12 @@ check(nrow(si) > 0L && !anyNA(si$product) &&
         is.numeric(si$bytes) && !anyNA(si$bytes) &&
         all(is.finite(si$bytes) & si$bytes >= 0 &
               si$bytes == floor(si$bytes)) &&
-        all(table(factor(si$product, levels = products)) > 0L),
-      "every required tracked source input has one exact nonempty fingerprint",
+        all(table(factor(si$product, levels = products)) > 0L) &&
+        all(vapply(names(CASCADE_FEED_PRODUCTS), function(p)
+          "data/annual_signals.rds" %in% si$relative_path[si$product == p], logical(1))) &&
+        all(si$relative_path[si$product %in% c("plant", "bird", "mosq")] == "data/annual_signals.rds") &&
+        all(grepl("^data/(annual_signals\\.rds|env/[A-Z]{4}\\.rds)$", si$relative_path[si$product == "mammal"])),
+      "every required tracked source input has one exact nonempty fingerprint, and each feed file is among them",
       sprintf("%d files", nrow(si)))
 
 check_cols(bt, c("component", "version"), "bundle build-toolchain schema")
@@ -1981,12 +2119,12 @@ check_cols(pc, c("product", "signal", "n_nonmissing", "n_sites"),
 expected_coverage_keys <- c(
   "mammal|mammal_cpue", "plant|plant_richness", "bird|bird_index",
   "phe|greenup_doy", "mosq|mosq_activity", "beetle|beetle_activity",
-  "mammal|temp", "mammal|precip", "mammal|temp_spring", "veg|veg_ba_ha")
+  paste("climate", weather_keys, sep = "|"), "veg|veg_ba_ha")
 coverage_key <- paste(pc$product, pc$signal, sep = "|")
 check(nrow(pc) == length(expected_coverage_keys) &&
         !anyDuplicated(coverage_key) &&
         setequal(coverage_key, expected_coverage_keys) &&
-        setequal(as.character(pc$product), products),
+        setequal(as.character(pc$product), c(products, "climate")),
       "product coverage has the exact product-signal inventory")
 coverage_expected <- lapply(seq_len(nrow(pc)), function(i) {
   key <- as.character(pc$signal[i])
@@ -2005,557 +2143,748 @@ check(identical(as.integer(pc$n_nonmissing),
                   as.integer(coverage_expected[, "n_sites"])) &&
         all(pc$n_nonmissing > 0 & pc$n_sites > 0),
       "every product coverage row is non-vacuous and exactly recomputed")
-climate_coverage <- pc[pc$product == "mammal" &
-                         pc$signal %in% c("temp", "precip", "temp_spring"), ,
-                       drop = FALSE]
-check(nrow(climate_coverage) == 3L &&
-        setequal(climate_coverage$signal, c("temp", "precip", "temp_spring")) &&
-        all(climate_coverage$n_nonmissing > 0 & climate_coverage$n_sites > 0),
-      "annual and spring climate coverage is explicitly non-vacuous")
+# Until December 2026 weather came from NEON tower and gauge months and was
+# missing for most site-years. These are the counts of the last family built that
+# way (commit 77068b8), written here so a return to a thinner record fails.
+weather_before <- c(temp = 326L, precip = 108L, temp_spring = 351L,
+                    precip_winter = 119L, precip_monsoon = 148L)
+weather_now <- stats::setNames(
+  as.integer(pc$n_nonmissing[match(paste("climate", names(weather_before), sep = "|"), coverage_key)]),
+  names(weather_before))
+climate_coverage <- pc[pc$product == "climate", , drop = FALSE]
+check(!anyNA(weather_now) && all(weather_now > weather_before) &&
+        all(climate_coverage$n_sites[climate_coverage$signal != "melt_doy"] == length(annual_sites)) &&
+        all(climate_coverage$n_nonmissing[climate_coverage$signal != "melt_doy"] ==
+              sum(in_weather_years)),
+      "every weather signal covers every site and more site-years than the tower and gauge record did",
+      paste(sprintf("%s %d to %d", names(weather_before), weather_before, weather_now), collapse = "; "))
 
-check_cols(vo, c("from", "to", "n_sites_eligible"),
-           "vote-eligible overlap schema")
-vote_key <- paste(vo$from, vo$to, sep = "|")
-expected_vote_key <- c("temp|greenup_doy", "temp_spring|greenup_doy")
-expected_vote_sites <- vapply(vo$from, function(from) {
-  paired <- tapply(is.finite(annual[[from]]) & is.finite(annual$greenup_doy),
-                   annual$site, sum)
-  sum(paired >= 6L)
-}, integer(1))
-check(nrow(vo) == 2L && !anyDuplicated(vote_key) &&
-        setequal(vote_key, expected_vote_key) &&
-        identical(as.integer(vo$n_sites_eligible),
-                  as.integer(expected_vote_sites)) &&
-        all(vo$n_sites_eligible > 0L),
-      "both vote-eligible climate/green-up links have nonempty six-year site overlap")
 
-expected_suite_rows <- length(unique(annual$site)) * nrow(priors)
-suite_key <- paste(suite$site, suite$from, suite$to, suite$lag, sep = "|")
-check(nrow(suite) == expected_suite_rows, "suite is a complete site x prior grid",
-      sprintf("%d = %d sites x %d priors", nrow(suite), length(unique(annual$site)), nrow(priors)))
-check(!anyDuplicated(suite_key), "suite site-prior key is unique")
-check(setequal(unique(suite$site), unique(annual$site)), "annual/suite site parity")
-check(setequal(unique(link_id(suite)), link_id(priors)), "suite/prior link parity")
-check(identical(as.character(suite$domain),
-                as.character(site_meta$domain[match(suite$site, site_meta$site)])),
-      "suite rows carry the strict site-to-NEON-domain mapping")
-check_cols(priors, c("from", "to", "lag", "sign", "expected_class",
-                    "conf", "note"), "registered-prior schema")
-check(is.numeric(priors$sign) && !anyNA(priors$sign) &&
-        all(is.finite(priors$sign) & priors$sign %in% c(-1L, 1L)) &&
-        !anyNA(priors$conf) && all(nzchar(as.character(priors$conf))) &&
-        !anyNA(priors$note) && all(nzchar(as.character(priors$note))),
-      "registered prior signs, confidence grades, and notes are complete")
-check(all(suite$tier %in% names(TIER_META)), "suite tiers are known")
-check_cols(suite, c("prior_sign", "verdict", "conf", "note"),
-           "suite prior/verdict schema")
-check(is.numeric(suite$prior_sign) && !anyNA(suite$prior_sign) &&
-        all(is.finite(suite$prior_sign) & suite$prior_sign %in% c(-1L, 1L)) &&
-        !anyNA(suite$verdict) && all(nzchar(as.character(suite$verdict))) &&
-        !anyNA(suite$conf) && all(nzchar(as.character(suite$conf))) &&
-        !anyNA(suite$note) && all(nzchar(as.character(suite$note))),
-      "suite prior signs, verdicts, confidence grades, and notes are complete")
-check_cols(suite, c("p_floor", "n_null", "series_span", "ci_excludes_zero",
-                    "n_detrended", "r_detrended", "sign_match_detrended",
-                    "n_change", "r_change", "sign_match_change",
-                    "n_outcome_alt", "r_outcome_alt", "sign_match_outcome_alt"),
-           "suite randomization-audit schema")
+# ---------------------------------------------------------------------------
+# Stated links (suite_links), the cards and the year-pairs behind them.
+# Everything here is recomputed with test-owned code from three inputs: the
+# suite's table of stated drivers, the annual table and the climate bundle. The
+# producer's joining and counting helpers are never called in this section.
+# ---------------------------------------------------------------------------
+check(identical(names(suite), CASCADE_LINK_COLS) &&
+        all(c("site", "response", "role", "driver", "lag", "tier", "n", "r", "p", "p_adj",
+              "lo", "hi", "r_detrended", "years") %in% names(suite)),
+      "stated-link table carries its key, tier, pairs, r, both p values, interval, detrended r and years",
+      sprintf("%d columns", ncol(suite)))
+link_key <- function(x) paste(x$site, x$response, x$role, x$driver, x$lag, sep = "|")
+check(nrow(suite) > 0L && !anyDuplicated(link_key(suite)) &&
+        is.integer(suite$lag) && is.integer(suite$n) && is.integer(suite$vote) &&
+        is.integer(suite$vote_detrended) && is.logical(suite$vote_eligible) &&
+        is.logical(suite$site_row) && is.logical(suite$ready) && is.logical(suite$rule_d) &&
+        identical(unique(suite$priors_version), cascade$meta$priors_version),
+      "stated-link key (site, response, role, driver, lag) is unique and typed",
+      sprintf("%d rows", nrow(suite)))
 
-# Independently derive every non-Monte-Carlo site-link field from the bundled
-# annual table. This catches a stale or partially rebuilt suite even when its
-# row count and schema still look valid.
-suite_derived <- lapply(seq_len(nrow(suite)), function(i) {
-  row <- suite[i, , drop = FALSE]
-  a <- annual[annual$site == row$site, , drop = FALSE]
-  g <- lag_grid(a, row$from, row$to, row$lag)
-  m <- if (nrow(g)) g[is.finite(g$x) & is.finite(g$y), , drop = FALSE] else g
-  r <- if (nrow(m) >= 3L) suppressWarnings(stats::cor(m$x, m$y)) else NA_real_
-  if (!is.finite(r)) r <- NA_real_
-  sensitivity <- link_trend_sensitivity(
-    g, row$prior_sign,
-    raw_eligible = nrow(m) >= 6L && is.finite(r) && !is.na(row$sign_match))
-  alt <- list(n = 0L, r = NA_real_, sign = NA)
-  if (identical(as.character(row$to), "greenup_doy")) {
-    ga <- lag_grid(a, row$from, "greenup_doy_additive", row$lag)
-    ma <- if (nrow(ga)) ga[is.finite(ga$x) & is.finite(ga$y), , drop = FALSE] else ga
-    ra <- if (nrow(ma) >= 3L) suppressWarnings(stats::cor(ma$x, ma$y)) else NA_real_
-    if (!is.finite(ra)) ra <- NA_real_
-    sign_alt <- if (is.finite(ra) && abs(ra) > sqrt(.Machine$double.eps))
-      sign(ra) == sign(row$prior_sign) else NA
-    alt <- list(n = nrow(ma), r = ra, sign = sign_alt)
+# The seven yearly measures, the annual column that holds each today, whether that
+# number may be read (rule c) and the month a same-year driver window must end by
+# (rule d). Written here by hand: changing which measure is ready is a decision,
+# so it has to be made in the registry and here.
+test_responses <- data.frame(
+  response = c("mammal_cpue", "greenup_doy", "plant_richness_m2", "plant_intro_pct",
+               "beetle_activity", "mosq_activity", "bird_index"),
+  signal = c("mammal_cpue", "greenup_doy", "plant_richness", "plant_intro_pct",
+             "beetle_activity", "mosq_activity", "bird_index"),
+  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
+  usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L),
+  stringsAsFactors = FALSE)
+# A measure that is ready in general can still be held in one climate setting. NEON
+# surveys plants twice in some years at monsoon-desert sites, and the Plant Diversity
+# feed does not yet say which month its one survey bout falls in, so the stated rain
+# season cannot be matched to it. Written here by hand; the producer must agree.
+hold_oracle <- data.frame(response = c("plant_richness_m2", "plant_intro_pct"),
+                          setting = "monsoon_desert", stringsAsFactors = FALSE)
+check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
+        identical(CASCADE_RESPONSES$signal, test_responses$signal) &&
+        identical(CASCADE_RESPONSES$ready, test_responses$ready) &&
+        identical(as.integer(CASCADE_RESPONSES$usual_month), as.integer(test_responses$usual_month)) &&
+        all(test_responses$signal %in% names(annual)) &&
+        setequal(test_responses$response, unique(priors$response)) &&
+        all(grepl("^Not ready: ", CASCADE_RESPONSES$ready_reason[!test_responses$ready])) &&
+        !any(grepl("^Not ready", CASCADE_RESPONSES$ready_reason[test_responses$ready])),
+      "the seven yearly measures: only ground beetles are held as not ready everywhere",
+      paste(test_responses$response[!test_responses$ready], collapse = ", "))
+check(identical(CASCADE_RESPONSE_HOLDS[c("response", "setting")], hold_oracle) &&
+        all(grepl("^Not ready: ", CASCADE_RESPONSE_HOLDS$reason)) &&
+        all(vapply(seq_len(nrow(hold_oracle)), function(i) is.character(
+          cascade_response_hold(hold_oracle$response[i], hold_oracle$setting[i])), logical(1))) &&
+        is.null(cascade_response_hold("plant_richness_m2", "grassland_savanna")) &&
+        is.null(cascade_response_hold("mammal_cpue", "monsoon_desert")),
+      "plant species and introduced cover are held as not ready in the monsoon desert only, with the reason stated")
+
+# Which driver-table rows apply at a site: the rows for its climate setting that
+# hold for every site, plus any written for that site. Where a main driver is
+# stated the "none" row is not shown.
+expected_links <- do.call(rbind, lapply(annual_sites, function(s) {
+  site_setting <- as.character(settings$setting[settings$site == s])
+  do.call(rbind, lapply(seq_len(nrow(test_responses)), function(i) {
+    p <- priors[priors$setting == site_setting & priors$response == test_responses$response[i] &
+                  priors$site %in% c("", s), , drop = FALSE]
+    if (!nrow(p)) return(NULL)
+    if (any(p$tier == "lead")) p <- p[p$tier != "none", , drop = FALSE]
+    data.frame(site = s, response = test_responses$response[i], signal = test_responses$signal[i],
+               role = as.character(p$tier), driver = as.character(p$driver),
+               lag = as.integer(p$lag_years), expected = as.character(p$sign),
+               confidence = as.character(p$confidence), basis = as.character(p$basis),
+               reason = as.character(p$reason), waiting_for = as.character(p$waiting_for),
+               source_label = as.character(p$source_label), source_url = as.character(p$source_url),
+               site_row = nzchar(as.character(p$site)), stringsAsFactors = FALSE)
+  }))
+}))
+expected_row <- match(link_key(suite), link_key(expected_links))
+utf8_same <- function(a, b) identical(enc2utf8(as.character(a)), enc2utf8(as.character(b)))
+check(nrow(expected_links) == nrow(suite) && !anyDuplicated(link_key(expected_links)) &&
+        !anyNA(expected_row) && setequal(link_key(expected_links), link_key(suite)),
+      "suite_links holds every row the driver table states for each site's setting, and no other",
+      sprintf("%d rows from %d driver rows at %d sites", nrow(suite), nrow(priors), length(annual_sites)))
+check(utf8_same(suite$signal, expected_links$signal[expected_row]) &&
+        utf8_same(suite$expected, expected_links$expected[expected_row]) &&
+        utf8_same(suite$confidence, expected_links$confidence[expected_row]) &&
+        utf8_same(suite$basis, expected_links$basis[expected_row]) &&
+        utf8_same(suite$reason, expected_links$reason[expected_row]) &&
+        utf8_same(suite$waiting_for, expected_links$waiting_for[expected_row]) &&
+        utf8_same(suite$source_label, expected_links$source_label[expected_row]) &&
+        utf8_same(suite$source_url, expected_links$source_url[expected_row]) &&
+        identical(suite$site_row, expected_links$site_row[expected_row]) &&
+        identical(as.character(suite$setting),
+                  as.character(settings$setting[match(suite$site, settings$site)])) &&
+        identical(as.character(suite$domain),
+                  as.character(site_meta$domain[match(suite$site, site_meta$site)])) &&
+        identical(suite$ready, test_responses$ready[match(suite$response, test_responses$response)] &
+                    !paste(suite$response, suite$setting) %in% paste(hold_oracle$response, hold_oracle$setting)),
+      "each stated link carries the driver table's sign, confidence, basis, reason and source unchanged")
+site_response <- paste(suite$site, suite$response, sep = "|")
+lead_or_none <- table(factor(site_response[suite$role %in% c("lead", "none")],
+                             levels = as.vector(outer(annual_sites, test_responses$response, paste, sep = "|"))))
+check(all(suite$role %in% c("lead", "second", "none")) && all(lead_or_none == 1L) &&
+        all(suite$expected[suite$role != "none"] %in% c("+", "-")) &&
+        all(is.finite(suite$lag[suite$role != "none"]) & suite$lag[suite$role != "none"] >= 0L) &&
+        all(nzchar(suite$driver[suite$role != "none"]) & nzchar(suite$label[suite$role != "none"])) &&
+        all(suite$driver[suite$role == "none"] == "" & is.na(suite$lag[suite$role == "none"]) &
+              suite$tier[suite$role == "none"] == "none" & is.na(suite$n[suite$role == "none"]) &
+              suite$years[suite$role == "none"] == "" & is.na(suite$first_year[suite$role == "none"]) &
+              is.na(suite$last_year[suite$role == "none"])) &&
+        all(nzchar(suite$reason)),
+      "every site and measure has exactly one expected main driver or one stated 'no weather driver'",
+      sprintf("%d with a main driver, %d with none stated", sum(suite$role == "lead"),
+              sum(suite$role == "none")))
+
+# No number under six year-pairs, nor where the yearly number is not ready or not
+# measured: r, both p values, the interval, the detrended r and the vote are blank.
+result_tiers <- c("supported", "suggestive", "no_clear_link", "opposite")
+number_cols <- c("r", "p", "p_adj", "lo", "hi", "r_detrended")
+has_number <- Reduce(`|`, lapply(number_cols, function(k) !is.na(suite[[k]])))
+has_result <- suite$tier %in% result_tiers
+check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "not_ready")) &&
+        !any(has_number & !has_result) &&
+        !any(has_number & (is.na(suite$n) | suite$n < 6L)) &&
+        all(!has_result | (is.finite(suite$n) & suite$n >= 6L & is.finite(suite$r) &
+                             is.finite(suite$p) & is.finite(suite$p_adj))) &&
+        all(is.na(suite$vote[!has_result]) & is.na(suite$vote_detrended[!has_result])) &&
+        all(suite$tier[suite$role != "none" & !suite$ready] == "not_ready") &&
+        any(suite$tier == "too_few") && any(suite$tier == "not_ready") && any(suite$tier == "not_measured"),
+      "no r, p, interval or vote is stored under six year-pairs or where the number is not ready or not measured",
+      sprintf("%d rows with a result, %d without", sum(has_result), sum(!has_result & suite$role != "none")))
+
+# Plant species per m2 and introduced cover at the two monsoon-desert sites (Santa Rita
+# and the Jornada) are held as not ready, with the reason on the card. The same rows at
+# every other setting are ready, so they are tested and shown.
+plant_rows <- suite[suite$response %in% hold_oracle$response & suite$role != "none", , drop = FALSE]
+plant_held <- plant_rows$setting == "monsoon_desert"
+plant_cards <- cards[cards$response %in% hold_oracle$response, , drop = FALSE]
+plant_cards$setting <- settings$setting[match(plant_cards$site, settings$site)]
+plant_cards_held <- plant_cards[plant_cards$setting == "monsoon_desert", , drop = FALSE]
+check(any(plant_held) && setequal(unique(plant_rows$site[plant_held]), c("SRER", "JORN")) &&
+        all(!plant_rows$ready[plant_held]) && all(plant_rows$tier[plant_held] == "not_ready") &&
+        all(is.na(plant_rows$r[plant_held]) & is.na(plant_rows$p[plant_held]) & is.na(plant_rows$vote[plant_held])) &&
+        all(plant_rows$ready[!plant_held]) && any(plant_rows$tier[!plant_held] %in% result_tiers) &&
+        nrow(plant_cards_held) > 0L && all(plant_cards_held$tier == "not_ready") &&
+        identical(as.character(plant_cards_held$caveat_line),
+                  CASCADE_RESPONSE_HOLDS$reason[match(plant_cards_held$response, CASCADE_RESPONSE_HOLDS$response)]),
+      "Santa Rita and Jornada plant rows are held as not ready with the reason on the card; other settings are tested",
+      sprintf("%d held rows, %d tested or waiting rows elsewhere", sum(plant_held), sum(!plant_held)))
+
+# The year-pairs, r, the detrended r and the interval, recomputed for every row.
+# The driver in year t is paired with the response in year t + lag; a response
+# year that is missing drops its pair. Drivers come from the climate bundle's
+# seasonal table (all Daymet years, so a lag-1 pair may use the year before the
+# Atlas's first year); the pre-season window is the oracle series built above.
+oracle_driver <- function(site, driver) {
+  if (identical(driver, "temp_preseason")) {
+    o <- preseason_oracle[[site]]$series
+    return(data.frame(year = as.integer(o$year), x = as.numeric(o$value)))
   }
-  data.frame(
-    n = nrow(m), r = r, series_span = nrow(g),
-    n_detrended = sensitivity$n_detrended,
-    r_detrended = sensitivity$r_detrended,
-    sign_match_detrended = sensitivity$sign_match_detrended,
-    n_change = sensitivity$n_change,
-    r_change = sensitivity$r_change,
-    sign_match_change = sensitivity$sign_match_change,
-    n_outcome_alt = alt$n,
-    r_outcome_alt = alt$r,
-    sign_match_outcome_alt = alt$sign,
-    year_min = if (nrow(m)) min(m$year) else NA_integer_,
-    year_max = if (nrow(m)) max(m$year) else NA_integer_)
-})
-suite_derived <- dplyr::bind_rows(suite_derived)
-check(identical(as.integer(suite$n), as.integer(suite_derived$n)) &&
-        same_num(suite$r, suite_derived$r, tolerance = 1e-15) &&
-        identical(as.integer(suite$series_span), as.integer(suite_derived$series_span)),
-      "every suite effect/count/span recomputes from bundled annual data")
-check(identical(as.integer(suite$n_detrended), as.integer(suite_derived$n_detrended)) &&
-        same_num(suite$r_detrended, suite_derived$r_detrended, tolerance = 1e-12) &&
-        identical(as.logical(suite$sign_match_detrended),
-                  as.logical(suite_derived$sign_match_detrended)) &&
-        identical(as.integer(suite$n_change), as.integer(suite_derived$n_change)) &&
-        same_num(suite$r_change, suite_derived$r_change, tolerance = 1e-12) &&
-        identical(as.logical(suite$sign_match_change),
-                  as.logical(suite_derived$sign_match_change)),
-      "every suite detrended/change sensitivity recomputes exactly")
-check(identical(as.integer(suite$n_outcome_alt), as.integer(suite_derived$n_outcome_alt)) &&
-        same_num(suite$r_outcome_alt, suite_derived$r_outcome_alt, tolerance = 1e-15) &&
-        identical(as.logical(suite$sign_match_outcome_alt),
-                  as.logical(suite_derived$sign_match_outcome_alt)) &&
-        all(suite$n_outcome_alt[suite$to == "greenup_doy"] ==
-              suite$n[suite$to == "greenup_doy"]) &&
-        all(suite$n_outcome_alt[suite$to != "greenup_doy"] == 0L) &&
-        all(is.na(suite$r_outcome_alt[suite$to != "greenup_doy"])) &&
-        all(is.na(suite$sign_match_outcome_alt[suite$to != "greenup_doy"])),
-      "every suite alternate-outcome sensitivity recomputes exactly")
+  s <- clim$seasonal[clim$seasonal$site == site, , drop = FALSE]
+  if (!driver %in% names(s)) return(data.frame(year = integer(), x = numeric()))
+  data.frame(year = as.integer(s$year), x = as.numeric(s[[driver]]))
+}
+oracle_pairs <- function(site, signal, driver, lag) {
+  a <- annual[annual$site == site, , drop = FALSE]
+  y <- data.frame(response_year = as.integer(a$year), y = as.numeric(a[[signal]]))
+  y <- y[is.finite(y$y), , drop = FALSE]
+  x <- oracle_driver(site, driver)
+  y$year <- y$response_year - as.integer(lag)
+  y$x <- x$x[match(y$year, x$year)]
+  y <- y[is.finite(y$x), , drop = FALSE]
+  y[order(y$year), c("year", "response_year", "x", "y"), drop = FALSE]
+}
+oracle_stats <- function(m) {
+  n <- nrow(m)
+  r <- if (n >= 3L) suppressWarnings(stats::cor(m$x, m$y)) else NA_real_
+  detrended <- if (n >= 5L) {
+    design <- cbind(1, m$year)
+    suppressWarnings(stats::cor(stats::lm.fit(design, m$x)$residuals,
+                                stats::lm.fit(design, m$y)$residuals))
+  } else NA_real_
+  half <- if (n > 3L) 1.96 / sqrt(n - 3) else NA_real_
+  list(n = n, r = r, r_detrended = detrended,
+       lo = if (is.finite(r) && abs(r) < 1) tanh(atanh(r) - half) else NA_real_,
+       hi = if (is.finite(r) && abs(r) < 1) tanh(atanh(r) + half) else NA_real_)
+}
+stated <- which(suite$role != "none")
+oracle_link <- lapply(stated, function(i)
+  oracle_pairs(suite$site[i], suite$signal[i], suite$driver[i], suite$lag[i]))
+oracle_stat <- lapply(oracle_link, oracle_stats)
+oracle_n <- vapply(oracle_stat, `[[`, numeric(1), "n")
+oracle_r <- vapply(oracle_stat, `[[`, numeric(1), "r")
+oracle_years <- vapply(oracle_link, function(m) paste(m$response_year, collapse = ","), character(1))
+# The state of every stated row: held as not ready, not measured at the site,
+# under six year-pairs (or no correlation to compute), or a result.
+measured_here <- vapply(stated, function(i)
+  any(is.finite(annual[[suite$signal[i]]][annual$site == suite$site[i]])), logical(1))
+expected_state <- ifelse(!suite$ready[stated], "not_ready",
+                  ifelse(!measured_here, "not_measured",
+                  ifelse(oracle_n < 6L | !is.finite(oracle_r), "too_few", "result")))
+check(identical(as.integer(suite$n[stated]), as.integer(oracle_n)) &&
+        identical(as.character(suite$years[stated]), oracle_years) &&
+        identical(suite$first_year[stated], vapply(oracle_link, function(m)
+          if (nrow(m)) min(m$response_year) else NA_integer_, integer(1))) &&
+        identical(suite$last_year[stated], vapply(oracle_link, function(m)
+          if (nrow(m)) max(m$response_year) else NA_integer_, integer(1))) &&
+        identical(ifelse(has_result[stated], "result", as.character(suite$tier[stated])), expected_state),
+      "year-pairs, their years and each row's state recompute from the annual table and the climate bundle",
+      sprintf("%d rows, %d year-pairs", length(stated), sum(oracle_n)))
+# The suite method stores r, the interval and the detrended r to two decimals.
+shown <- has_result[stated]
+rounded_gap <- function(stored, exact) abs(stored - exact) <= 0.005 + 1e-9
+check(sum(shown) > 0L &&
+        all(rounded_gap(suite$r[stated][shown], oracle_r[shown])) &&
+        all(rounded_gap(suite$r_detrended[stated][shown],
+                        vapply(oracle_stat[shown], `[[`, numeric(1), "r_detrended"))) &&
+        all(rounded_gap(suite$lo[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "lo"))) &&
+        all(rounded_gap(suite$hi[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "hi"))) &&
+        all(suite$p[stated][shown] >= 0 & suite$p[stated][shown] <= 1) &&
+        all(abs(suite$p[stated][shown] * 1000 - round(suite$p[stated][shown] * 1000)) < 1e-6) &&
+        all(suite$p_adj[stated][shown] >= suite$p[stated][shown] - 1e-9 & suite$p_adj[stated][shown] <= 1) &&
+        identical(unname(cascade_fmt_p(c(0, 0.0004))), c("p under 0.001", "p under 0.001")),
+      "r, its 95% interval and r with the trend removed recompute for every row with six or more year-pairs",
+      sprintf("%d rows; p is stored to three places, so 0 means under 0.0005 and prints as 'p under 0.001' (%d rows)",
+              sum(shown), sum(suite$p[stated][shown] == 0)))
 
-prior_row <- match(link_id(suite), link_id(priors))
-expected_here <- priors$expected_class[prior_row] == "all" |
-  priors$expected_class[prior_row] == suite$biome_class
-check(!anyNA(prior_row) &&
-        identical(as.integer(suite$prior_sign), as.integer(priors$sign[prior_row])) &&
-        identical(as.character(suite$expected_class),
-                  as.character(priors$expected_class[prior_row])) &&
-        identical(as.character(suite$conf), as.character(priors$conf[prior_row])) &&
-        identical(as.character(suite$note), as.character(priors$note[prior_row])) &&
-        identical(as.logical(suite$expected), as.logical(expected_here)),
-      "suite prior fields and biome-expected flags recompute exactly")
+# The tier follows the suite rule. Stored values are rounded, so each condition is
+# checked with half a rounding step of slack; exact parity with the suite method
+# is checked on a sample of sites further down.
+stated_sign <- ifelse(suite$expected == "+", 1L, ifelse(suite$expected == "-", -1L, NA_integer_))
+use_p <- ifelse(suite$role == "lead", suite$p, suite$p_adj)
+tier_ok <- vapply(seq_len(nrow(suite)), function(i) {
+  if (!has_result[i]) return(TRUE)
+  tier <- suite$tier[i]; r <- suite$r[i]
+  went <- sign(r) == stated_sign[i] || abs(r) < 0.005
+  against <- sign(r) != stated_sign[i] || abs(r) < 0.005
+  switch(tier,
+    no_clear_link = use_p[i] >= 0.05 - 0.0005,
+    opposite = use_p[i] < 0.05 + 0.0005 && against,
+    suggestive = use_p[i] < 0.05 + 0.0005 && went,
+    supported = identical(suite$role[i], "lead") && suite$n[i] >= 10L && suite$p[i] < 0.01 + 0.0005 && went &&
+      suite$lo[i] * suite$hi[i] >= 0 && is.finite(suite$r_detrended[i]) &&
+      (sign(suite$r_detrended[i]) == sign(r) || abs(suite$r_detrended[i]) < 0.005),
+    FALSE)
+}, logical(1))
+check(all(tier_ok) && !any(suite$tier == "supported" & suite$role != "lead"),
+      "every tier satisfies the suite rule; only an expected main driver is ever supported",
+      paste(sprintf("%s %d", result_tiers, vapply(result_tiers, function(t) sum(suite$tier == t), integer(1))),
+            collapse = ", "))
 
-expected_sign_match <- rep(NA, nrow(suite))
-directional <- is.finite(suite$r) & abs(suite$r) > sqrt(.Machine$double.eps)
-expected_sign_match[directional] <- sign(suite$r[directional]) == sign(suite$prior_sign[directional])
-check(identical(as.logical(suite$sign_match), as.logical(expected_sign_match)),
-      "suite direction votes use full-precision nonzero effects")
-expected_tier <- vapply(seq_len(nrow(suite)), function(i) {
-  if (suite$n[i] < 3L) return("insufficient")
-  if (suite$n[i] < 6L) return("exploratory")
-  if (!is.finite(suite$r[i]) || is.na(suite$sign_match[i])) return("neutral")
-  if (isTRUE(suite$sign_match[i]) && isTRUE(suite$ci_excludes_zero[i])) return("consistent")
-  if (isTRUE(suite$sign_match[i])) "apparent" else "counter"
-}, character(1))
-check(identical(as.character(suite$tier), expected_tier),
-      "every suite tier follows the current n/direction/CI rule")
-vote_prior <- priors$expected_class == "all"
-expected_vote_ids <- c("temp|greenup_doy|0", "temp_spring|greenup_doy|0")
-check(sum(vote_prior) == 2L && setequal(link_id(priors[vote_prior, , drop = FALSE]),
-                                       expected_vote_ids) &&
-        all(priors$expected_class[!vote_prior] == "none") &&
-        !any(priors$expected_class %in% c("water-limited", "temperature-limited")),
-      "only the two green-up temperature contrasts are vote-eligible")
-richness_prior <- priors$from == "plant_richness" | priors$to == "plant_richness"
-check(all(priors$expected_class[richness_prior] == "none"),
-      "raw plant-richness links are context-only until effort-standardized")
-richness_to_mammal <- priors$from == "plant_richness" & priors$to == "mammal_cpue"
-check(sum(richness_to_mammal) == 1L && priors$conf[richness_to_mammal] == "none",
-      "effort-confounded richness-to-mammal prior carries no confidence grade")
+# One vote per site, from a setting-wide main driver with six or more year-pairs:
+# did r go the stated way. The size of r plays no part; an r that rounds to zero
+# abstains; second drivers and rows written for one site never vote.
+voteable <- suite$role == "lead" & !suite$site_row & has_result
+expected_vote <- ifelse(voteable, as.integer(sign(suite$r)) * stated_sign, NA_integer_)
+expected_vote_detrended <- ifelse(voteable & is.finite(suite$r_detrended),
+                                  as.integer(sign(suite$r_detrended)) * stated_sign, NA_integer_)
+oracle_r_all <- rep(NA_real_, nrow(suite))
+oracle_r_all[stated] <- oracle_r
+clear_vote <- voteable & is.finite(oracle_r_all) & abs(oracle_r_all) >= 0.005
+check(identical(suite$vote, as.integer(expected_vote)) &&
+        identical(suite$vote_detrended, as.integer(expected_vote_detrended)) &&
+        all(suite$vote[clear_vote] == as.integer(sign(oracle_r_all[clear_vote])) * stated_sign[clear_vote]) &&
+        all(is.na(suite$vote[suite$role != "lead" | suite$site_row])) &&
+        sum(!is.na(suite$vote)) > 0L,
+      "one vote per site: the sign of r against the stated sign, for a setting-wide main driver with six or more pairs",
+      sprintf("%d votes: %d the stated way, %d against, %d flat", sum(!is.na(suite$vote)),
+              sum(suite$vote %in% 1L), sum(suite$vote %in% -1L), sum(suite$vote %in% 0L)))
 
-finite_p <- is.finite(suite$p)
-check(all(!finite_p | suite$n >= 6), "per-site p-values obey n>=6 gate")
-check(all(suite$series_span >= suite$n & suite$n_null >= 0L),
-      "calendar span/null counts dominate complete-pair counts")
-check(all(!finite_p | (is.finite(suite$p_floor) & suite$n_null > 0L &
-                         abs(suite$p_floor - 1 / (suite$n_null + 1L)) < 1e-12 &
-                         suite$p >= suite$p_floor - 1e-12 & suite$p <= 1)),
-      "circular p-values obey their full-precision link-specific floor")
-check(all(!finite_p | suite$n_null <= suite$series_span - 1L),
-      "valid circular null shifts cannot exceed calendar span minus one")
-check(all(suite$ci_excludes_zero %in% c(TRUE, FALSE, NA)),
-      "CI boundary audit is explicitly stored")
-finite_ci <- is.finite(suite$lo) & is.finite(suite$hi)
-ci_expected <- mapply(ci_excludes_zero, suite$lo[finite_ci], suite$hi[finite_ci])
-check(all(suite$ci_excludes_zero[finite_ci] == ci_expected),
-      "stored CI boundary flag matches full-precision interval endpoints")
+# Vote eligibility, rules (a) to (d). (a) a setting-wide main driver; (b) stated
+# with moderate or strong confidence; (c) the yearly number is ready; (d) the
+# driver comes first: a lag of a year or more, the pre-season window for green-up,
+# or a same-year window that ends in or before the month the response is usually
+# measured. The last month of each fixed window is written here by hand.
+window_end_month <- c(precip_monsoon = 9L, precip_winter = 3L, precip_cool = 5L, precip_wy = 9L,
+                      precip_gs = 9L, precip_spring = 5L, precip_wet_trop = 11L, precip_cal = 12L,
+                      temp_spring = 5L, temp_summer = 8L, temp_winter = 2L, temp_cal = 12L, wb_gs = 9L)
+expected_rule_d <- vapply(seq_len(nrow(suite)), function(i) {
+  if (suite$role[i] == "none" || is.na(suite$lag[i])) return(FALSE)
+  if (suite$lag[i] >= 1L) return(TRUE)
+  if (suite$driver[i] == "temp_preseason" && suite$response[i] == "greenup_doy") return(TRUE)
+  usual <- test_responses$usual_month[test_responses$response == suite$response[i]]
+  end <- unname(window_end_month[suite$driver[i]])
+  !is.na(usual) && !is.na(end) && end <= usual
+}, logical(1))
+expected_eligible <- suite$role == "lead" & !suite$site_row &
+  suite$confidence %in% c("moderate", "strong") & suite$ready & expected_rule_d
+check(identical(suite$rule_d, expected_rule_d) && identical(suite$vote_eligible, expected_eligible) &&
+        all(nzchar(suite$ineligible_reason) == !suite$vote_eligible) &&
+        all(suite$ineligible_reason[suite$role == "lead" & !suite$site_row & suite$confidence == "low"] ==
+              "stated with low confidence") &&
+        sum(expected_eligible) > 0L,
+      "vote eligibility follows rules (a) to (d): setting-wide main driver, moderate or strong, ready, driver first",
+      sprintf("%d of %d main-driver rows", sum(expected_eligible), sum(suite$role == "lead")))
 
-check_cols(pooled, c("from", "to", "lag", "sites", "k", "p", "p_holm", "p_fdr",
-                     "poolable", "median_r", "sites_detrended", "k_detrended",
-                     "sites_change", "k_change", "sites_outcome_alt",
-                     "k_outcome_alt", "domains", "k_domain", "domain_ties"),
-           "pooled inference schema")
-check(nrow(pooled) == nrow(priors), "zero-supported priors remain visible in pooled table")
-check(setequal(link_id(pooled), link_id(priors)), "pooled/prior link parity")
-adj <- is.finite(pooled$p)
-check(all(!adj | pooled$p_holm + 1e-12 >= pooled$p), "Holm p-values do not undercut raw p")
-check(all(!adj | pooled$p_fdr + 1e-12 >= pooled$p), "FDR p-values do not undercut raw p")
-expected_median <- vapply(seq_len(nrow(pooled)), function(i) {
-  keep <- suite$from == pooled$from[i] & suite$to == pooled$to[i] &
-    suite$lag == pooled$lag[i] & suite$expected %in% TRUE &
-    suite$n >= 6L & is.finite(suite$r)
-  if (any(keep)) stats::median(suite$r[keep]) else NA_real_
-}, numeric(1))
-check(same_num(pooled$median_r, expected_median, tolerance = 1e-15),
-      "pooled median effects retain full suite precision")
-expected_sensitivity <- lapply(seq_len(nrow(pooled)), function(i) {
-  keep <- suite$from == pooled$from[i] & suite$to == pooled$to[i] &
-    suite$lag == pooled$lag[i] & suite$expected %in% TRUE &
-    suite$n >= 6L & !is.na(suite$sign_match)
-  d <- suite[keep, , drop = FALSE]
-  by_domain <- split(as.logical(d$sign_match), as.character(d$domain), drop = TRUE)
-  margin <- vapply(by_domain, function(v) sum(v) - sum(!v), integer(1))
-  data.frame(
-    sites_detrended = sum(!is.na(d$sign_match_detrended)),
-    k_detrended = sum(d$sign_match_detrended %in% TRUE),
-    sites_change = sum(!is.na(d$sign_match_change)),
-    k_change = sum(d$sign_match_change %in% TRUE),
-    sites_outcome_alt = sum(!is.na(d$sign_match_outcome_alt)),
-    k_outcome_alt = sum(d$sign_match_outcome_alt %in% TRUE),
-    domains = sum(margin != 0L),
-    k_domain = sum(margin > 0L),
-    domain_ties = sum(margin == 0L))
-})
-expected_sensitivity <- dplyr::bind_rows(expected_sensitivity)
-check(identical(as.integer(pooled$sites_detrended), as.integer(expected_sensitivity$sites_detrended)) &&
-        identical(as.integer(pooled$k_detrended), as.integer(expected_sensitivity$k_detrended)) &&
-        identical(as.integer(pooled$sites_change), as.integer(expected_sensitivity$sites_change)) &&
-        identical(as.integer(pooled$k_change), as.integer(expected_sensitivity$k_change)) &&
-        all(pooled$k_detrended <= pooled$sites_detrended &
-              pooled$sites_detrended <= pooled$sites &
-              pooled$k_change <= pooled$sites_change & pooled$sites_change <= pooled$sites),
-      "pooled trend sensitivities are exact counts on raw-eligible sites")
-check(identical(as.integer(pooled$sites_outcome_alt),
-                as.integer(expected_sensitivity$sites_outcome_alt)) &&
-        identical(as.integer(pooled$k_outcome_alt),
-                  as.integer(expected_sensitivity$k_outcome_alt)) &&
-        all(pooled$k_outcome_alt <= pooled$sites_outcome_alt &
-              pooled$sites_outcome_alt <= pooled$sites) &&
-        all(pooled$sites_outcome_alt[pooled$to != "greenup_doy"] == 0L) &&
-        !any(grepl("outcome_alt.*p|p.*outcome_alt", names(pooled))),
-      "pooled alternate-outcome sensitivity is an exact count on raw-vote sites")
-check(identical(as.integer(pooled$domains), as.integer(expected_sensitivity$domains)) &&
-        identical(as.integer(pooled$k_domain), as.integer(expected_sensitivity$k_domain)) &&
-        identical(as.integer(pooled$domain_ties),
-                  as.integer(expected_sensitivity$domain_ties)) &&
-        all(pooled$k_domain <= pooled$domains &
-              pooled$domains + pooled$domain_ties <= pooled$sites) &&
-        !any(grepl("domain.*p|p.*domain", names(pooled))),
-      "pooled NEON-domain majorities exactly collapse the raw site-vote population")
-expected_raw <- vapply(which(adj), function(i)
-  stats::binom.test(pooled$k[i], pooled$sites[i], 0.5, alternative = "greater")$p.value,
-  numeric(1))
-check(isTRUE(all.equal(pooled$p[adj], expected_raw, tolerance = 1e-15)),
-      "pooled raw exact p-values retain full precision")
-check(isTRUE(all.equal(pooled$p_holm[adj], stats::p.adjust(pooled$p[adj], "holm"), tolerance = 1e-15)) &&
-        isTRUE(all.equal(pooled$p_fdr[adj], stats::p.adjust(pooled$p[adj], "BH"), tolerance = 1e-15)),
-      "pooled multiplicity adjustments use unrounded raw p-values")
+# ---------------------------------------------------------------------------
+# The count across sites. A stated link is one measure, one kind of driver, one
+# direction and one timing; the same link stated in several settings is one
+# question. Recounted here from suite_links.
+# ---------------------------------------------------------------------------
+driver_kind <- c(precip_monsoon = "water", precip_winter = "water", precip_cool = "water",
+                 precip_wy = "water", precip_gs = "water", precip_spring = "water",
+                 precip_wet_trop = "water", precip_cal = "water", wb_gs = "water",
+                 temp_spring = "temperature", temp_summer = "temperature", temp_winter = "temperature",
+                 temp_cal = "temperature", temp_preseason = "temperature",
+                 swe_max_mm = "snow", melt_doy = "snow", monsoon_onset_doy = "monsoon timing")
+check_cols(pooled, CASCADE_POOLED_COLS, "count-across-sites schema")
+pool_rows <- suite[suite$role == "lead" & !suite$site_row, , drop = FALSE]
+pool_rows$kind <- unname(driver_kind[pool_rows$driver])
+pool_rows$class <- ifelse(expected_eligible[suite$role == "lead" & !suite$site_row], "eligible",
+                          ifelse(pool_rows$confidence == "low", "low_confidence", "not_ready"))
+pool_rows$unit <- paste(pool_rows$response, pool_rows$kind, pool_rows$expected, pool_rows$lag, sep = "|")
+tail_p <- function(went, voting) sum(stats::dbinom(went:voting, voting, 0.5))
+test_holm <- function(p) {
+  o <- order(p); m <- length(p)
+  adjusted <- pmin(1, cummax((m - seq_along(p) + 1L) * p[o]))
+  out <- numeric(m); out[o] <- adjusted
+  out
+}
+pool_key <- unique(pool_rows[, c("unit", "class")])
+recount <- do.call(rbind, lapply(seq_len(nrow(pool_key)), function(i) {
+  d <- pool_rows[pool_rows$unit == pool_key$unit[i] & pool_rows$class == pool_key$class[i], , drop = FALSE]
+  d <- d[order(d$site), , drop = FALSE]
+  v <- d[d$vote %in% c(-1L, 1L), , drop = FALSE]
+  vd <- v[v$vote_detrended %in% c(-1L, 1L), , drop = FALSE]
+  margin <- if (nrow(v)) tapply(v$vote, v$domain, sum) else integer()
+  voting <- nrow(v); went <- sum(v$vote == 1L)
+  data.frame(unit = pool_key$unit[i], class = pool_key$class[i],
+             sites_stated = nrow(d), sites_measured = sum(d$tier != "not_measured"),
+             sites_waiting = sum(d$tier == "too_few"), sites_voting = voting, went = went,
+             against = voting - went, abstain = sum(d$vote %in% 0L),
+             voting_detrended = nrow(vd), went_detrended = sum(vd$vote_detrended == 1L),
+             domains = sum(margin != 0), domains_went = sum(margin > 0), domain_ties = sum(margin == 0),
+             p = if (voting >= 5L) tail_p(went, voting) else NA_real_,
+             voting_sites = paste(v$site, collapse = ","),
+             against_sites = paste(v$site[v$vote == -1L], collapse = ", "),
+             settings = paste(sort(unique(d$setting)), collapse = ","),
+             drivers = paste(sort(unique(d$driver)), collapse = ","),
+             stringsAsFactors = FALSE)
+}))
+recount$tested <- recount$class == "eligible" & recount$sites_voting >= 5L
+recount$p_sign <- ifelse(recount$class == "eligible", recount$p, NA_real_)
+recount$p_exploratory <- ifelse(recount$class == "low_confidence", recount$p, NA_real_)
+recount$p_holm <- NA_real_
+if (any(recount$tested)) recount$p_holm[recount$tested] <- test_holm(recount$p_sign[recount$tested])
+recount$display <- ifelse(recount$class != "eligible", recount$class,
+                   ifelse(recount$sites_voting >= 5L, "tested",
+                   ifelse(recount$sites_voting >= 3L, "counted",
+                   ifelse(recount$sites_voting >= 1L, "named", "waiting"))))
+recount$holds <- recount$tested & !is.na(recount$p_holm) & recount$p_holm < 0.05 &
+  2 * recount$went_detrended > recount$voting_detrended & 2 * recount$domains_went > recount$domains
+pooled_row <- match(paste(recount$unit, recount$class), paste(pooled$unit, pooled$class))
+pooled_at <- pooled[pooled_row, , drop = FALSE]
+count_cols <- c("sites_stated", "sites_measured", "sites_waiting", "sites_voting", "went", "against",
+                "abstain", "voting_detrended", "went_detrended", "domains", "domains_went", "domain_ties")
+check(!anyNA(pool_rows$kind) && nrow(pooled) == nrow(recount) && !anyNA(pooled_row) &&
+        !anyDuplicated(paste(pooled$unit, pooled$class)) &&
+        all(vapply(count_cols, function(k) identical(as.integer(pooled_at[[k]]), as.integer(recount[[k]])),
+                   logical(1))) &&
+        identical(as.character(pooled_at$display), recount$display) &&
+        identical(as.character(pooled_at$settings), recount$settings) &&
+        identical(as.character(pooled_at$drivers), recount$drivers) &&
+        identical(as.character(pooled_at$against_sites), recount$against_sites) &&
+        identical(gsub(" \\([a-z_]+\\)", "", gsub(", ", ",", pooled_at$voting_sites)), recount$voting_sites) &&
+        sum(pooled$sites_stated) == nrow(pool_rows),
+      "the count across sites recounts from suite_links: one vote per site, 'none' rows outside every denominator",
+      sprintf("%d stated links and classes over %d main-driver rows", nrow(pooled), nrow(pool_rows)))
+check(same_num(pooled_at$p_sign, recount$p_sign, tolerance = 1e-12) &&
+        same_num(pooled_at$p_holm, recount$p_holm, tolerance = 1e-12) &&
+        same_num(pooled_at$p_exploratory, recount$p_exploratory, tolerance = 1e-12) &&
+        all(is.na(pooled$p_sign) == !(pooled$class == "eligible" & pooled$sites_voting >= 5L)) &&
+        all(is.na(pooled$p_holm) == is.na(pooled$p_sign)) &&
+        all(is.na(pooled$p_sign[pooled$class != "eligible"]) & is.na(pooled$p_holm[pooled$class != "eligible"])) &&
+        all(is.na(pooled$p_exploratory[pooled$class != "low_confidence"])) &&
+        all(pooled$family_size == sum(recount$tested)) &&
+        identical(as.logical(pooled_at$holds), as.logical(recount$holds)) &&
+        all(pooled$p_sign[!is.na(pooled$p_sign)] > 0),
+      "exact one-sided sign test only at five or more voting sites, Holm across that family, low-confidence rows untested",
+      sprintf("family of %d; %d low-confidence rows carry an exploratory p for the export only",
+              sum(recount$tested), sum(!is.na(pooled$p_exploratory))))
+check(all(nzchar(pooled$phrase)) && !any(grepl("\\b(drives|causes|explains)\\b", pooled$phrase, ignore.case = TRUE)) &&
+        all(nzchar(pooled$setting_counts)) && all(pooled$why[pooled$class == "eligible"] == "") &&
+        all(nzchar(pooled$why[pooled$class != "eligible"])) &&
+        identical(unique(pooled$priors_version), cascade$meta$priors_version),
+      "every counted link is worded, says why it is not tested where it is not, and names the driver-table version")
 
-# Search is a pure, fingerprinted projection of this exact cascade bundle.
-check_cols(search, c("links", "link_catalog", "site_strength", "prior_pooled",
-                     "schema_version", "source_bundle_md5", "source_bundle_rows",
-                     "source_bundle_priors", "trend_sensitivity_version",
-                     "trend_sensitivity_note", "estimator_sensitivity_version",
-                     "estimator_sensitivity_note", "spatial_sensitivity_version",
-                     "spatial_sensitivity_note", "greenup_index_version",
-                     "greenup_index_note", "n_sites", "n_links"),
-           "search-index schema")
-check(identical(search$schema_version, SEARCH_INDEX_SCHEMA_VERSION), "search schema version")
-check(identical(search$built, cascade$meta$built_when),
-      "search build stamp matches deterministic source snapshot")
-check(identical(search$source_bundle_md5, bundle_md5), "search/cascade source hash parity", bundle_md5)
-check(search$source_bundle_rows == nrow(suite) && search$source_bundle_priors == nrow(priors),
-      "search source dimensions match cascade")
-check(identical(search$trend_sensitivity_version, TREND_SENSITIVITY_VERSION) &&
+check_cols(response_summary, c("response", "measure", "n_sites", "sites_measured", "sites_lead", "sites_six",
+                               "sites_went", "sites_against", "sites_waiting", "sites_unmeasured",
+                               "sites_not_ready", "sites_no_lead", "sites_none_row"),
+           "per-measure summary schema")
+summary_recount <- do.call(rbind, lapply(seq_len(nrow(test_responses)), function(i) {
+  d <- suite[suite$response == test_responses$response[i], , drop = FALSE]
+  lead <- d[d$role == "lead", , drop = FALSE]
+  data.frame(response = test_responses$response[i], n_sites = length(annual_sites),
+             sites_measured = length(unique(annual$site[is.finite(annual[[test_responses$signal[i]]])])),
+             sites_lead = nrow(lead), sites_six = sum(lead$tier %in% result_tiers),
+             sites_went = sum(lead$vote %in% 1L), sites_against = sum(lead$vote %in% -1L),
+             sites_waiting = sum(lead$tier == "too_few"), sites_unmeasured = sum(lead$tier == "not_measured"),
+             sites_not_ready = sum(lead$tier == "not_ready"),
+             sites_no_lead = length(annual_sites) - nrow(lead),
+             sites_none_row = sum(d$role == "none"), stringsAsFactors = FALSE)
+}))
+check(identical(as.character(response_summary$response), test_responses$response) &&
+        all(vapply(setdiff(names(summary_recount), "response"), function(k)
+          identical(as.integer(response_summary[[k]]), as.integer(summary_recount[[k]])), logical(1))) &&
+        all(response_summary$sites_lead + response_summary$sites_no_lead == length(annual_sites)),
+      "per-measure summary recounts: sites with a main driver, with six or more pairs, and with none stated",
+      paste(sprintf("%s %d/%d", response_summary$response, response_summary$sites_lead,
+                    response_summary$sites_no_lead), collapse = "; "))
+
+# ---------------------------------------------------------------------------
+# Cards: the three lines the page shows for a site and measure, in the suite's
+# wording. A card never shows a number its link does not hold.
+# ---------------------------------------------------------------------------
+check_cols(cards, c("site", "response", "tier", "setting_line", "driver_line", "caveat_line",
+                    "confidence_line"), "card schema")
+card_key <- paste(cards$site, cards$response, sep = "|")
+lead_at <- match(card_key, site_response[suite$role == "lead"])
+lead_suite <- suite[suite$role == "lead", , drop = FALSE][lead_at, , drop = FALSE]
+card_tier <- ifelse(is.na(lead_at), "none", lead_suite$tier)
+card_text <- paste(cards$driver_line, cards$caveat_line)
+shows_number <- grepl("r = |p = |P = |p under|P under", card_text)
+fmt_r_test <- function(r) sprintf("r = %s%.2f", ifelse(r >= 0, "+", "−"), abs(r))
+card_has_result <- card_tier %in% result_tiers
+check(nrow(cards) == length(annual_sites) * nrow(test_responses) && !anyDuplicated(card_key) &&
+        setequal(card_key, unique(site_response)) &&
+        identical(as.character(cards$tier), card_tier) &&
+        utf8_same(cards$setting_line, settings$fact[match(cards$site, settings$site)]),
+      "one card per site and measure, in the state of its main driver, opening with the site's climate line",
+      sprintf("%d cards", nrow(cards)))
+check(!any(shows_number & !card_has_result) && all(shows_number[card_has_result]) &&
+        all(vapply(which(card_has_result), function(i)
+          grepl(fmt_r_test(lead_suite$r[i]), card_text[i], fixed = TRUE), logical(1))) &&
+        all(grepl("Six are needed before a direction is stated", cards$caveat_line[card_tier == "too_few"],
+                  fixed = TRUE)) &&
+        all(grepl("^Not ready: ", cards$caveat_line[card_tier == "not_ready"])) &&
+        all(grepl("^The Atlas holds no yearly value for ", cards$caveat_line[card_tier == "not_measured"])),
+      "a card shows r and p only with six or more year-pairs, and then the stored r",
+      sprintf("%d cards with a number, %d without", sum(card_has_result), sum(!card_has_result)))
+check(all(grepl("^Expected main driver: ", cards$driver_line[card_tier != "none"])) &&
+        all(grepl("^No weather driver is stated for ", cards$driver_line[card_tier == "none"])) &&
+        all(grepl(", the year before\\.", cards$driver_line[card_tier != "none" & lead_suite$lag %in% 1L])) &&
+        !any(grepl(", the year before\\.", cards$driver_line[card_tier != "none" & lead_suite$lag %in% 0L])) &&
+        !any(grepl("\\b(drives|causes|explains)\\b",
+                   paste(cards$setting_line, card_text, cards$confidence_line), ignore.case = TRUE)) &&
+        !any(grepl("\\b(drives|causes|explains)\\b",
+                   c(suite$reason, suite$waiting_for, suite$label, suite$more), ignore.case = TRUE)) &&
+        identical(nzchar(cards$confidence_line), card_tier != "none" & lead_suite$confidence %in% "low"),
+      "cards say 'Expected main driver' or 'No weather driver is stated', never drives, causes or explains")
+
+check_cols(link_pairs, c("site", "response", "role", "driver", "lag", "year", "response_year", "x", "y",
+                         "words"), "year-pair schema")
+pair_key <- paste(link_pairs$site, link_pairs$response, link_pairs$role, link_pairs$driver,
+                  link_pairs$lag, sep = "|")
+pair_count <- table(factor(pair_key, levels = link_key(suite)))
+expects_pairs <- suite$role != "none" & suite$tier != "not_ready"
+oracle_pair_table <- do.call(rbind, lapply(which(expects_pairs[stated]), function(j) {
+  m <- oracle_link[[j]]
+  if (!nrow(m)) return(NULL)
+  cbind(key = link_key(suite[stated[j], , drop = FALSE]), m, stringsAsFactors = FALSE)
+}))
+pair_order <- order(pair_key, link_pairs$year)
+oracle_order <- order(oracle_pair_table$key, oracle_pair_table$year)
+check(all(pair_key %in% link_key(suite)) &&
+        identical(as.integer(pair_count[expects_pairs]), as.integer(suite$n[expects_pairs])) &&
+        all(pair_count[!expects_pairs] == 0L) &&
+        all(link_pairs$response_year - link_pairs$year == link_pairs$lag) &&
+        nrow(link_pairs) == nrow(oracle_pair_table) &&
+        identical(pair_key[pair_order], oracle_pair_table$key[oracle_order]) &&
+        identical(as.integer(link_pairs$year[pair_order]), as.integer(oracle_pair_table$year[oracle_order])) &&
+        same_num(link_pairs$x[pair_order], oracle_pair_table$x[oracle_order], tolerance = 1e-9) &&
+        same_num(link_pairs$y[pair_order], oracle_pair_table$y[oracle_order], tolerance = 0) &&
+        all(nzchar(link_pairs$words)),
+      "the year-pairs behind each link are the driver and response years, with under-six links still listed",
+      sprintf("%d year-pairs behind %d links", nrow(link_pairs), sum(pair_count > 0L)))
+
+# Exact parity with the suite method on a sample: the four sites the page is
+# checked at and the first site of every climate setting. R/climate.R is loaded
+# into its own environment so nothing of it leaks into the checks above.
+suite_method <- new.env(parent = globalenv())
+eval(parse(file = "R/climate.R", encoding = "UTF-8", keep.source = FALSE), envir = suite_method)
+suite_clim <- suite_method$climate_load("data/climate.rds")
+parity_sites <- sort(unique(c("SRER", "HARV", "KONZ", "TEAK",
+  vapply(split(as.character(settings$site), as.character(settings$setting)), function(s) sort(s)[1],
+         character(1)))))
+parity_cols <- c("n", "r", "p", "p_adj", "lo", "hi", "r_detrended")
+parity <- do.call(rbind, lapply(parity_sites, function(s) {
+  a <- annual[annual$site == s, , drop = FALSE]
+  do.call(rbind, lapply(seq_len(nrow(test_responses)), function(i) {
+    y <- data.frame(year = a$year, value = as.numeric(a[[test_responses$signal[i]]]))
+    y <- y[is.finite(y$value), , drop = FALSE]
+    b <- suite_clim
+    if (identical(test_responses$response[i], "greenup_doy") && nrow(y))
+      b <- suite_method$climate_with_onset(suite_clim, s, stats::median(y$value))
+    t <- suite_method$climate_driver_test(b, s, test_responses$response[i], y, nperm = 2000L)
+    if (is.null(t) || is.null(t$links)) return(NULL)
+    cbind(site = s, response = test_responses$response[i], t$links, stringsAsFactors = FALSE)
+  }))
+}))
+parity_row <- match(link_key(parity), link_key(suite))
+parity_suite <- suite[parity_row, , drop = FALSE]
+parity_shown <- parity_suite$tier %in% result_tiers
+check(!anyNA(parity_row) &&
+        nrow(parity) == sum(suite$site %in% parity_sites & suite$role != "none") &&
+        identical(as.integer(parity$n), parity_suite$n) &&
+        identical(as.character(parity$years), as.character(parity_suite$years)) &&
+        utf8_same(parity$label, parity_suite$label) && utf8_same(parity$more, parity_suite$more) &&
+        all(vapply(parity_cols[-1], function(k)
+          same_num(parity[[k]][parity_shown], parity_suite[[k]][parity_shown], tolerance = 1e-12),
+          logical(1))) &&
+        identical(as.character(parity$tier[parity_shown]), as.character(parity_suite$tier[parity_shown])) &&
+        all(parity$tier[!parity_shown & parity_suite$tier == "too_few"] == "too_few") &&
+        sum(parity_shown) > 0L,
+      "per-site numbers and tiers are the suite method's own (climate_driver_test, 2,000 shuffles), unchanged",
+      sprintf("%d sites, %d links, %d with a result", length(parity_sites), nrow(parity), sum(parity_shown)))
+
+# The suite's own tests of R/climate.R and data/climate.rds, run as shipped.
+climate_test <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                         c("--vanilla", "scripts/test_climate.R"),
+                                         stdout = TRUE, stderr = TRUE))
+climate_test_status <- attr(climate_test, "status")
+check((is.null(climate_test_status) || identical(as.integer(climate_test_status), 0L)) &&
+        any(grepl("^All [0-9]+ climate checks passed\\.$", climate_test)) &&
+        !any(grepl("^FAIL", climate_test)),
+      "the suite's climate tests (scripts/test_climate.R) pass against the copied climate files",
+      utils::tail(climate_test[nzchar(climate_test)], 1L))
+
+# ---------------------------------------------------------------------------
+# The search index: a projection of the bundle's stated links for the all-sites
+# grid. It adds no number of its own, so every cell is recounted from suite_links.
+# ---------------------------------------------------------------------------
+check_cols(search, c("grid", "link_catalog", "site_strength", "schema_version", "source_bundle_md5",
+                     "source_bundle_rows", "source_bundle_priors", "priors_version", "tier_rule",
+                     "trend_sensitivity_version", "trend_sensitivity_note",
+                     "spatial_sensitivity_version", "spatial_sensitivity_note",
+                     "greenup_index_version", "greenup_index_note", "built", "n_sites", "n_links"),
+           "search index schema")
+check(identical(search$schema_version, SEARCH_INDEX_SCHEMA_VERSION) &&
+        identical(search$source_bundle_md5, bundle_md5) &&
+        identical(as.integer(search$source_bundle_rows), nrow(suite)) &&
+        identical(as.integer(search$source_bundle_priors), nrow(priors)) &&
+        identical(search$priors_version, cascade$meta$priors_version) &&
+        identical(search$tier_rule, TIER_RULE_VERSION) &&
+        identical(search$trend_sensitivity_version, TREND_SENSITIVITY_VERSION) &&
         identical(search$trend_sensitivity_note, TREND_SENSITIVITY_NOTE) &&
-        identical(search$estimator_sensitivity_version, ESTIMATOR_SENSITIVITY_VERSION) &&
-        identical(search$estimator_sensitivity_note, ESTIMATOR_SENSITIVITY_NOTE) &&
         identical(search$spatial_sensitivity_version, SPATIAL_SENSITIVITY_VERSION) &&
         identical(search$spatial_sensitivity_note, SPATIAL_SENSITIVITY_NOTE) &&
         identical(search$greenup_index_version, GREENUP_INDEX_VERSION) &&
-        identical(search$greenup_index_note, GREENUP_INDEX_NOTE),
-      "search carries exact sensitivity lineage")
-check(nrow(search$links) == nrow(suite), "search/suite row parity")
-check_cols(search$links, c("p_floor", "n_null", "series_span", "ci_excludes_zero",
-                           "n_detrended", "r_detrended", "sign_match_detrended",
-                           "n_change", "r_change", "sign_match_change",
-                           "n_outcome_alt", "r_outcome_alt", "sign_match_outcome_alt",
-                           "year_min", "year_max", "site_year_min", "site_year_max"),
-           "search link audit/paired-year schema")
-search_key <- paste(search$links$site, search$links$driver, search$links$response,
-                    search$links$lag, sep = "|")
-check(setequal(search_key, suite_key), "search/suite site-link key parity")
-suite_order <- match(search_key, suite_key)
-check(!anyNA(suite_order) && same_num(search$links$r, suite$r[suite_order], tolerance = 1e-15) &&
-        same_num(search$links$p, suite$p[suite_order], tolerance = 1e-15) &&
-        identical(as.character(search$links$domain),
-                  as.character(suite$domain[suite_order])),
-      "search preserves full-precision suite effects and p-values")
-check(identical(as.integer(search$links$n_detrended), as.integer(suite$n_detrended[suite_order])) &&
-        same_num(search$links$r_detrended, suite$r_detrended[suite_order], tolerance = 1e-15) &&
-        identical(as.logical(search$links$sign_match_detrended),
-                  as.logical(suite$sign_match_detrended[suite_order])) &&
-        identical(as.integer(search$links$n_change), as.integer(suite$n_change[suite_order])) &&
-        same_num(search$links$r_change, suite$r_change[suite_order], tolerance = 1e-15) &&
-        identical(as.logical(search$links$sign_match_change),
-                  as.logical(suite$sign_match_change[suite_order])) &&
-        identical(as.integer(search$links$n_outcome_alt),
-                  as.integer(suite$n_outcome_alt[suite_order])) &&
-        same_num(search$links$r_outcome_alt, suite$r_outcome_alt[suite_order], tolerance = 1e-15) &&
-        identical(as.logical(search$links$sign_match_outcome_alt),
-                  as.logical(suite$sign_match_outcome_alt[suite_order])),
-      "search preserves exact trend and alternate-outcome site sensitivities")
-check(same_num(search$links$year_min, suite_derived$year_min[suite_order], tolerance = 0) &&
-        same_num(search$links$year_max, suite_derived$year_max[suite_order], tolerance = 0),
-      "search paired-year bounds exactly match each link's complete pairs")
-paired <- is.finite(search$links$year_min) | is.finite(search$links$year_max)
-check(all(!paired | (is.finite(search$links$year_min) & is.finite(search$links$year_max) &
-                       search$links$year_min <= search$links$year_max &
-                       search$links$site_year_min <= search$links$year_min &
-                       search$links$year_max <= search$links$site_year_max)),
-      "search paired-year bounds stay within site-record bounds")
-check(nrow(search$link_catalog) == nrow(priors), "search/prior catalogue parity")
-check(setequal(search$link_catalog$link_id, link_id(priors)), "search/prior link-id parity")
-check(!"is_signif" %in% names(search$links) && "is_aligned" %in% names(search$links),
-      "search cannot resurrect obsolete per-site significance")
-check_cols(search$prior_pooled,
-           c("sites_detrended", "k_detrended", "sites_change", "k_change",
-             "sites_outcome_alt", "k_outcome_alt", "domains", "k_domain",
-             "domain_ties"),
-           "search pooled-sensitivity schema")
-search_pooled_order <- match(search$prior_pooled$link_id, link_id(pooled))
-check(!anyNA(search_pooled_order) &&
-        identical(as.integer(search$prior_pooled$sites_detrended),
-                  as.integer(pooled$sites_detrended[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$k_detrended),
-                  as.integer(pooled$k_detrended[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$sites_change),
-                  as.integer(pooled$sites_change[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$k_change),
-                  as.integer(pooled$k_change[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$sites_outcome_alt),
-                  as.integer(pooled$sites_outcome_alt[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$k_outcome_alt),
-                  as.integer(pooled$k_outcome_alt[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$domains),
-                  as.integer(pooled$domains[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$k_domain),
-                  as.integer(pooled$k_domain[search_pooled_order])) &&
-        identical(as.integer(search$prior_pooled$domain_ties),
-                  as.integer(pooled$domain_ties[search_pooled_order])),
-      "search pooled sensitivities are exact cascade projections")
+        identical(search$greenup_index_note, GREENUP_INDEX_NOTE) &&
+        identical(search$built, cascade$meta$built_when) &&
+        identical(as.integer(search$n_sites), length(annual_sites)) &&
+        identical(as.integer(search$n_links), nrow(pooled)),
+      "search index is stamped with the exact bundle, driver table and rule versions it was built from")
 
-# Companion meta-analysis remains a list for server compatibility; lineage is in attributes.
-check(is.list(meta_companion) && length(meta_companion) == 2L, "green-up meta result shape")
-check(identical(attr(meta_companion, "schema_version"), CASCADE_META_SCHEMA_VERSION), "meta schema version")
-check(identical(attr(meta_companion, "built"), cascade$meta$built_when) &&
-        identical(attr(meta_companion, "source_snapshot_method"),
-                  cascade$meta$source_snapshot_method),
-      "meta build stamp and immutable-source lineage match the cascade snapshot")
-check(identical(attr(meta_companion, "source_bundle_md5"), bundle_md5),
-      "meta/cascade source hash parity", bundle_md5)
-check(identical(attr(meta_companion, "inference_schema"),
-                "cascade-meta-reml-knha-truncated-holm-prediction-v2") &&
-        identical(attr(meta_companion, "multiplicity_method"), "holm") &&
-        identical(attr(meta_companion, "multiplicity_family"),
-                  c("temp|greenup_doy", "temp_spring|greenup_doy")),
-      "meta companion persists exact truncated-KH/prediction/Holm inference schema")
-toolchain_versions <- stats::setNames(as.character(bt$version),
-                                     as.character(bt$component))
-meta_toolchain <- attr(meta_companion, "build_toolchain")
-meta_local_inputs <- attr(meta_companion, "local_meta_inputs")
-meta_source_local_build_inputs <- attr(meta_companion, "source_local_build_inputs")
-expected_local_meta_paths <- c(
-  "scripts/cascade_meta.R", "scripts/generation_guard.R",
-  "R/cascade_helpers.R")
-ran_brms <- any(vapply(meta_companion, function(x) !is.null(x$brms), logical(1)))
-expected_meta_components <- c("R", "dplyr", "tibble", "metafor",
-                              if (ran_brms) c("brms", "posterior"))
-meta_versions <- if (is.data.frame(meta_toolchain))
-  stats::setNames(as.character(meta_toolchain$version),
-                  as.character(meta_toolchain$component)) else character()
-check(is.data.frame(meta_toolchain) &&
-        !anyDuplicated(meta_toolchain$component) &&
-        setequal(as.character(meta_toolchain$component),
-                 expected_meta_components) &&
-        !anyNA(meta_toolchain$version) &&
-        all(nzchar(as.character(meta_toolchain$version))) &&
-        identical(attr(meta_companion, "r_version"),
-                  unname(toolchain_versions[["R"]])) &&
-        identical(attr(meta_companion, "dplyr_version"),
-                  unname(toolchain_versions[["dplyr"]])) &&
-        identical(attr(meta_companion, "tibble_version"),
-                  unname(toolchain_versions[["tibble"]])) &&
-        identical(attr(meta_companion, "r_version"),
-                  unname(meta_versions[["R"]])) &&
-        identical(attr(meta_companion, "dplyr_version"),
-                  unname(meta_versions[["dplyr"]])) &&
-        identical(attr(meta_companion, "tibble_version"),
-                  unname(meta_versions[["tibble"]])) &&
-        identical(attr(meta_companion, "metafor_version"),
-                  unname(meta_versions[["metafor"]])),
-      "meta companion records every direct nonempty build package")
-check(identical(meta_source_local_build_inputs, lbi) &&
-        is.data.frame(meta_local_inputs) &&
+grid <- search$grid
+check_cols(grid, c("site", "setting", "response", "measure", "state", "direction", "driver", "label",
+                   "lag", "n", "r", "p", "confidence", "vote_eligible", "has_second"),
+           "all-sites grid schema")
+grid_key <- paste(grid$site, grid$response, sep = "|")
+all_leads <- suite[suite$role == "lead", , drop = FALSE]
+grid_lead <- match(grid_key, paste(all_leads$site, all_leads$response, sep = "|"))
+grid_state <- ifelse(is.na(grid_lead), "none", all_leads$tier[grid_lead])
+grid_vote <- all_leads$vote[grid_lead]
+grid_direction <- ifelse(is.na(grid_vote), "",
+                         ifelse(grid_vote == 1L, "as stated", ifelse(grid_vote == -1L, "other way", "flat")))
+grid_second <- grid_key %in% site_response[suite$role == "second"]
+empty_states <- c("none", "too_few", "not_measured", "not_ready")
+check(nrow(grid) == length(annual_sites) * nrow(test_responses) && !anyDuplicated(grid_key) &&
+        setequal(grid_key, unique(site_response)) &&
+        identical(as.character(grid$state), grid_state) &&
+        identical(as.character(grid$direction), grid_direction) &&
+        identical(as.logical(grid$has_second), grid_second) &&
+        identical(as.character(grid$setting),
+                  as.character(settings$setting[match(grid$site, settings$site)])) &&
+        identical(as.integer(grid$n[!is.na(grid_lead)]), all_leads$n[grid_lead[!is.na(grid_lead)]]) &&
+        same_num(grid$r, ifelse(is.na(grid_lead), NA_real_, all_leads$r[grid_lead]), tolerance = 0) &&
+        same_num(grid$p, ifelse(is.na(grid_lead), NA_real_, all_leads$p[grid_lead]), tolerance = 0) &&
+        !any(!is.na(grid$r) & !grid$state %in% result_tiers) &&
+        !any(!is.na(grid$p) & !grid$state %in% result_tiers) &&
+        all(grid$direction[!grid$state %in% result_tiers] == ""),
+      "each grid cell is the state of that site's main driver, with r and p only where six or more pairs exist",
+      sprintf("%d cells", nrow(grid)))
+tier_cols <- vapply(TIER_META, `[[`, character(1), "col")
+tier_labs <- vapply(TIER_META, `[[`, character(1), "lab")
+check(setequal(names(TIER_META), c(result_tiers, empty_states)) &&
+        all(unique(grid$state) %in% names(TIER_META)) &&
+        all(empty_states %in% grid$state) &&
+        !anyDuplicated(unname(tier_cols)) && !anyDuplicated(unname(tier_labs)) &&
+        identical(unname(tier_labs[["none"]]), "No weather driver stated"),
+      "the four kinds of empty cell are four different states with four different colours",
+      paste(sprintf("%s %d", empty_states, vapply(empty_states, function(s) sum(grid$state == s), integer(1))),
+            collapse = ", "))
+
+catalog <- search$link_catalog
+check_cols(catalog, c("link_id", "unit", "class", "display", "response", "measure", "kind", "expected",
+                      "lag", "phrase", "labels", "settings", "confidence", "sites_stated",
+                      "sites_voting", "went"), "link catalogue schema")
+check(nrow(catalog) == nrow(pooled) && !anyDuplicated(catalog$link_id) &&
+        identical(as.character(catalog$link_id), paste(pooled$unit, pooled$class, sep = "|")) &&
+        identical(as.character(catalog$display), as.character(pooled$display)) &&
+        identical(as.character(catalog$phrase), as.character(pooled$phrase)) &&
+        identical(as.integer(catalog$sites_voting), as.integer(pooled$sites_voting)) &&
+        identical(as.integer(catalog$went), as.integer(pooled$went)) &&
+        !any(grepl("^p$|^p_", names(catalog))) && !any(grepl("^p$|^p_", names(search$site_strength))),
+      "link catalogue mirrors the count across sites and carries no p value")
+
+strength <- search$site_strength
+state_count_cols <- paste0("n_", names(TIER_META))
+check_cols(strength, c("site", "setting", "n_stated", "n_as_stated", "n_other_way", state_count_cols),
+           "site-strength schema")
+strength_row <- match(annual_sites, strength$site)
+strength_recount <- function(test) vapply(annual_sites, function(s) sum(test[grid$site == s]), integer(1))
+check(nrow(strength) == length(annual_sites) && !anyNA(strength_row) &&
+        identical(as.integer(strength$n_stated[strength_row]), unname(strength_recount(grid$state != "none"))) &&
+        identical(as.integer(strength$n_as_stated[strength_row]),
+                  unname(strength_recount(grid$direction == "as stated"))) &&
+        identical(as.integer(strength$n_other_way[strength_row]),
+                  unname(strength_recount(grid$direction == "other way"))) &&
+        all(vapply(names(TIER_META), function(state)
+          identical(as.integer(strength[[paste0("n_", state)]][strength_row]),
+                    unname(strength_recount(grid$state == state))), logical(1))) &&
+        all(rowSums(strength[, state_count_cols, drop = FALSE]) == nrow(test_responses)),
+      "site-strength counts recount from the grid: seven measures per site, split by state")
+
+# ---------------------------------------------------------------------------
+# The companion: for every tested link, the same count with the years NEON
+# sampled less left out. Counts only: it holds no pooled correlation and no p.
+# ---------------------------------------------------------------------------
+tested_units <- as.character(pooled$unit[pooled$display == "tested"])
+meta_attr <- function(name) attr(meta_companion, name, exact = TRUE)
+check(is.list(meta_companion) && length(meta_companion) == length(tested_units) &&
+        identical(as.character(names(meta_companion) %||% character()), tested_units),
+      "companion holds one entry per tested link", sprintf("%d tested", length(tested_units)))
+check(identical(meta_attr("schema_version"), CASCADE_META_SCHEMA_VERSION) &&
+        identical(meta_attr("inference_schema"), "cascade-companion-leave-years-out-count-v1") &&
+        identical(meta_attr("leave_out"), list(`2020` = 2020L, `2020_2021` = c(2020L, 2021L))) &&
+        grepl("COVID-19", meta_attr("leave_out_reason"), fixed = TRUE) &&
+        grepl("under six pairs does not vote", meta_attr("leave_out_reason"), fixed = TRUE),
+      "companion states which years it leaves out and why")
+meta_source_local_build_inputs <- meta_attr("source_local_build_inputs")
+meta_local_inputs <- meta_attr("local_meta_inputs")
+meta_local_paths <- c("scripts/cascade_meta.R", "scripts/generation_guard.R", "R/cascade_helpers.R")
+meta_toolchain <- meta_attr("build_toolchain")
+check(identical(meta_attr("source_bundle_md5"), bundle_md5) &&
+        identical(meta_attr("source_bundle_schema"), CASCADE_BUNDLE_SCHEMA_VERSION) &&
+        identical(meta_attr("tier_rule"), TIER_RULE_VERSION) &&
+        identical(meta_attr("priors_version"), cascade$meta$priors_version) &&
+        identical(meta_attr("greenup_index_version"), GREENUP_INDEX_VERSION) &&
+        identical(meta_attr("greenup_index_note"), GREENUP_INDEX_NOTE) &&
+        identical(meta_attr("trend_sensitivity_version"), TREND_SENSITIVITY_VERSION) &&
+        identical(meta_attr("trend_sensitivity_note"), TREND_SENSITIVITY_NOTE) &&
+        identical(meta_attr("spatial_sensitivity_version"), SPATIAL_SENSITIVITY_VERSION) &&
+        identical(meta_attr("spatial_sensitivity_note"), SPATIAL_SENSITIVITY_NOTE) &&
+        identical(meta_attr("built"), cascade$meta$built_when) &&
+        identical(meta_attr("source_snapshot_method"), cascade$meta$source_snapshot_method) &&
+        identical(meta_attr("source_build_script_md5"), cascade$meta$build_script_md5) &&
+        identical(meta_attr("source_adapters_md5"), cascade$meta$source_adapters_md5) &&
+        identical(meta_source_local_build_inputs, lbi),
+      "companion is stamped with the exact bundle, build inputs and rule versions it was counted from")
+check(is.data.frame(meta_local_inputs) &&
         identical(names(meta_local_inputs), c("relative_path", "md5")) &&
-        identical(as.character(meta_local_inputs$relative_path),
-                  expected_local_meta_paths) &&
-        identical(as.character(meta_local_inputs$md5),
-                  unname(tools::md5sum(expected_local_meta_paths))) &&
-        identical(attr(meta_companion, "source_build_script_md5"),
-                  cascade$meta$build_script_md5) &&
-        identical(attr(meta_companion, "source_adapters_md5"),
-                  cascade$meta$source_adapters_md5) &&
-        identical(attr(meta_companion, "meta_script_md5"),
-                  meta_local_inputs$md5[
-                    meta_local_inputs$relative_path == "scripts/cascade_meta.R"]),
-      "meta companion fingerprints source and every local executable meta input")
-if (ran_brms)
-  check(all(vapply(meta_companion, function(x) {
-          b <- x$brms
-          is.null(b) || (identical(b$converged, TRUE) &&
-            identical(as.integer(b$divergences), 0L) &&
-            is.finite(b$pooled_r) && length(b$cri_r) == 2L &&
-            all(is.finite(b$cri_r)) &&
-            is.finite(b$posterior_prob_stated_direction))
-        }, logical(1))),
-        "optional Bayesian estimates exist only after complete convergence diagnostics")
-check(identical(attr(meta_companion, "tier_rule"), TIER_RULE_VERSION), "meta/helper tier-rule parity")
-check(identical(attr(meta_companion, "prior_family_version"), PRIOR_FAMILY_VERSION),
-      "meta/helper prior-family version parity")
-check(identical(attr(meta_companion, "prior_family_status"), PRIOR_FAMILY_STATUS),
-      "meta carries exploratory prior-family disclosure")
-check(identical(attr(meta_companion, "greenup_index_version"), GREENUP_INDEX_VERSION) &&
-        identical(attr(meta_companion, "greenup_index_note"), GREENUP_INDEX_NOTE),
-      "meta carries retrospective green-up snapshot lineage")
-check(identical(attr(meta_companion, "trend_sensitivity_version"), TREND_SENSITIVITY_VERSION) &&
-        identical(attr(meta_companion, "trend_sensitivity_note"), TREND_SENSITIVITY_NOTE),
-      "meta carries exact trend-sensitivity lineage")
-check(identical(attr(meta_companion, "estimator_sensitivity_version"),
-                ESTIMATOR_SENSITIVITY_VERSION) &&
-        identical(attr(meta_companion, "estimator_sensitivity_note"),
-                  ESTIMATOR_SENSITIVITY_NOTE),
-      "meta carries exact estimator-sensitivity lineage")
-check(identical(attr(meta_companion, "spatial_sensitivity_version"),
-                SPATIAL_SENSITIVITY_VERSION) &&
-        identical(attr(meta_companion, "spatial_sensitivity_note"),
-                  SPATIAL_SENSITIVITY_NOTE),
-      "meta carries exact spatial-sensitivity lineage")
-rma_rows <- Filter(function(x) !is.null(x$rma), meta_companion)
-check(length(rma_rows) > 0L && all(vapply(rma_rows, function(x)
-        is.finite(x$rma$p_one_sided) && x$rma$p_one_sided >= 0 &&
-          x$rma$p_one_sided <= 1 &&
-          is.finite(x$rma$p_one_sided_holm) &&
-          x$rma$p_one_sided_holm >= x$rma$p_one_sided &&
-          x$rma$p_one_sided_holm <= 1 &&
-          identical(x$rma$test_method,
-                    "REML random-effects with truncated Knapp-Hartung inference") &&
-          length(x$rma$pi_r) == 2L && all(is.finite(x$rma$pi_r)) &&
-          x$rma$pi_r[1] <= x$rma$pi_r[2] &&
-          is.finite(x$rma$I2) && x$rma$I2 >= 0 && x$rma$I2 <= 100 &&
-          is.finite(x$rma$tau2) && x$rma$tau2 >= 0 &&
-          is.finite(x$rma$Q) && x$rma$Q >= 0 &&
-          is.finite(x$rma$Q_p) && x$rma$Q_p >= 0 && x$rma$Q_p <= 1 &&
-          is.null(x$rma$p_direction_predicted), logical(1))),
-      "frequentist meta output leads with prediction/KH and exposes Holm-adjusted one-sided sensitivity p-values")
-expected_meta <- lapply(rma_rows, function(x) {
-  d <- suite[suite$from == x$from & suite$to == x$to &
-               suite$expected %in% TRUE & suite$n >= 6L &
-               is.finite(suite$r), , drop = FALSE]
-  d_vote <- d[!is.na(d$sign_match), , drop = FALSE]
-  z <- atanh(pmax(pmin(d$r, 0.999), -0.999))
-  vi <- 1 / (d$n - 3)
-  fit <- metafor::rma(yi = z, vi = vi, method = "REML", test = "adhoc")
-  pred <- stats::predict(fit)
-  t_test <- as.numeric(fit$b) / as.numeric(fit$se)
-  df <- as.integer(fit$k - fit$p)
-  p <- if (x$prior_sign < 0L) stats::pt(t_test, df = df) else
-    stats::pt(t_test, df = df, lower.tail = FALSE)
-  list(x = x, d = d, d_vote = d_vote, fit = fit, pred = pred,
-       t_test = t_test, df = df, p = p)
-})
-expected_holm <- stats::p.adjust(
-  vapply(expected_meta, function(z) z$p, numeric(1)),
-  method = "holm", n = 2L)
-meta_p_ok <- vapply(seq_along(expected_meta), function(i) {
-  e <- expected_meta[[i]]
-  x <- e$x; d <- e$d; d_vote <- e$d_vote; fit <- e$fit
-  expected_ci <- tanh(c(fit$ci.lb, fit$ci.ub))
-  expected_pi <- tanh(c(e$pred$pi.lb, e$pred$pi.ub))
-  isTRUE(all.equal(x$median_r, stats::median(d$r), tolerance = 1e-15)) &&
-    identical(as.integer(x$sites), as.integer(nrow(d))) &&
-    identical(as.integer(x$sign_match_n), as.integer(nrow(d_vote))) &&
-    identical(as.integer(x$sign_match_k), as.integer(sum(d_vote$sign_match))) &&
-    isTRUE(all.equal(x$rma$pooled_r, tanh(as.numeric(fit$b)),
-                     tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$ci_r, as.numeric(expected_ci),
-                     tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$pi_r, as.numeric(expected_pi),
-                     tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$se_z, as.numeric(fit$se),
-                     tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$t_stat, e$t_test, tolerance = 1e-15)) &&
-    identical(as.integer(x$rma$df), e$df) &&
-    isTRUE(all.equal(x$rma$p_one_sided, e$p, tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$p_one_sided_holm, expected_holm[i],
-                     tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$I2, as.numeric(fit$I2), tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$tau2, as.numeric(fit$tau2), tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$Q, as.numeric(fit$QE), tolerance = 1e-15)) &&
-    isTRUE(all.equal(x$rma$Q_p, as.numeric(fit$QEp), tolerance = 1e-15))
+        identical(as.character(meta_local_inputs$relative_path), meta_local_paths) &&
+        identical(as.character(meta_local_inputs$md5), unname(tools::md5sum(meta_local_paths))) &&
+        identical(meta_attr("meta_script_md5"), unname(tools::md5sum("scripts/cascade_meta.R"))) &&
+        is.data.frame(meta_toolchain) && identical(as.character(meta_toolchain$component), "R") &&
+        identical(as.character(meta_toolchain$version),
+                  as.character(bt$version[bt$component == "R"])) &&
+        identical(meta_attr("r_version"), as.character(meta_toolchain$version)),
+      "companion fingerprints its own executable inputs and uses the bundle's R version")
+
+# Test-owned recount from the year-pairs. A site votes in a leave-out count only
+# with six or more pairs left; r is rounded to two places before its sign is read.
+leave_out_recount <- function(unit, drop_years) {
+  rows <- pool_rows[pool_rows$unit == unit & pool_rows$class == "eligible" &
+                      pool_rows$vote %in% c(-1L, 1L), , drop = FALSE]
+  rows <- rows[order(rows$site), , drop = FALSE]
+  votes <- vapply(seq_len(nrow(rows)), function(i) {
+    m <- link_pairs[link_pairs$site == rows$site[i] & link_pairs$response == rows$response[i] &
+                      link_pairs$role == "lead" & link_pairs$driver == rows$driver[i] &
+                      link_pairs$lag == rows$lag[i] & !link_pairs$response_year %in% drop_years, , drop = FALSE]
+    if (nrow(m) < 6L) return(NA_integer_)
+    r <- round(suppressWarnings(stats::cor(m$x, m$y)), 2)
+    if (!is.finite(r)) return(NA_integer_)
+    as.integer(sign(r)) * (if (identical(rows$expected[i], "-")) -1L else 1L)
+  }, integer(1))
+  list(sites = nrow(rows), under_six = sum(is.na(votes)), abstain = sum(votes %in% 0L),
+       voting = sum(votes %in% c(-1L, 1L)), went = sum(votes %in% 1L),
+       against = sort(rows$site[votes %in% -1L]))
+}
+companion_ok <- vapply(meta_companion, function(x) {
+  u <- pooled[pooled$unit == x$unit & pooled$display == "tested", , drop = FALSE]
+  whole <- leave_out_recount(x$unit, integer())
+  sets <- meta_attr("leave_out")
+  nrow(u) == 1L && identical(as.integer(x$sites_voting), as.integer(u$sites_voting)) &&
+    identical(as.integer(x$went), as.integer(u$went)) && identical(x$phrase, u$phrase) &&
+    whole$under_six == 0L && whole$voting == u$sites_voting && whole$went == u$went &&
+    identical(names(x$leave_out), names(sets)) &&
+    all(vapply(names(sets), function(set) {
+      got <- x$leave_out[[set]]; want <- leave_out_recount(x$unit, sets[[set]])
+      identical(as.integer(got$years), as.integer(sets[[set]])) &&
+        identical(as.integer(got$sites), as.integer(want$sites)) &&
+        identical(as.integer(got$under_six), as.integer(want$under_six)) &&
+        identical(as.integer(got$abstain), as.integer(want$abstain)) &&
+        identical(as.integer(got$voting), as.integer(want$voting)) &&
+        identical(as.integer(got$went), as.integer(want$went)) &&
+        identical(sort(strsplit(got$against_sites, ",", fixed = TRUE)[[1]]), want$against) &&
+        got$sites == got$under_six + got$abstain + got$voting
+    }, logical(1)))
 }, logical(1))
-check(all(meta_p_ok),
-      "meta effects, KH intervals/tests, prediction intervals, and Holm family retain full metafor precision")
-meta_sensitivity_ok <- vapply(meta_companion, function(x) {
-  d_effect <- suite[suite$from == x$from & suite$to == x$to & suite$expected %in% TRUE &
-                      suite$n >= 6L & is.finite(suite$r), , drop = FALSE]
-  d <- d_effect[!is.na(d_effect$sign_match), , drop = FALSE]
-  s <- x$trend_sensitivity
-  identical(s$version, TREND_SENSITIVITY_VERSION) && identical(s$note, TREND_SENSITIVITY_NOTE) &&
-    identical(as.integer(s$raw$sites), as.integer(nrow(d))) &&
-    identical(as.integer(s$raw$k), as.integer(sum(d$sign_match))) &&
-    identical(as.integer(s$detrended$sites), as.integer(sum(!is.na(d$sign_match_detrended)))) &&
-    identical(as.integer(s$detrended$k), as.integer(sum(d$sign_match_detrended %in% TRUE))) &&
-    identical(as.integer(s$change$sites), as.integer(sum(!is.na(d$sign_match_change)))) &&
-    identical(as.integer(s$change$k), as.integer(sum(d$sign_match_change %in% TRUE)))
-}, logical(1))
-check(all(meta_sensitivity_ok), "meta trend-sensitivity counts match source suite rows")
-meta_estimator_ok <- vapply(meta_companion, function(x) {
-  d_effect <- suite[suite$from == x$from & suite$to == x$to & suite$expected %in% TRUE &
-                      suite$n >= 6L & is.finite(suite$r), , drop = FALSE]
-  d <- d_effect[!is.na(d_effect$sign_match), , drop = FALSE]
-  s <- x$estimator_sensitivity
-  identical(s$version, ESTIMATOR_SENSITIVITY_VERSION) &&
-    identical(s$note, ESTIMATOR_SENSITIVITY_NOTE) &&
-    identical(as.integer(s$outcome_alt$sites),
-              as.integer(sum(!is.na(d$sign_match_outcome_alt)))) &&
-    identical(as.integer(s$outcome_alt$k),
-              as.integer(sum(d$sign_match_outcome_alt %in% TRUE)))
-}, logical(1))
-check(all(meta_estimator_ok), "meta estimator-sensitivity counts match source suite rows")
-meta_spatial_ok <- vapply(meta_companion, function(x) {
-  d_effect <- suite[suite$from == x$from & suite$to == x$to & suite$expected %in% TRUE &
-                      suite$n >= 6L & is.finite(suite$r), , drop = FALSE]
-  d <- d_effect[!is.na(d_effect$sign_match), , drop = FALSE]
-  by_domain <- split(as.logical(d$sign_match), as.character(d$domain), drop = TRUE)
-  margin <- vapply(by_domain, function(v) sum(v) - sum(!v), integer(1))
-  s <- x$spatial_sensitivity
-  identical(s$version, SPATIAL_SENSITIVITY_VERSION) &&
-    identical(s$note, SPATIAL_SENSITIVITY_NOTE) &&
-    identical(as.integer(s$domains), as.integer(sum(margin != 0L))) &&
-    identical(as.integer(s$k_domain), as.integer(sum(margin > 0L))) &&
-    identical(as.integer(s$domain_ties), as.integer(sum(margin == 0L)))
-}, logical(1))
-check(all(meta_spatial_ok), "meta spatial-sensitivity counts match raw suite domains")
+companion_names <- unique(unlist(lapply(meta_companion, function(x)
+  c(names(x), unlist(lapply(x$leave_out, names))))))
+check(all(companion_ok) &&
+        !any(grepl("^p$|^p_|pval|p_value|^r$|pooled_r|estimate|tau", companion_names)),
+      "leave-years-out counts recount from the year-pairs; the companion holds no p and no pooled r",
+      if (length(meta_companion)) paste(vapply(meta_companion, function(x)
+        paste(vapply(x$leave_out, function(lo) sprintf("%s left out %d of %d",
+                                                        paste(lo$years, collapse = " and "), lo$went, lo$voting),
+                     character(1)), collapse = "; "), character(1)), collapse = " | ") else "no tested link")
 meta_source <- paste(readLines("scripts/cascade_meta.R", warn = FALSE), collapse = "\n")
-check(!grepl("round\\s*\\(", meta_source),
-      "meta artifact generation never rounds before presentation (including optional brms)")
-check(!grepl("posterior_prob_predicted", meta_source, fixed = TRUE),
-      "optional Bayesian meta field uses stated-direction framing")
 global_source <- paste(readLines("global.R", warn = FALSE), collapse = "\n")
-check(!grepl("library\\s*\\(\\s*metafor|requireNamespace\\s*\\(\\s*[\"']metafor",
-             global_source),
-      "runtime validates persisted meta schema without loading metafor")
+server_source <- paste(readLines("server.R", warn = FALSE), collapse = "\n")
+check(!grepl("library\\s*\\(|requireNamespace\\s*\\(|metafor::|brms::|\\brma\\s*\\(", meta_source) &&
+        !grepl("library\\s*\\(\\s*metafor|requireNamespace\\s*\\(\\s*[\"']metafor|metafor::",
+               paste(global_source, server_source)) &&
+        grepl("cascade_leave_out_counts(", meta_source, fixed = TRUE),
+      "companion and runtime load no meta-analysis package: r is never averaged between sites")
 
 csv_codebook <- utils::read.csv("data/neon-cascade-codebook.csv", stringsAsFactors = FALSE,
                                 check.names = FALSE, encoding = "UTF-8")
@@ -2570,8 +2899,19 @@ check(all(!is.na(cascade$codebook$unit) & nzchar(cascade$codebook$unit) &
             !is.na(cascade$codebook$na_meaning) & nzchar(cascade$codebook$na_meaning) &
             !is.na(cascade$codebook$n_gate) & nzchar(cascade$codebook$n_gate)),
       "every codebook field publishes unit, NA meaning, and gate")
-check(all(cascade$codebook$n_gate[cascade$codebook$key %in% c("temp", "precip")] ==
-            "12 of 12 distinct months"), "codebook publishes complete annual climate gate")
+weather_codebook <- cascade$codebook[match(weather_keys, cascade$codebook$key), , drop = FALSE]
+snow_keys <- c("swe_max_mm", "melt_doy")
+check(!anyNA(weather_codebook$key) &&
+        all(weather_codebook$n_gate[!weather_codebook$key %in% snow_keys] == "Daymet: every month present") &&
+        all(weather_codebook$n_gate[weather_codebook$key %in% snow_keys] == "Daymet: every day present") &&
+        all(grepl("Daymet", weather_codebook$na_meaning, fixed = TRUE)) &&
+        all(grepl("modelled", weather_codebook$na_meaning[weather_codebook$key %in% snow_keys], fixed = TRUE)) &&
+        all(grepl("never a stated driver",
+                  weather_codebook$na_meaning[weather_codebook$key %in% c("precip", "temp")], fixed = TRUE)) &&
+        grepl("month green-up usually falls in",
+              weather_codebook$na_meaning[weather_codebook$key == "temp_preseason"], fixed = TRUE) &&
+        !any(grepl("tower|gauge|12 of 12", paste(weather_codebook$na_meaning, weather_codebook$n_gate))),
+      "codebook names Daymet as the source and the gate of every weather window")
 fruiting_codebook <- cascade$codebook[cascade$codebook$key %in%
   c("fruiting_pct", "fruiting_n_eligible_months",
     "fruiting_peak_n_individuals"), , drop = FALSE]
@@ -2587,192 +2927,237 @@ check(nrow(greenup_codebook) == 2L &&
         all(grepl("future refreshes can revise historical",
                   greenup_codebook$na_meaning, fixed = TRUE)),
       "both green-up estimators disclose retrospective snapshot revision")
-gate_by_key <- stats::setNames(cascade$codebook$n_gate, cascade$codebook$key)
-check(identical(unname(gate_by_key["plant_intro_pct"]), "total scored cover > 0") &&
-        identical(unname(gate_by_key["mammal_mnka"]), "trapping records present; zero tags allowed") &&
-        identical(unname(gate_by_key["bird_index"]), "1+ observed point-visit/yr"),
-      "codebook publishes exact cover/tag/point-visit gates")
-mammal_codebook <- cascade$codebook[cascade$codebook$key %in% c(
-  "mammal_trap_nights", "mammal_captures",
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events"), , drop = FALSE]
-check(nrow(mammal_codebook) == 5L &&
-        grepl("A-J x 1-10", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_trap_nights"], fixed = TRUE) &&
-        grepl("AX-JX, X1-X10, or XX", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_placeholder_trap_rows"], fixed = TRUE) &&
-        grepl("two locked reviewed", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_reviewed_double_trap_events"],
-          fixed = TRUE),
-      "mammal codebook publishes exact physical-event and uncertainty rules")
+# The feed numbers and their efforts: the codebook says where each comes from, quotes the
+# product app's own thin rule, and gives the effort's unit as the feed states it.
+feed_cb <- stats::setNames(seq_len(nrow(cascade$codebook)), cascade$codebook$key)
+feed_cb_value <- cascade$codebook[feed_cb[feed_wide_keys], , drop = FALSE]
+feed_cb_effort <- cascade$codebook[feed_cb[paste0(feed_wide_keys, "_effort")], , drop = FALSE]
+feed_product_of <- registry_oracle$product[match(feed_wide_keys, registry_oracle$key)]
+feed_rule_of <- cascade$meta$feeds$thin_rule[match(feed_product_of, cascade$meta$feeds$product)]
+feed_effort_unit_of <- vapply(feed_wide_keys, function(k)
+  unique(cascade$annual_long$effort_unit[cascade$annual_long$key == k])[1], character(1))
+check(!anyNA(feed_cb_value$key) && !anyNA(feed_cb_effort$key) &&
+        all(feed_cb_value$n_gate == "feed: a thin site-year is left out") &&
+        all(vapply(seq_along(feed_wide_keys), function(i)
+          grepl(feed_rule_of[i], feed_cb_value$na_meaning[i], fixed = TRUE), logical(1))) &&
+        all(grepl("audit denominator from the feed", feed_cb_effort$n_gate)) &&
+        identical(feed_cb_effort$unit, unname(feed_effort_unit_of)) &&
+        identical(feed_cb_value$unit, CASCADE_FEED_REGISTRY$unit[match(feed_wide_keys, CASCADE_FEED_REGISTRY$key)]),
+      "codebook states each feed number's thin rule, and each effort column's unit as the feed gives it")
+check(!any(c("mammal_mnka", "mammal_trap_nights", "mammal_captures", "plant_unknown_pct",
+             "bird_observed_point_visits", "mosq_trap_nights", "mosq_total_catch") %in% cascade$codebook$key),
+      "the codebook holds none of the columns the Atlas used to recompute from the product bundles")
 
-# Exact helper regressions: n-gates, finite randomization floor, and zero-inclusive CI boundary.
-check(!ci_excludes_zero(0, 0.5) && !ci_excludes_zero(-0.5, 0) &&
-        !ci_excludes_zero(-0.5, 0.5), "CI endpoints touching zero include zero")
-check(ci_excludes_zero(0.01, 0.5) && ci_excludes_zero(-0.5, -0.01),
-      "strictly one-sided CIs exclude zero")
-check(isTRUE(all.equal(perm_p_circular(1:6, 1:6), 1 / 6, tolerance = 1e-15)),
-      "exact circular p retains the full-precision n=6 floor", "p=1/6")
-tiny <- data.frame(year = 1:5, x = 1:5, y = c(1, 3, 2, 5, 4))
-check(identical(link_stat(tiny[1:2, ], "x", "y", 0, 1)$tier, "insufficient"),
-      "n<3 link is insufficient")
-thin <- link_stat(tiny, "x", "y", 0, 1)
-check(identical(thin$tier, "exploratory") && is.na(thin$p), "n=3-5 link remains exploratory")
-precision_series <- data.frame(year = 1:5, x = 1:5,
-                               y = c(0.2, 1.7, -0.4, 4.2, 3.1))
-precision_r <- stats::cor(precision_series$x, precision_series$y)
-precision_stat <- link_stat(precision_series, "x", "y", 0L, 1L)
-check(abs(precision_r - round(precision_r, 2)) > 1e-6 &&
-        isTRUE(all.equal(precision_stat$r, precision_r, tolerance = 1e-15)),
-      "link statistics retain non-display correlation precision")
-
-# Deterministic site/prior streams must neither depend on nor mutate a caller's
-# RNG configuration. This protects byte-stable uncertainty from interactive RNG
-# settings without coupling every site to one identical bootstrap stream.
-rng_contract <- function() {
-  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  if (had_seed) outer_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  outer_kind <- RNGkind()
-  on.exit({
-    do.call(RNGkind, as.list(outer_kind))
-    if (had_seed) assign(".Random.seed", outer_seed, envir = .GlobalEnv)
-    else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
-      rm(".Random.seed", envir = .GlobalEnv)
-  }, add = TRUE)
-
-  rng_data <- data.frame(site = "RNG1", year = 1:8, x = c(1,3,2,5,4,7,6,9),
-                         y = c(2,1,4,3,7,5,9,8))
-  rng_prior <- data.frame(from = "x", to = "y", sign = 1L, lag = 0L,
-                          conf = "none", expected_class = "all", note = "test")
-  RNGkind(kind = "L'Ecuyer-CMRG", normal.kind = "Inversion", sample.kind = "Rejection")
-  set.seed(913L); before_seed <- get(".Random.seed", envir = .GlobalEnv)
-  before_kind <- RNGkind(); first <- site_links(rng_data, rng_prior)
-  state_kept <- identical(before_seed, get(".Random.seed", envir = .GlobalEnv)) &&
-    identical(before_kind, RNGkind())
-  set.seed(2L); second_before <- get(".Random.seed", envir = .GlobalEnv)
-  second <- site_links(rng_data, rng_prior)
-  second_kept <- identical(second_before, get(".Random.seed", envir = .GlobalEnv))
-
-  rm(".Random.seed", envir = .GlobalEnv)
-  invisible(site_links(rng_data, rng_prior))
-  absent_kept <- !exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  list(state_kept = state_kept && second_kept && absent_kept,
-       reproducible = identical(first, second),
-       distinct_streams = stable_link_seed("RNG1", "x", "y", 0L, TIER_RULE_VERSION) !=
-         stable_link_seed("RNG2", "x", "y", 0L, TIER_RULE_VERSION))
+# ---------------------------------------------------------------------------
+# Helper regressions on hand-built fixtures: the count across sites, its wording
+# and the sentences the page prints. Expected values are hand arithmetic.
+# ---------------------------------------------------------------------------
+fixture_links <- function(site, vote, response = "greenup_doy", driver = "temp_preseason",
+                          expected = "-", lag = 0L, role = "lead", confidence = "moderate",
+                          tier = "no_clear_link", domain = "D01", setting = "temperate_forest",
+                          site_row = FALSE, ready = TRUE, vote_detrended = vote,
+                          label = "March to May temperature") {
+  eligible <- role == "lead" & !site_row & confidence %in% c("moderate", "strong") & ready
+  data.frame(site = site, setting = setting, domain = domain, response = response, role = role,
+             driver = driver, label = label, lag = as.integer(lag), expected = expected,
+             tier = tier, confidence = confidence, site_row = site_row, ready = ready,
+             vote_eligible = eligible, vote = as.integer(vote), vote_detrended = as.integer(vote_detrended),
+             ineligible_reason = ifelse(eligible, "", ifelse(role != "lead", "only a lead votes",
+                                 ifelse(site_row, "a row written for one site does not vote",
+                                 ifelse(confidence == "low", "stated with low confidence", "response not ready")))),
+             priors_version = "fixture", stringsAsFactors = FALSE)
 }
-rng_result <- rng_contract()
-check(rng_result$state_kept, "site-link RNG preserves caller seed/kind (including absent seed)")
-check(rng_result$reproducible, "site-link uncertainty is reproducible across caller RNG states")
-check(rng_result$distinct_streams, "different sites receive distinct deterministic RNG streams")
+pool_fixture <- rbind(
+  # A: six sites the stated way in three domains, and one site whose r is zero.
+  fixture_links(sprintf("A%d", 1:6), 1L, domain = rep(c("D01", "D02", "D03"), each = 2)),
+  fixture_links("A7", 0L, domain = "D04"),
+  # B: five sites, four the stated way, a year ahead.
+  fixture_links(sprintf("B%d", 1:5), c(1L, 1L, 1L, 1L, -1L), response = "mammal_cpue",
+                driver = "precip_monsoon", expected = "+", lag = 1L, setting = "monsoon_desert",
+                domain = sprintf("D1%d", 1:5), label = "July to September rain"),
+  # A second driver and a row written for one site in B: neither votes.
+  fixture_links("B1", 1L, response = "mammal_cpue", driver = "precip_winter", expected = "+", lag = 1L,
+                role = "second", setting = "monsoon_desert", label = "October to March rain"),
+  fixture_links("B9", 1L, response = "mammal_cpue", driver = "precip_monsoon", expected = "+", lag = 1L,
+                site_row = TRUE, setting = "monsoon_desert", label = "July to September rain"),
+  # C: four voting sites, counted and not tested. D: two, named. E: none yet.
+  fixture_links(sprintf("C%d", 1:4), c(1L, 1L, 1L, -1L), response = "mosq_activity",
+                driver = "precip_gs", expected = "+", label = "April to September rain"),
+  fixture_links(c("JORN", "SRER"), c(1L, 1L), response = "plant_intro_pct", driver = "precip_cool",
+                expected = "+", tier = c("suggestive", "no_clear_link"), setting = "cold_desert",
+                label = c("October to May rain", "October to May rain and snow")),
+  fixture_links("E1", NA_integer_, response = "bird_index", driver = "precip_winter", expected = "+",
+                tier = "too_few", label = "October to March rain"),
+  # Low confidence: five of five the stated way, shown as a count and never tested.
+  fixture_links(sprintf("L%d", 1:5), 1L, confidence = "low", setting = "mediterranean",
+                label = "January to March temperature"),
+  # A measure that is not ready: no vote at all.
+  fixture_links(c("N1", "N2"), NA_integer_, response = "plant_richness_m2", driver = "precip_winter",
+                expected = "+", tier = "not_ready", ready = FALSE, label = "October to March rain"))
+pool_fixture$vote_detrended[pool_fixture$site == "A6"] <- -1L
+pooled_fixture <- cascade_pooled_stated(pool_fixture, c(temperate_forest = "Temperate forest",
+                                                        mediterranean = "Winter-wet, summer-dry"))
+pf <- function(unit, class = "eligible") pooled_fixture[pooled_fixture$unit == unit & pooled_fixture$class == class, ]
+pf_a <- pf("greenup_doy|temperature|-|0"); pf_b <- pf("mammal_cpue|water|+|1")
+pf_c <- pf("mosq_activity|water|+|0"); pf_d <- pf("plant_intro_pct|water|+|0")
+pf_e <- pf("bird_index|water|+|0"); pf_low <- pf("greenup_doy|temperature|-|0", "low_confidence")
+pf_nr <- pf("plant_richness_m2|water|+|0", "not_ready")
+check(identical(names(pooled_fixture), CASCADE_POOLED_COLS) && nrow(pooled_fixture) == 7L &&
+        identical(pooled_fixture$display, c("tested", "tested", "counted", "named", "waiting",
+                                            "low_confidence", "not_ready")) &&
+        all(pooled_fixture$family_size == 2L),
+      "pooled fixture: tested at five or more voting sites, counted at three or four, named at one or two")
+check(pf_a$sites_stated == 7L && pf_a$sites_voting == 6L && pf_a$went == 6L && pf_a$abstain == 1L &&
+        isTRUE(all.equal(pf_a$p_sign, 1 / 64)) && isTRUE(all.equal(pf_a$p_holm, 2 / 64)) &&
+        pf_a$voting_detrended == 6L && pf_a$went_detrended == 5L &&
+        pf_a$domains == 3L && pf_a$domains_went == 3L && isTRUE(pf_a$holds) &&
+        pf_b$sites_stated == 5L && pf_b$sites_voting == 5L && pf_b$went == 4L && pf_b$against == 1L &&
+        isTRUE(all.equal(pf_b$p_sign, 6 / 32)) && isTRUE(all.equal(pf_b$p_holm, 6 / 32)) &&
+        !isTRUE(pf_b$holds) && identical(pf_b$against_sites, "B5"),
+      "exact one-sided sign test with Holm across the tested family; a zero r abstains; second and site rows never vote",
+      "6 of 6: p = 1/64, corrected 2/64; 4 of 5: p = 6/32")
+check(pf_c$sites_voting == 4L && pf_c$went == 3L && is.na(pf_c$p_sign) && is.na(pf_c$p_holm) &&
+        pf_d$sites_voting == 2L && is.na(pf_d$p_sign) &&
+        identical(pf_d$voting_sites, "JORN (suggestive), SRER (no_clear_link)") &&
+        pf_e$sites_voting == 0L && pf_e$sites_waiting == 1L && is.na(pf_e$p_sign) &&
+        !any(c(pf_c$holds, pf_d$holds, pf_e$holds)),
+      "under five voting sites a link is counted or named and gets no p")
+check(pf_low$sites_voting == 5L && pf_low$went == 5L && is.na(pf_low$p_sign) && is.na(pf_low$p_holm) &&
+        isTRUE(all.equal(pf_low$p_exploratory, 1 / 32)) && !isTRUE(pf_low$holds) &&
+        identical(pf_low$why, "stated with low confidence") &&
+        pf_nr$sites_stated == 2L && pf_nr$sites_voting == 0L && is.na(pf_nr$p_exploratory) &&
+        identical(pf_nr$why, "response not ready") && grepl("not ready", pf_nr$setting_counts, fixed = TRUE) &&
+        all(is.na(pooled_fixture$p_exploratory[pooled_fixture$class != "low_confidence"])),
+      "a low-confidence link is counted, kept out of the tested family and holds an exploratory p for the export only")
+# "Holds across sites" needs all of: a corrected p under 0.05, most sites the same
+# way with the trend removed, and most NEON domains the same way.
+holds_fixture <- function(...) cascade_pooled_stated(fixture_links(...))
+one_domain_against <- holds_fixture(sprintf("H%d", 1:9), c(rep(1L, 8), -1L), domain = c(rep("D01", 8), "D02"))
+trend_split <- holds_fixture(sprintf("H%d", 1:6), 1L, domain = sprintf("D0%d", 1:6),
+                             vote_detrended = c(1L, 1L, 1L, -1L, -1L, -1L))
+all_clear <- holds_fixture(sprintf("H%d", 1:6), 1L, domain = sprintf("D0%d", 1:6))
+check(isTRUE(all.equal(one_domain_against$p_holm, 10 / 512)) && one_domain_against$domains == 2L &&
+        one_domain_against$domains_went == 1L && !isTRUE(one_domain_against$holds) &&
+        trend_split$p_holm < 0.05 && trend_split$went_detrended == 3L && !isTRUE(trend_split$holds) &&
+        isTRUE(all_clear$holds) && all_clear$family_size == 1L,
+      "a link holds across sites only with a small corrected p, a detrended majority and a domain majority")
 
-set.seed(42)
-bs <- circular_block_boot_cor(1:8, c(1, 3, 2, 5, 4, 7, 6, 8), reps = 50L)
-check(length(bs) == 50L && any(is.finite(bs)), "circular block bootstrap returns finite replicates")
+check(identical(cascade_unit_phrase("greenup_doy", "temperature", "-", 0L,
+                                    c("March to May temperature", "February to April temperature")),
+                "Green-up came earlier after a warmer pre-season") &&
+        identical(cascade_unit_phrase("mammal_cpue", "water", "+", 1L, "July to September rain"),
+                  "Catch rate was higher the year after a wetter July to September") &&
+        identical(cascade_unit_phrase("plant_intro_pct", "water", "+", 0L,
+                                      c("October to May rain", "October to May rain and snow")),
+                  "Introduced cover was higher in years with a wetter October to May") &&
+        identical(cascade_unit_phrase("mosq_activity", "water", "+", 0L,
+                                      c("July to September rain", "April to September rain")),
+                  "Mosquito catch was higher in years with more rain in each site's stated season") &&
+        identical(cascade_unit_phrase("mosq_activity", "temperature", "+", 0L, "June to August temperature"),
+                  "Mosquito catch was higher in years with a warmer June to August") &&
+        identical(cascade_unit_phrase("not_a_response", "water", "+", 0L, "x"), "") &&
+        identical(pf_d$phrase, "Introduced cover was higher in years with a wetter October to May"),
+      "a counted link is worded from its measure, direction, timing and window; rain and 'rain and snow' are one window")
+check(identical(unname(cascade_fmt_p(c(0.0000179, 0.0004, 0.001, 0.0461, 0.2266, NA))),
+                c("p under 0.001", "p under 0.001", "p = 0.001", "p = 0.046", "p = 0.23", "p not available")) &&
+        identical(cascade_fmt_r(c(0.66, -0.3, NA, 0)),
+                  c("r = +0.66", "r = −0.30", "", "r = +0.00")),
+      "p is never printed as zero; r is printed to two places with its sign")
 
-gap <- data.frame(year = c(2013:2015, 2017:2019),
-                  x = c(1, 2, 3, 5, 6, 7), y = c(1, 3, 2, 6, 5, 7))
-gap_grid <- lag_grid(gap, "x", "y", 0L)
-check(identical(gap_grid$year, 2013:2019) && nrow(gap_grid) == 7L &&
-        is.na(gap_grid$x[gap_grid$year == 2016]) && is.na(gap_grid$y[gap_grid$year == 2016]),
-      "lag grid preserves missing calendar years as explicit NAs")
+summary_grid <- data.frame(
+  site = "FIX", setting = "monsoon_desert", response = CASCADE_RESPONSES$response,
+  state = c("suggestive", "none", "not_ready", "no_clear_link", "not_ready", "too_few", "none"),
+  stringsAsFactors = FALSE)
+check(identical(cascade_site_summary(summary_grid),
+                c("Five of the seven yearly measures here have a weather driver stated in advance.",
+                  "Small mammals went the expected way: suggestive, not settled.",
+                  "Introduced plant cover shows no clear link yet.",
+                  "Mosquitoes have under six years so far.",
+                  "Plant species and ground beetles are not ready to read yet.",
+                  "No weather driver is stated for green-up or birds.")) &&
+        identical(cascade_site_summary(transform(summary_grid, state = "none")),
+                  "No weather driver is stated in advance for any of the seven yearly measures here.") &&
+        identical(cascade_site_summary(transform(summary_grid,
+                    state = c("supported", rep("none", 6))))[1:2],
+                  c("One of the seven yearly measures here has a weather driver stated in advance.",
+                    "Small mammals are supported at this site.")) &&
+        !length(cascade_site_summary(summary_grid[0, ])),
+      "a site's first sentences count the stated drivers and give 'none stated' its own sentence")
 
-padded <- data.frame(year = 2010:2020, x = NA_real_, y = NA_real_)
-padded$x[padded$year %in% 2012:2018] <- seq_len(7)
-padded$y[padded$year %in% 2013:2019] <- seq_len(7)
-padded$x[padded$year == 2015] <- NA_real_
-padded$y[padded$year == 2016] <- NA_real_
-padded_grid <- lag_grid(padded, "x", "y", 0L)
-check(identical(padded_grid$year, 2013:2018) &&
-        is.na(padded_grid$x[padded_grid$year == 2015]) &&
-        is.na(padded_grid$y[padded_grid$year == 2016]),
-      "lag grid trims exterior structural padding but retains interior gaps")
-set.seed(7)
-gap_stat <- link_stat(gap, "x", "y", 0L, 1L)
-check(gap_stat$n == 6L && gap_stat$series_span == 7L && gap_stat$n_null <= 6L &&
-        isTRUE(all.equal(gap_stat$p_floor, 1 / (gap_stat$n_null + 1L), tolerance = 1e-15)),
-      "link audit distinguishes complete pairs from calendar span/null resolution")
+network_summary <- data.frame(response = CASCADE_RESPONSES$response, n_sites = 46L,
+                              sites_no_lead = c(30L, 4L, 30L, 42L, 44L, 2L, 41L), stringsAsFactors = FALSE)
+network_companion <- list(list(unit = "greenup_doy|temperature|-|0", leave_out = list(
+  `2020` = list(years = 2020L, went = 6L, voting = 6L),
+  `2020_2021` = list(years = c(2020L, 2021L), went = 4L, voting = 5L))))
+network_fixture <- cascade_network_lines(pooled_fixture, network_summary, network_companion)
+network_low <- unlist(network_fixture[c("low", "not_ready", "counted", "named", "waiting")])
+has_p <- function(x) grepl("p = |p under|P = |p not available", x)
+network_tested <- stats::setNames(network_fixture$tested,
+                                  vapply(network_fixture$tested, `[[`, character(1), "unit"))
+network_a <- network_tested[["greenup_doy|temperature|-|0"]]
+network_b <- network_tested[["mammal_cpue|water|+|1"]]
+check(length(network_fixture$tested) == 2L && is.null(network_fixture$only) &&
+        identical(network_a$headline, "Green-up came earlier after a warmer March to May at 6 of 6 sites") &&
+        grepl("one-sided sign test p = 0\\.016, and p = 0\\.03[12] corrected for 2 pooled tests", network_a$detail) &&
+        grepl("3 of 3 NEON domains; 5 of 6 with the trend removed; 6 of 6 with 2020 left out; 4 of 5 with 2020 and 2021 left out",
+              network_a$detail, fixed = TRUE) &&
+        grepl("^Holds across sites", network_a$verdict) && is.null(network_a$against) &&
+        identical(network_b$verdict, "4 of 5 sites, not enough to say.") &&
+        identical(network_b$against, "Went the other way: B5.") &&
+        !grepl("left out", network_b$detail, fixed = TRUE),
+      "a tested link prints its count, the sign-test p, the corrected p with the family size, and the counts beside it")
+check(identical(network_fixture$counted,
+                "mosquito catch was higher in years with a wetter April to September at 3 of 4 sites") &&
+        identical(network_fixture$named,
+                  "introduced cover higher in years with a wetter October to May: JORN (suggestive), SRER (no clear link, stated way)") &&
+        identical(network_fixture$waiting,
+                  "bird count higher in years with a wetter October to March: stated at 1 site, none with six years yet") &&
+        identical(network_fixture$low,
+                  "green-up came earlier after a warmer January to March at 5 of 5 sites") &&
+        identical(network_fixture$not_ready,
+                  "species count higher in years with a wetter October to March: stated at 2 sites") &&
+        !any(has_p(network_low)) &&
+        identical(network_fixture$none_line,
+                  "No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species, 42 for introduced plant cover, 44 for ground beetles, 2 for mosquitoes and 41 for birds."),
+      "counted, named, waiting, low-confidence and not-ready links print no p; 'none stated' has its own line")
+one_tested <- cascade_network_lines(all_clear, network_summary)
+none_tested <- cascade_network_lines(pooled_fixture[pooled_fixture$display != "tested", ], network_summary)
+check(identical(one_tested$only, "It is the only stated link with enough sites to test.") &&
+        grepl("one-sided sign test p = 0.016, corrected for 1 pooled test", one_tested$tested[[1]]$detail,
+              fixed = TRUE) &&
+        identical(none_tested$only, "No stated link has five voting sites yet, so none is tested.") &&
+        !length(none_tested$tested),
+      "the page prints the family size, and says so when one link or no link can be tested")
 
-manual_gap_sensitivity <- link_trend_sensitivity(
-  gap_grid, 1L, raw_eligible = gap_stat$n >= 6L && !is.na(gap_stat$sign_match))
-complete_gap <- gap_grid[is.finite(gap_grid$x) & is.finite(gap_grid$y), , drop = FALSE]
-manual_rx <- residuals(lm(x ~ year, data = complete_gap))
-manual_ry <- residuals(lm(y ~ year, data = complete_gap))
-consecutive_gap <- gap_grid$year[-1L] == gap_grid$year[-nrow(gap_grid)] + 1L &
-  is.finite(gap_grid$x[-1L]) & is.finite(gap_grid$x[-nrow(gap_grid)]) &
-  is.finite(gap_grid$y[-1L]) & is.finite(gap_grid$y[-nrow(gap_grid)])
-check(manual_gap_sensitivity$n_detrended == nrow(complete_gap) &&
-        same_num(manual_gap_sensitivity$r_detrended, stable_cor(manual_rx, manual_ry), 1e-15) &&
-        manual_gap_sensitivity$n_change == sum(consecutive_gap),
-      "trend sensitivity uses identical pairs and never differences across a gap")
+grid_fixture <- cascade_site_grid(transform(pool_fixture, n = 8L, r = 0.4, p = 0.2,
+                                            signal = pool_fixture$response))
+check(nrow(grid_fixture) == nrow(unique(pool_fixture[c("site", "response")])) &&
+        identical(grid_fixture$direction[grid_fixture$site == "B5"], "other way") &&
+        identical(grid_fixture$direction[grid_fixture$site == "A7"], "flat") &&
+        identical(grid_fixture$direction[grid_fixture$site == "A1"], "as stated") &&
+        identical(grid_fixture$direction[grid_fixture$site == "E1"], "") &&
+        identical(grid_fixture$state[grid_fixture$site == "N1"], "not_ready") &&
+        isTRUE(grid_fixture$has_second[grid_fixture$site == "B1"]),
+      "grid cells read a main driver's direction from its vote and never from the size of r")
 
-# The lag explorer's max-null must ignore years where only unrelated products
-# have records. Exterior padding cannot change the adjusted p; interior response
-# gaps remain in the bounded response grid.
-exp_base <- data.frame(year = 2013:2018,
-                       x = c(1, 3, 2, 6, 4, 7),
-                       y = c(2, 1, 4, 3, 7, 6))
-exp_combos <- list(list(col = "x", lag = 0L))
-exp_observed <- stats::cor(exp_base$x, exp_base$y)
-exp_trimmed_p <- exp_adj_p(exp_base, "y", exp_combos, exp_observed)
-exp_padded <- data.frame(year = 2010:2020, x = NA_real_, y = NA_real_)
-ix <- match(exp_base$year, exp_padded$year)
-exp_padded$x[ix] <- exp_base$x; exp_padded$y[ix] <- exp_base$y
-exp_padded_p <- exp_adj_p(exp_padded, "y", exp_combos, exp_observed)
-check(is.finite(exp_trimmed_p) &&
-        isTRUE(all.equal(exp_trimmed_p, exp_padded_p, tolerance = 1e-15)),
-      "lag-explorer null trims exterior response padding")
-exp_no_null <- data.frame(year = 1:4, x = c(1, 2, NA, NA), y = 1:4)
-check(is.na(exp_adj_p(exp_no_null, "y", exp_combos, observed_r = 0.5)),
-      "lag-explorer adjusted p is NA when no finite null maximum exists")
-
-neutral_series <- data.frame(year = 1:6, x = 1:6)
-neutral_series$y <- (neutral_series$x - 3.5)^2
-set.seed(11)
-neutral_stat <- link_stat(neutral_series, "x", "y", 0L, 1L)
-check(abs(neutral_stat$r) <= sqrt(.Machine$double.eps) &&
-        identical(neutral_stat$tier, "neutral") && is.na(neutral_stat$sign_match),
-      "effectively zero correlation is a neutral tie with no direction vote")
-constant_series <- data.frame(year = 1:6, x = rep(4, 6), y = 1:6)
-constant_stat <- link_stat(constant_series, "x", "y", 0L, 1L)
-check(constant_stat$n == 6L && is.na(constant_stat$r) &&
-        identical(constant_stat$tier, "neutral") && is.na(constant_stat$sign_match),
-      "constant n>=6 series has no usable direction and is neutral")
-constant_thin <- data.frame(year = 1:5, x = rep(4, 5), y = 1:5)
-constant_thin_stat <- link_stat(constant_thin, "x", "y", 0L, 1L)
-check(constant_thin_stat$n == 5L && is.na(constant_thin_stat$r) &&
-        identical(constant_thin_stat$tier, "exploratory") &&
-        is.na(constant_thin_stat$sign_match) && is.na(constant_thin_stat$p),
-      "constant n=5 series remains exploratory with no verdict")
-neutral_links <- rbind(
-  data.frame(from = "x", to = "y", lag = 0L, expected_class = "all",
-             expected = TRUE, n = neutral_stat$n, r = neutral_stat$r,
-             sign_match = neutral_stat$sign_match),
-  data.frame(from = "constant_x", to = "y", lag = 0L, expected_class = "all",
-             expected = TRUE, n = constant_stat$n, r = constant_stat$r,
-             sign_match = constant_stat$sign_match))
-neutral_tally <- signmatch_score(neutral_links)
-neutral_pool <- pooled_links(neutral_links, min_sites = 1L)
-check(neutral_tally$n == 0L && neutral_tally$k == 0L &&
-        all(neutral_pool$sites == 0L & neutral_pool$k == 0L &
-              !neutral_pool$poolable & is.na(neutral_pool$p)) &&
-        neutral_pool$median_r[neutral_pool$from == "x"] == 0,
-      "constant/tie rows abstain from sign tests while finite zero stays in effect summaries")
-global_source <- paste(readLines("global.R", warn = FALSE), collapse = "\n")
-# The pulse tracer UI left the visitor surface on 2026-10-20 (docs/SIMPLIFY-PLAN-2026-10-20.md,
-# card T1; its code is kept under docs/history/archive, outside the staged code surface).
-# The abstention rule itself stays in global.R and is still pinned here.
-check(grepl('else if (is.na(predicted) || is.na(dst_direction)) "neutral"',
-            global_source, fixed = TRUE),
-      "pulse exact-zero states abstain from direction verdicts")
-
-context_prior <- data.frame(
-  from = "x", to = "y", lag = 0L, sign = 1L, conf = "none",
-  expected_class = "none", note = "context-only", stringsAsFactors = FALSE)
-context_link <- site_links(transform(neutral_series, site = "TEST"), context_prior,
-                           biome = NULL, nperm = 5L)
-check(identical(context_link$expected, FALSE),
-      "explicit context-only prior never becomes vote-eligible when biome is NULL")
+leave_links <- fixture_links(sprintf("S%d", 1:6), 1L, response = "mammal_cpue", driver = "precip_monsoon",
+                             expected = "+", lag = 1L, domain = sprintf("D0%d", 1:6))
+leave_pairs <- do.call(rbind, lapply(leave_links$site, function(s) {
+  short <- s %in% c("S5", "S6")
+  years <- if (short) 2016:2021 else 2014:2021
+  y <- seq_along(years) + if (identical(s, "S4")) c(rep(0, length(years) - 2L), -20, -20) else 0
+  data.frame(site = s, response = "mammal_cpue", role = "lead", driver = "precip_monsoon", lag = 1L,
+             year = years - 1L, response_year = years, x = seq_along(years), y = y, stringsAsFactors = FALSE)
+}))
+leave_whole <- cascade_leave_out_counts(leave_links, leave_pairs, "mammal_cpue|water|+|1", integer())
+leave_2020 <- cascade_leave_out_counts(leave_links, leave_pairs, "mammal_cpue|water|+|1", 2020L)
+leave_both <- cascade_leave_out_counts(leave_links, leave_pairs, "mammal_cpue|water|+|1", c(2020L, 2021L))
+check(leave_whole$sites == 6L && leave_whole$under_six == 0L && leave_whole$voting == 6L &&
+        leave_whole$went == 5L && identical(leave_whole$against_sites, "S4") &&
+        leave_2020$under_six == 2L && leave_2020$voting == 4L && leave_2020$went == 3L &&
+        leave_both$under_six == 2L && leave_both$voting == 4L && leave_both$went == 4L &&
+        identical(leave_both$against_sites, ""),
+      "leave-years-out counts drop a site left with under six pairs and re-read each remaining site's sign")
 
 spatial_fixture <- data.frame(
   domain = c("D01", "D01", "D02", "D02", "D03"),
@@ -2803,71 +3188,87 @@ check("greenup_interval_width_jump" %in% phen_qc_keys && nrow(phen_jump) == 1L &
         !"greenup_interval_width_jump" %in% vapply(cascade_qc(transform(phen_qc_fixture,
           year = c(2019L, 2021L)), data.frame(), site = "QC")$flags, `[[`, character(1), "key"),
       "phenology QC flags a 3-day-or-more median interval-width step between consecutive years only")
-# F12: the apparent-link flag lists vote-eligible rows only, is never "high", and
-# every apparent row in the committed family has an interval that does not exclude 0.
-ap_links <- data.frame(from = "temp", to = "greenup_doy", lag = 0L, n = 8L, r = -0.4,
-                       lo = c(-0.8, -0.7), hi = c(0.1, 0.2), p = 0.2,
-                       tier = "apparent", expected = c(TRUE, FALSE), stringsAsFactors = FALSE)
-ap_qc <- cascade_qc(data.frame(year = 2015:2022), ap_links, site = "QC")
-ap_flag <- Filter(function(f) identical(f$key, "apparent_ci0"), ap_qc$flags)
-ap_family_levels <- unlist(lapply(sort(unique(cascade$annual$site)), function(s)
-  vapply(Filter(function(f) identical(f$key, "apparent_ci0"),
-                cascade_qc(cascade$annual[cascade$annual$site == s, , drop = FALSE],
-                           suite[suite$site == s, , drop = FALSE], cascade$signals, s)$flags),
-         `[[`, character(1), "level")))
-ap_rows <- suite[suite$tier %in% "apparent", , drop = FALSE]
-check(length(ap_flag) == 1L && identical(ap_flag[[1]]$level, "warn") && ap_flag[[1]]$n == 1L &&
-        length(ap_family_levels) > 0L && all(ap_family_levels == "warn") &&
-        !any(mapply(ci_excludes_zero, ap_rows$lo, ap_rows$hi)),
-      "apparent-link QC is vote-eligible only, never high, and every apparent CI includes zero",
-      sprintf("%d sites flagged, %d apparent rows", length(ap_family_levels), nrow(ap_rows)))
-# F18: a synthetic outlier year is flagged with its total, effort and link use.
+# Stated links that cannot be read yet are listed as information, never as a fault.
+qc_links <- data.frame(
+  response = c("mammal_cpue", "plant_richness_m2", "greenup_doy", "mosq_activity"),
+  signal = c("mammal_cpue", "plant_richness", "greenup_doy", "mosq_activity"),
+  role = c("lead", "lead", "second", "lead"),
+  label = c("July to September rain", "October to March rain", "Snow-free date (modelled)",
+            "July to September rain"),
+  lag = c(1L, 0L, 0L, 0L), n = c(4L, 9L, 3L, 9L), confidence = c("moderate", "moderate", "low", "moderate"),
+  tier = c("too_few", "not_ready", "too_few", "no_clear_link"),
+  years = c("2017,2018,2019,2020", "", "2019,2020,2021", "2015,2016,2017,2018,2019,2020,2021,2022,2023"),
+  stringsAsFactors = FALSE)
+link_qc <- cascade_qc(data.frame(year = 2015:2020, temp = 10), qc_links, site = "QC")
+link_qc_by_key <- stats::setNames(link_qc$flags, vapply(link_qc$flags, `[[`, character(1), "key"))
+check(identical(names(link_qc_by_key), c("lead_too_few", "lead_not_ready")) &&
+        identical(link_qc_by_key$lead_too_few$level, "info") && link_qc_by_key$lead_too_few$n == 1L &&
+        identical(link_qc$sets$lead_too_few$response, "mammal_cpue") &&
+        identical(names(link_qc$sets$lead_too_few), c("response", "label", "lag", "n", "confidence")) &&
+        grepl("Six are needed", link_qc_by_key$lead_too_few$detail, fixed = TRUE) &&
+        identical(link_qc_by_key$lead_not_ready$level, "info") && link_qc_by_key$lead_not_ready$n == 1L &&
+        identical(link_qc$sets$lead_not_ready$response, "plant_richness_m2"),
+      "link QC lists main drivers under six year-pairs and main drivers whose number is not ready, as information")
+# A synthetic outlier year is flagged with its total, its effort and whether a
+# link with six or more year-pairs uses that year.
 out_fixture <- data.frame(site = "QC", year = 2015:2021,
                           temp = c(10, 11, 10.5, 9.8, 10.2, 10.9, NA),
                           mammal_cpue = c(5, 5.5, 6, 5.2, 5.8, 60, 5.4),
-                          mammal_captures = c(50, 55, 60, 52, 58, 600, 54),
-                          mammal_trap_nights = 1000)
-out_links <- data.frame(from = "temp", to = "mammal_cpue", lag = 0L, n = 6L,
-                        tier = "counter", expected = TRUE, stringsAsFactors = FALSE)
+                          mammal_cpue_effort = 1000)
+out_links <- data.frame(response = "mammal_cpue", signal = "mammal_cpue", role = "lead",
+                        label = "July to September rain", lag = 1L, n = 6L, confidence = "moderate",
+                        tier = "no_clear_link", years = "2015,2016,2017,2018,2019,2020",
+                        stringsAsFactors = FALSE)
 out_qc <- cascade_qc(out_fixture, out_links, site = "QC")
 out_set <- out_qc$sets$unusual_year
-out_level <- vapply(Filter(function(f) identical(f$key, "unusual_year"), out_qc$flags),
-                    `[[`, character(1), "level")
-check(identical(out_level, "warn") && nrow(out_set) == 1L && out_set$year == 2020L &&
-        out_set$index == "mammal_cpue" && out_set$total == 600 && out_set$effort == 1000 &&
+out_by_key <- stats::setNames(out_qc$flags, vapply(out_qc$flags, `[[`, character(1), "key"))
+check(identical(out_by_key$unusual_year$level, "warn") && nrow(out_set) == 1L && out_set$year == 2020L &&
+        out_set$index == "mammal_cpue" && is.na(out_set$total) && out_set$effort == 1000 &&
         isTRUE(out_set$enters_link) && out_set$robust_z > 3.5 &&
+        !isTRUE(cascade_qc(out_fixture, transform(out_links, tier = "too_few", n = 5L),
+                           site = "QC")$sets$unusual_year$enters_link) &&
         is.null(cascade_qc(transform(out_fixture, mammal_cpue = c(5, 5.5, 6, 5.2, 5.8, 6.1, 5.4)),
                            out_links, site = "QC")$sets$unusual_year),
       "unusual-year QC flags a within-site robust outlier with its total, effort and link use")
-# Climate gaps: no climate month is info (not sampled), 1 to 11 months is warn,
-# and the MAD sentence appears only when a 12-month year was nulled.
-clim_fixture <- data.frame(year = 2015:2017, temp = NA_real_, precip = NA_real_,
-                           temp_n_months = c(NA, 7, 12), precip_n_months = c(NA, 7, 12),
-                           mammal_cpue = 5)
-clim_flags <- cascade_qc(clim_fixture, data.frame(), site = "QC")
-clim_by_key <- setNames(clim_flags$flags, vapply(clim_flags$flags, `[[`, character(1), "key"))
-clim_partial <- cascade_qc(clim_fixture[1:2, ], data.frame(), site = "QC")$flags
-clim_partial_na <- Filter(function(f) identical(f$key, "climate_na"), clim_partial)
-check(identical(clim_by_key$climate_not_sampled$level, "info") &&
-        clim_by_key$climate_not_sampled$n == 1L &&
-        identical(clim_by_key$climate_na$level, "warn") && clim_by_key$climate_na$n == 2L &&
-        grepl("MAD", clim_by_key$climate_na$detail, fixed = TRUE) &&
-        all(c("temp_n_months", "precip_n_months") %in% names(clim_flags$sets$climate_na)) &&
-        length(clim_partial_na) == 1L && !grepl("MAD", clim_partial_na[[1]]$detail, fixed = TRUE),
-      "climate QC splits unsampled years (info) from partial or MAD-nulled years (warn) with month counts")
-# P3: the March to May prior row states that every vote-eligible site has its
-# median green-up index before May 1 (day 121), so the window includes weather
-# after green-up. Recheck that sentence against the family it ships with.
-spring_vote <- suite[suite$from == "temp_spring" & suite$to == "greenup_doy" &
-                       suite$expected %in% TRUE & suite$n >= 6 & is.finite(suite$r), , drop = FALSE]
-spring_years <- cascade$annual[cascade$annual$site %in% spring_vote$site &
-                                 is.finite(cascade$annual$greenup_doy) &
-                                 is.finite(cascade$annual$temp_spring), , drop = FALSE]
-spring_medians <- tapply(spring_years$greenup_doy, spring_years$site, stats::median)
-check(nrow(spring_vote) > 0L && all(spring_medians < 121),
-      "every vote-eligible March to May site has its median green-up index before May 1",
-      sprintf("%d sites, site medians day %.1f to %.1f", length(spring_medians),
-              min(spring_medians), max(spring_medians)))
+# Weather is Daymet, so there is no weather-gap flag. The one weather flag is a
+# year with a living record after the last Daymet year, which cannot enter a link.
+check(identical(out_by_key$weather_after_record$level, "info") && out_by_key$weather_after_record$n == 1L &&
+        identical(out_qc$sets$weather_after_record$year, 2021L) &&
+        !any(c("climate_na", "climate_not_sampled", "apparent_ci0") %in% names(out_by_key)),
+      "weather QC lists only years after the Daymet record ends; the tower-gap and apparent-link flags are gone")
+clean_qc <- cascade_qc(data.frame(year = 2015:2020, temp = 10, mammal_cpue = c(5, 5.5, 6, 5.2, 5.8, 6.1)),
+                       out_links, site = "QC")
+check(length(clean_qc$flags) == 1L && identical(clean_qc$flags[[1]]$key, "clean") &&
+        identical(clean_qc$flags[[1]]$level, "clean") && !length(clean_qc$sets),
+      "a site with nothing to check gets the clean line")
+# Base rates in the family this ships with: how many of the sites each flag fires
+# at. No flag is "high", every flag's rows are exposed, and the report has one
+# row per flag.
+family_qc <- lapply(annual_sites, function(s)
+  cascade_qc(annual[annual$site == s, , drop = FALSE], suite[suite$site == s, , drop = FALSE], signals, s))
+family_flags <- do.call(rbind, lapply(seq_along(family_qc), function(i)
+  data.frame(site = annual_sites[i],
+             key = vapply(family_qc[[i]]$flags, `[[`, character(1), "key"),
+             level = vapply(family_qc[[i]]$flags, `[[`, character(1), "level"),
+             n = vapply(family_qc[[i]]$flags, function(f) as.integer(f$n), integer(1)),
+             stringsAsFactors = FALSE)))
+flag_sites <- table(family_flags$key)
+too_few_sites <- sort(unique(suite$site[suite$role == "lead" & suite$tier == "too_few"]))
+not_ready_sites <- sort(unique(suite$site[suite$role == "lead" & suite$tier == "not_ready"]))
+family_report <- cascade_qc_report(annual[annual$site == "SRER", , drop = FALSE],
+                                   suite[suite$site == "SRER", , drop = FALSE], signals, "SRER")
+check(!any(family_flags$level == "high") &&
+        all(family_flags$level %in% c("warn", "info", "clean")) &&
+        !any(c("climate_na", "climate_not_sampled", "apparent_ci0") %in% family_flags$key) &&
+        identical(sort(family_flags$site[family_flags$key == "lead_too_few"]), too_few_sites) &&
+        identical(sort(family_flags$site[family_flags$key == "lead_not_ready"]), not_ready_sites) &&
+        all(vapply(seq_along(family_qc), function(i) all(vapply(family_qc[[i]]$flags, function(f)
+          f$n == 0L || (f$key %in% names(family_qc[[i]]$sets) && nrow(family_qc[[i]]$sets[[f$key]]) == f$n),
+          logical(1))), logical(1))) &&
+        is.data.frame(family_report) &&
+        identical(names(family_report), c("site", "level", "flag", "n_rows", "detail")),
+      "QC across the family: no flag is high, every flag exposes its rows, link flags match the link table",
+      paste(sprintf("%s %d/%d", names(flag_sites), as.integer(flag_sites), length(annual_sites)), collapse = "; "))
 
 # When sibling sources are available, recompute corrected aggregations from their
 # committed schemas rather than merely checking arithmetic within the derived file.
@@ -2904,77 +3305,102 @@ if (nzchar(source_root)) {
           sprintf("%d site-years", length(ek)))
   }
 
-  # Recompute every climate and fruiting field from the inert monthly mammal
-  # overlays. This is the raw-data oracle for 12/12 annual, 6/6 water-year
-  # winter, 3/3 monsoon/spring, within-site MAD, and >=5-individual fruiting.
+  # Recompute the opportunistic fruiting peak and its two support counts from the
+  # inert monthly Small Mammal overlays. Weather no longer comes from these
+  # overlays: it is Daymet, recomputed from the climate bundle's months above.
   env_dir <- file.path(source_root, "App-NEON-Small-Mammal-Tracker",
                        "data", "env")
   env_files <- list.files(env_dir, pattern = "\\.rds$", full.names = TRUE)
-  env_expected <- dplyr::bind_rows(lapply(env_files, function(path) {
+  fruit_expected <- dplyr::bind_rows(lapply(env_files, function(path) {
     site <- sub("\\.rds$", "", basename(path))
     if (!site %in% annual_sites) return(NULL)
-    oracle_env_bundle(readRDS(path), site = site,
-                      min_year = cascade$meta$min_year,
-                      max_year = cascade$meta$last_complete_year)
+    oracle_fruiting_bundle(readRDS(path), site = site,
+                           min_year = cascade$meta$min_year,
+                           max_year = cascade$meta$last_complete_year)
   }))
-  env_expected <- build_window(env_expected)
-  env_fields <- c(
-    "temp_n_months", "precip_n_months", "temp", "precip", "fruiting_pct",
-    "fruiting_n_eligible_months", "fruiting_peak_n_individuals",
-    "precip_winter_n_months", "precip_winter",
-    "precip_monsoon_n_months", "precip_monsoon",
-    "temp_spring_n_months", "temp_spring")
-  expected_env_keys <- product_key(env_expected)
-  env_derived <- annual[product_key(annual) %in% expected_env_keys,
-                        c("site", "year", env_fields), drop = FALSE]
-  check(nrow(env_expected) > 0L &&
-          all(vapply(c("temp", "precip", "precip_winter",
-                       "precip_monsoon", "temp_spring", "fruiting_pct"),
-                     function(key) any(is.finite(env_expected[[key]])),
-                     logical(1))),
-        "raw environment oracle has non-vacuous climate and fruiting coverage",
-        sprintf("%d source site-years", nrow(env_expected)))
-  check_calendar(env_derived, env_expected,
-                 "raw environment/derived support-calendar parity")
-  observed_env <- merge(env_derived, env_expected, by = c("site", "year"),
-                        all = FALSE, suffixes = c(".derived", ".expected"))
-  env_exact <- vapply(env_fields, function(key) {
-    same_num(observed_env[[paste0(key, ".derived")]],
-             observed_env[[paste0(key, ".expected")]], tolerance = 1e-15)
+  fruit_expected <- build_window(fruit_expected)
+  fruit_fields <- c("fruiting_pct", "fruiting_n_eligible_months",
+                    "fruiting_peak_n_individuals")
+  fruit_derived <- annual[is.finite(annual$fruiting_n_eligible_months),
+                          c("site", "year", fruit_fields), drop = FALSE]
+  check(nrow(fruit_expected) > 0L && any(is.finite(fruit_expected$fruiting_pct)) &&
+          any(fruit_expected$fruiting_n_eligible_months == 0L),
+        "raw fruiting oracle has non-vacuous coverage, with and without an eligible month",
+        sprintf("%d source site-years", nrow(fruit_expected)))
+  check_calendar(fruit_derived, fruit_expected,
+                 "raw fruiting/derived support-calendar parity")
+  observed_fruit <- merge(fruit_derived, fruit_expected, by = c("site", "year"),
+                          all = FALSE, suffixes = c(".derived", ".expected"))
+  fruit_exact <- vapply(fruit_fields, function(key) {
+    same_num(observed_fruit[[paste0(key, ".derived")]],
+             observed_fruit[[paste0(key, ".expected")]], tolerance = 1e-15)
   }, logical(1))
-  check(nrow(observed_env) == nrow(env_expected) && all(env_exact),
-        "climate completeness, water-year alignment, MAD, and fruiting gates match raw overlays",
-        paste(env_fields[!env_exact], collapse = ", "))
+  check(nrow(observed_fruit) == nrow(fruit_expected) && all(fruit_exact),
+        "the fruiting peak and its support counts match the raw overlays",
+        paste(fruit_fields[!fruit_exact], collapse = ", "))
 
-  plant_dir <- file.path(source_root, "NEON-Plant-Diversity", "data", "sites")
-  plant_files <- list.files(plant_dir, pattern = "\\.rds$", full.names = TRUE)
-  plant_expected <- do.call(rbind, lapply(plant_files, function(path) {
-    b <- readRDS(path)
-    if (!is.list(b) || is.data.frame(b) || !is.data.frame(b$occ) ||
-        length(setdiff(expected_plant_schema, names(b$occ))))
-      stop(sprintf("malformed raw plant bundle: %s", path), call. = FALSE)
-    d <- b$occ[b$occ$is_species %in% TRUE, , drop = FALSE]
-    if (!nrow(d)) return(NULL)
-    do.call(rbind, lapply(split(d, d$year), function(y) {
-      total <- sum(y$percentCover, na.rm = TRUE)
-      data.frame(site = sub("\\.rds$", "", basename(path)), year = y$year[1],
-                 expected = if (total > 0) 100 *
-                   sum(y$percentCover[y$nativeStatusCode == "I"],
-                       na.rm = TRUE) / total else NA_real_)
-    }))
+  # The four feeds, read straight from the source snapshot with readRDS and compared
+  # with what the bundle holds. Nothing here calls the producer's reader or its
+  # registry: the mapping from a feed signal to an Atlas column is registry_oracle,
+  # written out by hand above.
+  feed_repo <- c(mammal = "App-NEON-Small-Mammal-Tracker", plant = "NEON-Plant-Diversity",
+                 bird = "NEON-Breeding-Birds", mosq = "NEON-Mosquito-Pulse")
+  feed_path <- function(p) file.path(source_root, feed_repo[[p]], "data", "annual_signals.rds")
+  check(all(file.exists(vapply(names(feed_repo), feed_path, character(1)))),
+        "every feed file is in the source snapshot", paste(names(feed_repo), collapse = ", "))
+  feed_raw <- stats::setNames(lapply(names(feed_repo), function(p) readRDS(feed_path(p))), names(feed_repo))
+  check(all(vapply(names(feed_raw), function(p)
+          !length(cascade_feed_problems(cascade_feed_mark_utf8(feed_raw[[p]]), p)), logical(1))),
+        "each product's committed feed passes the contract validator")
+  feed_expected <- do.call(rbind, lapply(names(feed_raw), function(p) {
+    x <- feed_raw[[p]]
+    reg <- registry_oracle[registry_oracle$product == p, , drop = FALSE]
+    x <- x[x$signal %in% reg$feed_signal, , drop = FALSE]
+    data.frame(site = x$site, year = x$year, product = p,
+               key = reg$key[match(x$signal, reg$feed_signal)], value = x$value, unit = x$unit,
+               effort = x$effort, effort_unit = x$effort_unit, thin = x$thin, note = x$note,
+               stringsAsFactors = FALSE)
   }))
-  plant_expected <- build_window(plant_expected)
-  plant_derived <- annual[is.finite(annual$plant_n_sampling_units),
-                          c("site", "year", "plant_intro_pct"), drop = FALSE]
-  check_calendar(plant_derived, plant_expected,
-                 "plant source/derived support-calendar parity")
-  observed <- merge(plant_derived, plant_expected,
-                    by = c("site", "year"), all = FALSE)
-  same <- same_num(observed$plant_intro_pct, observed$expected,
-                   tolerance = 1e-15)
-  check(nrow(observed) > 0 && all(same),
-        "introduced cover matches source I-only recomputation",
-        sprintf("%d source site-years", nrow(observed)))
+  feed_expected <- build_window(feed_expected)
+  feed_k <- function(x) paste(x$site, x$year, x$key, sep = "|")
+  long_hit <- match(feed_k(feed_expected), feed_k(cascade$annual_long))
+  long_got <- cascade$annual_long[long_hit, , drop = FALSE]
+  check(nrow(feed_expected) > 0L && !anyDuplicated(feed_k(feed_expected)) && !anyNA(long_hit) &&
+          nrow(feed_expected) == nrow(cascade$annual_long) &&
+          identical(long_got$product, feed_expected$product) &&
+          same_num(long_got$value, feed_expected$value, tolerance = 0) &&
+          same_num(long_got$effort, feed_expected$effort, tolerance = 0) &&
+          identical(long_got$thin, feed_expected$thin) &&
+          utf8_same(long_got$unit, feed_expected$unit) &&
+          utf8_same(long_got$effort_unit, feed_expected$effort_unit) &&
+          utf8_same(long_got$note, feed_expected$note),
+        "annual_long is the four feeds' rows for the sites and years in scope, value for value",
+        sprintf("%d rows, %d thin", nrow(feed_expected), sum(feed_expected$thin)))
+  feed_wide_ok <- vapply(feed_wide_keys, function(k) {
+    o <- feed_expected[feed_expected$key == k, , drop = FALSE]
+    want <- ifelse(!o$thin & is.finite(o$value), o$value, NA_real_)
+    row <- match(paste(o$site, o$year), paste(annual$site, annual$year))
+    !anyNA(row) && same_num(annual[[k]][row], want, tolerance = 0) &&
+      same_num(annual[[paste0(k, "_effort")]][row], ifelse(is.finite(want), o$effort, NA_real_), tolerance = 0) &&
+      sum(is.finite(annual[[k]])) == sum(is.finite(want))
+  }, logical(1))
+  check(all(feed_wide_ok),
+        "the analysis table's feed columns are the feeds' numbers with thin years left out, each with the feed's effort",
+        paste(names(feed_wide_ok)[!feed_wide_ok], collapse = ", "))
+  feed_md5 <- vapply(names(feed_repo), function(p) unname(tools::md5sum(feed_path(p))), character(1))
+  feed_recorded <- cascade$meta$source_inputs[match(paste(names(feed_repo), "data/annual_signals.rds"),
+                                                    paste(cascade$meta$source_inputs$product,
+                                                          cascade$meta$source_inputs$relative_path)), ]
+  feed_meta <- cascade$meta$feeds[match(names(feed_repo), cascade$meta$feeds$product), ]
+  check(identical(unname(feed_md5), as.character(feed_recorded$md5)) &&
+          all(vapply(names(feed_raw), function(p) {
+            m <- feed_meta[feed_meta$product == p, ]
+            identical(as.character(attr(feed_raw[[p]], "release")), m$release) &&
+              identical(as.character(attr(feed_raw[[p]], "data_through")), m$data_through) &&
+              identical(as.character(attr(feed_raw[[p]], "thin_rule")), m$thin_rule) &&
+              identical(as.character(attr(feed_raw[[p]], "product")), m$dpid)
+          }, logical(1))),
+        "the recorded fingerprints, release, data-through date and thin rule are the feed files' own")
 
   phe_dir <- file.path(source_root, "NEON-Plant-Phenology", "data", "sites")
   phe_files <- list.files(phe_dir, pattern = "\\.rds$", full.names = TRUE)
@@ -3297,263 +3723,6 @@ if (nzchar(source_root)) {
           all(connectivity_result$greenup_onset_interval_max_days[1:3] == 4) &&
           all(is.na(connectivity_result$greenup_onset_interval_max_days[4:6])),
         "lexical tie-break selects one coherent connected species-year panel")
-
-  mammal_dir <- file.path(source_root, "App-NEON-Small-Mammal-Tracker", "data", "sites")
-  mammal_files <- list.files(mammal_dir, pattern = "\\.rds$", full.names = TRUE)
-  mammal_seen_tokens <- character()
-  raw_mammal_effort <- c(
-    "1 - trap not set" = 0,
-    "2 - trap disturbed/door closed but empty" = 0.5,
-    "3 - trap door open or closed w/ spoor left" = 0.5,
-    "4 - more than 1 capture in one trap" = 1,
-    "5 - capture" = 1,
-    "6 - trap set and empty" = 1)
-  mammal_raw_rule_counts <- c(
-    placeholder_rows = 0L, multi_capture_events = 0L,
-    reviewed_double_trap_events = 0L)
-  mammal_same_night_tag_groups <- 0L
-  mammal_same_event_tag_groups <- 0L
-  mammal_same_night_tag_coordinate_conflicts <- 0L
-  mammal_tagged_half_effort_rows <- 0L
-  mammal_untagged_status5_rows <- 0L
-  mammal_expected <- do.call(rbind, lapply(mammal_files, function(path) {
-    d <- readRDS(path)
-    mammal_need <- c("collectDate", "nightuid", "plotID", "trapCoordinate",
-                     "trapStatus", "tagID", "remarks")
-    if (!is.data.frame(d) || length(setdiff(mammal_need, names(d))))
-      stop(sprintf("raw mammal bundle is not the direct data-frame schema: %s",
-                   path), call. = FALSE)
-    year <- suppressWarnings(as.integer(format(as.Date(d$collectDate), "%Y")))
-    if (any(!is.finite(year)))
-      stop(sprintf("raw mammal bundle has invalid collectDate: %s", path),
-           call. = FALSE)
-    token <- tolower(trimws(as.character(d$trapStatus)))
-    mammal_seen_tokens <<- union(mammal_seen_tokens, token)
-    effort <- unname(raw_mammal_effort[token])
-    if (anyNA(effort))
-      stop(sprintf("raw mammal bundle has non-exact trapStatus: %s", path),
-           call. = FALSE)
-
-    coordinate <- as.character(d$trapCoordinate)
-    bad_key <- is.na(d$nightuid) | !nzchar(as.character(d$nightuid)) |
-      is.na(d$plotID) | !nzchar(as.character(d$plotID)) |
-      is.na(d$trapCoordinate) | !nzchar(coordinate)
-    if (any(bad_key))
-      stop(sprintf("raw mammal bundle has incomplete trap key: %s", path),
-           call. = FALSE)
-    # Deliberately literal and independent of the production adapter constants.
-    canonical <- grepl("^[A-J](?:[1-9]|10)$", coordinate, perl = TRUE)
-    placeholder <- grepl("^(?:[A-J]X|X(?:[1-9]|10)|XX)$",
-                         coordinate, perl = TRUE)
-    if (any(!(canonical | placeholder)))
-      stop(sprintf("raw mammal bundle has unreviewed trap coordinate: %s", path),
-           call. = FALSE)
-    physical_event <- paste(year, d$nightuid, d$plotID, coordinate, sep = "|")
-    duplicate_canonical <- canonical &
-      (duplicated(physical_event) |
-         duplicated(physical_event, fromLast = TRUE))
-    duplicate_groups <- split(which(duplicate_canonical),
-                              physical_event[duplicate_canonical])
-
-    tag <- trimws(as.character(d$tagID))
-    cap_flag <- !is.na(d$tagID) & nzchar(tag)
-    marker <- vapply(tolower(as.character(d$remarks)), function(value) {
-      if (is.na(value)) return(0L)
-      hit <- c(
-        grepl("trap accidentally double set", value, fixed = TRUE),
-        grepl("double trap method (two traps set at each location)",
-              value, fixed = TRUE))
-      if (sum(hit) == 1L) which(hit) else 0L
-    }, integer(1))
-
-    keep <- rep(TRUE, nrow(d))
-    resolved_effort <- effort
-    effort_rule <- ifelse(placeholder, "placeholder-row-level",
-                          "canonical-single")
-    for (ix in duplicate_groups) {
-      capture_status <- token[ix] %in% c(
-        "4 - more than 1 capture in one trap", "5 - capture")
-      has_status4 <- any(
-        token[ix] == "4 - more than 1 capture in one trap")
-      one_trap_multi <- all(capture_status) && has_status4 &&
-        all(cap_flag[ix]) && !anyDuplicated(tag[ix]) &&
-        all(marker[ix] == 0L)
-      reviewed_double <- length(ix) == 2L && all(marker[ix] > 0L) &&
-        length(unique(marker[ix])) == 1L && !has_status4 &&
-        !anyDuplicated(tag[ix][cap_flag[ix]]) &&
-        length(unique(as.character(d$collectDate[ix]))) == 1L
-      first <- ix[[1L]]
-      if (one_trap_multi) {
-        resolved_effort[first] <- 1
-        effort_rule[first] <- "canonical-multi-capture-one-trap"
-        keep[ix[-1L]] <- FALSE
-      } else if (reviewed_double) {
-        resolved_effort[first] <- sum(effort[ix])
-        effort_rule[first] <- "reviewed-double-trap-rows"
-        keep[ix[-1L]] <- FALSE
-      } else {
-        stop(sprintf(
-          "raw mammal bundle has unreviewed duplicated canonical event %s: %s",
-          physical_event[first], path), call. = FALSE)
-      }
-    }
-
-    mammal_raw_rule_counts <<- mammal_raw_rule_counts + c(
-      placeholder_rows = sum(placeholder),
-      multi_capture_events = sum(
-        effort_rule[keep] == "canonical-multi-capture-one-trap"),
-      reviewed_double_trap_events = sum(
-        effort_rule[keep] == "reviewed-double-trap-rows"))
-    same_night_tag_key <- paste(
-      year[cap_flag], d$nightuid[cap_flag], d$plotID[cap_flag],
-      tag[cap_flag], sep = "|")
-    repeated_tag_keys <- unique(same_night_tag_key[
-      duplicated(same_night_tag_key) |
-        duplicated(same_night_tag_key, fromLast = TRUE)])
-    mammal_same_night_tag_groups <<- mammal_same_night_tag_groups +
-      length(repeated_tag_keys)
-    capture_coordinate <- coordinate[cap_flag]
-    mammal_same_night_tag_coordinate_conflicts <<-
-      mammal_same_night_tag_coordinate_conflicts +
-      sum(vapply(repeated_tag_keys, function(key)
-        anyDuplicated(capture_coordinate[same_night_tag_key == key]) > 0L,
-        logical(1)))
-    same_event_tag_key <- paste(
-      year[cap_flag], d$nightuid[cap_flag], d$plotID[cap_flag],
-      capture_coordinate, tag[cap_flag], sep = "|")
-    mammal_same_event_tag_groups <<- mammal_same_event_tag_groups +
-      sum(table(same_event_tag_key) > 1L)
-    mammal_tagged_half_effort_rows <<- mammal_tagged_half_effort_rows +
-      sum(cap_flag & token %in% c(
-        "2 - trap disturbed/door closed but empty",
-        "3 - trap door open or closed w/ spoor left"))
-    mammal_untagged_status5_rows <<- mammal_untagged_status5_rows +
-      sum(!cap_flag & token == "5 - capture")
-
-    years <- sort(unique(year))
-    out <- data.frame(
-      year = years,
-      expected_tn = vapply(years, function(y)
-        sum(resolved_effort[keep & year == y]), numeric(1)),
-      expected_captures = vapply(years, function(y)
-        sum(cap_flag[year == y]), integer(1)),
-      expected_placeholder_rows = vapply(years, function(y)
-        sum(placeholder & year == y), integer(1)),
-      expected_multi_capture_events = vapply(years, function(y)
-        sum(keep & year == y &
-              effort_rule == "canonical-multi-capture-one-trap"), integer(1)),
-      expected_reviewed_double_trap_events = vapply(years, function(y)
-        sum(keep & year == y &
-              effort_rule == "reviewed-double-trap-rows"), integer(1)),
-      stringsAsFactors = FALSE)
-    out$expected_cpue <- ifelse(out$expected_tn > 0,
-                                100 * out$expected_captures / out$expected_tn, NA_real_)
-    out$site <- sub("\\.rds$", "", basename(path)); out
-  }))
-  check(identical(sort(mammal_seen_tokens), sort(expected_mammal_tokens)),
-        "pinned mammal sources expose exactly the six locked trapStatus tokens")
-  check(identical(as.integer(mammal_raw_rule_counts), c(376L, 392L, 2L)) &&
-          mammal_same_night_tag_groups == 79L &&
-          mammal_same_event_tag_groups == 0L &&
-          mammal_same_night_tag_coordinate_conflicts == 0L &&
-          mammal_tagged_half_effort_rows == 10L &&
-          mammal_untagged_status5_rows == 1L,
-        paste("pinned mammal sources expose the reviewed placeholder/event",
-              "rules and preserve tagged handling-row semantics"),
-        sprintf("placeholder=%d; multi-capture=%d; double-trap=%d; repeated-tag-distinct-coordinate=%d",
-                mammal_raw_rule_counts[["placeholder_rows"]],
-                mammal_raw_rule_counts[["multi_capture_events"]],
-                mammal_raw_rule_counts[["reviewed_double_trap_events"]],
-                mammal_same_night_tag_groups))
-  mammal_expected <- build_window(mammal_expected)
-  mammal_derived <- annual[is.finite(annual$mammal_trap_nights) |
-                             is.finite(annual$mammal_captures),
-                           c("site", "year", "mammal_cpue",
-                             "mammal_trap_nights", "mammal_captures",
-                             "mammal_placeholder_trap_rows",
-                             "mammal_multi_capture_trap_events",
-                             "mammal_reviewed_double_trap_events"),
-                           drop = FALSE]
-  check_calendar(mammal_derived, mammal_expected,
-                 "mammal source/derived support-calendar parity")
-  observed <- merge(mammal_derived,
-                    mammal_expected, by = c("site", "year"), all = FALSE)
-  check(nrow(observed) > 0 && same_num(observed$mammal_trap_nights, observed$expected_tn) &&
-          same_num(observed$mammal_captures, observed$expected_captures) &&
-          (!mammal_pooled_basis ||
-             same_num(observed$mammal_cpue, observed$expected_cpue)) &&
-          same_num(observed$mammal_placeholder_trap_rows,
-                   observed$expected_placeholder_rows) &&
-          same_num(observed$mammal_multi_capture_trap_events,
-                   observed$expected_multi_capture_events) &&
-          same_num(observed$mammal_reviewed_double_trap_events,
-                   observed$expected_reviewed_double_trap_events),
-        "mammal CPUE and effort-rule audits match independent raw-source recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-
-  bird_dir <- file.path(source_root, "NEON-Breeding-Birds", "data", "sites")
-  bird_files <- list.files(bird_dir, pattern = "\\.rds$", full.names = TRUE)
-  bird_expected <- do.call(rbind, lapply(bird_files, function(path) {
-    b <- readRDS(path); d <- b$obs
-    if (is.null(d) || !nrow(d)) return(NULL)
-    fly <- grepl("flyover", tolower(as.character(d$detectionMethod))); fly[is.na(fly)] <- FALSE
-    visit <- paste(d$pointkey, d$eventID, sep = "|")
-    do.call(rbind, lapply(split(seq_len(nrow(d)), d$year), function(ix) {
-      nvis <- length(unique(visit[ix]))
-      data.frame(site = sub("\\.rds$", "", basename(path)), year = d$year[ix[1]],
-                 expected = if (nvis) sum(d$clusterSize[ix][!fly[ix]], na.rm = TRUE) / nvis else NA_real_)
-    }))
-  }))
-  bird_expected <- build_window(bird_expected)
-  bird_derived <- annual[is.finite(annual$bird_observed_point_visits),
-                         c("site", "year", "bird_index"), drop = FALSE]
-  check_calendar(bird_derived, bird_expected,
-                 "bird source/derived support-calendar parity")
-  observed <- merge(bird_derived, bird_expected,
-                    by = c("site", "year"), all = FALSE)
-  same <- same_num(observed$bird_index, observed$expected,
-                   tolerance = 1e-15)
-  check(nrow(observed) > 0 && all(same),
-        "bird index matches non-flyover observed-visit recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-
-  mosq_dir <- file.path(source_root, "NEON-Mosquito-Pulse", "data", "sites")
-  mosq_files <- list.files(mosq_dir, pattern = "\\.rds$", full.names = TRUE)
-  mosq_expected <- do.call(rbind, lapply(mosq_files, function(path) {
-    b <- readRDS(path); ew <- b$effort_week
-    # Resolved literally here, not through the build helper, so this stays an
-    # independent recomputation of whichever effort basis the bundle publishes.
-    ew_field <- if ("effort_days" %in% names(ew)) "effort_days" else "trap_nights"
-    eff <- stats::aggregate(as.numeric(ew[[ew_field]]), list(year = ew$year), sum, na.rm = TRUE)
-    names(eff)[2] <- "expected_tn"
-    o <- b$obs
-    tg <- if ("is_target" %in% names(o)) o[o$is_target %in% TRUE, , drop = FALSE] else o
-    catch <- if (nrow(tg)) {
-      z <- stats::aggregate(as.numeric(tg$count), list(year = tg$year), sum, na.rm = TRUE)
-      names(z)[2] <- "expected_catch"; z
-    } else data.frame(year = integer(0), expected_catch = numeric(0))
-    out <- merge(eff, catch, by = "year", all = TRUE)
-    out$expected_catch[is.na(out$expected_catch) & is.finite(out$expected_tn)] <- 0
-    out$expected_activity <- ifelse(out$expected_tn > 0,
-                                    out$expected_catch / out$expected_tn, NA_real_)
-    out$site <- sub("\\.rds$", "", basename(path)); out
-  }))
-  mosq_expected <- build_window(mosq_expected)
-  mosq_derived <- annual[is.finite(annual$mosq_trap_nights) |
-                           is.finite(annual$mosq_total_catch),
-                         c("site", "year", "mosq_activity", "mosq_trap_nights", "mosq_total_catch"),
-                         drop = FALSE]
-  check_calendar(mosq_derived, mosq_expected,
-                 "mosquito source/derived support-calendar parity")
-  observed <- merge(mosq_derived,
-                    mosq_expected, by = c("site", "year"), all = FALSE)
-  check(nrow(observed) > 0 && same_num(observed$mosq_trap_nights, observed$expected_tn) &&
-          same_num(observed$mosq_total_catch, observed$expected_catch) &&
-          same_num(observed$mosq_activity, observed$expected_activity),
-        "mosquito index matches effort-calendar source recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-  check(any(observed$expected_tn > 0 & observed$expected_catch == 0 & observed$mosq_activity == 0),
-        "mosquito effort-only zero-catch years remain explicit zeroes")
 
   beetle_dir <- file.path(source_root, "NEON-Ground-Beetle-Tracker", "data", "sites")
   beetle_files <- list.files(beetle_dir, pattern = "\\.rds$", full.names = TRUE)

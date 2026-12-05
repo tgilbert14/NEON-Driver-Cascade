@@ -116,33 +116,30 @@ rendered_points <- utf8ToInt(rendered$html)
 forbidden_controls <- c(0:8, 11:12, 14:31, 127:159)
 if (any(rendered_points %in% forbidden_controls))
   stop("rendered UI contains a forbidden control code point", call. = FALSE)
-if (!grepl("\u2192", rendered$html, fixed = TRUE))
-  stop("the rendered UI lost its UTF-8 driver-to-response arrow", call. = FALSE)
+if (!grepl("\U0001F517", rendered$html, fixed = TRUE))
+  stop("the rendered UI lost its UTF-8 brand mark", call. = FALSE)
 if (!is.list(rendered) || !is.character(rendered$html) ||
     length(rendered$html) != 1L || !nzchar(rendered$html))
   stop("the staged UI could not be serialized", call. = FALSE)
-apparent_titles <- unlist(lapply(ALL_SITES, function(site) {
-  audit <- cascade_qc(site_annual(site), site_links_cached(site), SIGNALS, site)
-  vapply(audit$flags, function(flag)
-    if (identical(flag$key, "apparent_ci0")) flag$title else NA_character_, character(1))
-}), use.names = FALSE)
-apparent_titles <- apparent_titles[!is.na(apparent_titles)]
-if (!length(apparent_titles) ||
-    !all(apparent_titles == "\u201cApparent\u201d links whose CI spans zero"))
-  stop("the apparent-link QC title was lost or corrupted", call. = FALSE)
+# Text the runtime prints from the bundle and the site table: it must satisfy the
+# artifact text contract and keep its non-ASCII glyphs through htmltools.
 runtime_text_probe <- list(
-  search = SRCH_CATALOG$link_label,
-  seasonal = SIGNALS$label,
+  links = c(SRCH_CATALOG$phrase, SRCH_CATALOG$labels, SITE_GRID$label),
+  signals = SIGNALS$label,
   units = SIGNALS$unit,
+  measures = CASCADE_RESPONSES$measure,
+  cards = c(CARDS$setting_line, CARDS$driver_line, CARDS$caveat_line, CARDS$confidence_line),
   bio = site_bio("BLAN"),
-  site_choices = names(sites_in_state("VA")),
-  qc = apparent_titles)
+  site_choices = names(unlist(cascade_site_choices())),
+  qc = unlist(lapply(ALL_SITES, function(site) vapply(
+    cascade_qc(site_annual(site), site_links_cached(site), SIGNALS, site)$flags,
+    `[[`, character(1), "title")), use.names = FALSE))
 cascade_assert_artifact_text(runtime_text_probe, "rendered runtime text probe")
 escaped_probe <- as.character(htmltools::htmlEscape(
   paste(unlist(runtime_text_probe, use.names = FALSE), collapse = " | ")))
 escaped_points <- utf8ToInt(escaped_probe)
-required_glyphs <- c("\u2192", "Oct\u2013Mar", "Jul\u2013Sep", "\u00b0C", "\u00b7",
-                     "\u201cApparent\u201d")
+# degree sign, middle dot, superscript two, minus sign, en dash
+required_glyphs <- c("\u00b0C", "\u00b7", "m\u00b2", "r = \u2212", "oak\u2013hickory")
 if (any(escaped_points %in% forbidden_controls) ||
     !all(vapply(required_glyphs, grepl, logical(1), x = escaped_probe, fixed = TRUE)))
   stop("htmltools corrupted a required UTF-8 runtime glyph", call. = FALSE)
@@ -198,19 +195,18 @@ if (nrow(wood_meta) != 1L ||
 shiny::testServer(server, {
   session$setInputs(
     site = DEFAULT_SITE,
-    pairing = "precip_monsoon|mammal_cpue|1",
+    linkPick = "mammal_cpue",
     tabs = "site",
     colorMode = "light",
     sbSort = "default",
-    showContext = FALSE,
     vw = 1200L
   )
   session$flushReact()
   representative <- c(
-    "heroStats", "siteBio", "signalTable", "ladderPlot", "ladderLines",
-    "pairingsTable", "seasonalCard", "seasonalPlot", "pairingPicker",
-    "linkScatterHeader", "linkScatter", "scatterLines", "scatterMore",
-    "pooledHeadline", "scoreboard", "qcFlags", "aboutPanel")
+    "heroStats", "siteBio", "siteSummary", "signalTable", "measuresTable",
+    "ladderPlot", "ladderLines", "linkCard", "linkScatterHeader", "linkScatter",
+    "linkContext", "linkNotes", "networkPanel", "scoreboard", "qcFlags",
+    "aboutPanel")
   runtime_warnings <- character()
   materialized <- withCallingHandlers(
     stats::setNames(lapply(representative, function(id) output[[id]]),
@@ -263,6 +259,231 @@ shiny::testServer(server, {
          call. = FALSE)
   cat(sprintf("[PASS] dlQcFlag wrote all %d row(s) of flag %s\n", nrow(flag_rows), qkeys[1]))
 
+  # ---- Page text: what a reader is told, read from the rendered outputs ----
+  html_of <- function(x) if (is.list(x) && is.character(x$html)) paste(x$html, collapse = "\n")
+    else paste(as.character(x), collapse = "\n")
+  text_of <- function(x) gsub("\\s+", " ", gsub("<[^>]+>", " ", html_of(x)))
+  # A printed correlation or p value: "r = +0.66", "r = \u22120.30", "p = 0.068", "p under 0.001".
+  shows_number <- function(x)
+    grepl("\\br = (\\+|-|\u2212|\\\\u2212)[0-9]|\\b[pP] = [0-9]|\\b[pP] under 0", x)
+  causal_word <- function(x) grepl("\\b(drives|causes|explains)\\b", x, ignore.case = TRUE)
+  measure_row <- function(html, response) {
+    rows <- strsplit(html, '<tr class="pt-row"', fixed = TRUE)[[1]][-1L]
+    hit <- rows[grepl(sprintf('data-shiny-value="%s"', response), rows, fixed = TRUE)]
+    if (length(hit) != 1L)
+      stop(sprintf("measuresTable renders %d rows for %s", length(hit), response), call. = FALSE)
+    gsub("\\s+", " ", gsub("<[^>]+>", " ", sub("</tr>.*$", "", hit)))
+  }
+  go <- function(site, response) {
+    session$setInputs(site = site, linkPick = response)
+    session$flushReact()
+  }
+  lead_of <- function(site, response)
+    SUITE_LINKS[SUITE_LINKS$site == site & SUITE_LINKS$response == response &
+                  SUITE_LINKS$role == "lead", , drop = FALSE]
+
+  # Santa Rita, a monsoon desert: small mammals name July to September rain the
+  # year before, as an expected driver and not as a finding.
+  go("SRER", "mammal_cpue")
+  srer_table <- html_of(output[["measuresTable"]])
+  srer_row <- measure_row(srer_table, "mammal_cpue")
+  srer_card <- text_of(output[["linkCard"]])
+  if (!grepl("Expected main driver", srer_table, fixed = TRUE) ||
+      !grepl("July to September rain, the year before", srer_row, fixed = TRUE) ||
+      !grepl("Expected main driver: July to September rain, the year before.", srer_card, fixed = TRUE) ||
+      grepl("temperature", srer_row, ignore.case = TRUE) ||
+      (!identical(lead_of("SRER", "mammal_cpue")$tier, "supported") &&
+         grepl("Supported at this site", paste(srer_row, srer_card), fixed = TRUE)))
+    stop("SRER small mammals do not name July to September rain the year before as the expected main driver",
+         call. = FALSE)
+  cat("[PASS] SRER small mammals name July to September rain, the year before, as the expected main driver\n")
+
+  # Harvard Forest, a temperate forest: no weather driver is stated for small
+  # mammals, and the page says so with the same weight as a result.
+  go("HARV", "mammal_cpue")
+  harv_row <- measure_row(html_of(output[["measuresTable"]]), "mammal_cpue")
+  harv_card <- text_of(output[["linkCard"]])
+  if (nrow(lead_of("HARV", "mammal_cpue")) ||
+      !grepl("none stated", harv_row, fixed = TRUE) ||
+      !grepl("No weather driver stated", harv_row, fixed = TRUE) ||
+      !grepl("No weather driver is stated for small mammals here.", harv_card, fixed = TRUE) ||
+      !grepl("Waiting for ", harv_card, fixed = TRUE) ||
+      shows_number(harv_row) || shows_number(harv_card))
+    stop("HARV small mammals do not state 'no weather driver' in the table row and on the card",
+         call. = FALSE)
+  cat("[PASS] HARV small mammals state that no weather driver is expected, in the row and on the card\n")
+
+  # Santa Rita plants: the monsoon-desert plant rows are held as not ready, with the reason
+  # (the feed does not yet say which month its one survey bout falls in) in the row and on the
+  # card, and no number printed. The same row at a grassland site is tested and not held.
+  go("SRER", "plant_richness_m2")
+  plant_row <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
+  plant_card <- text_of(output[["linkCard"]])
+  if (!grepl("survey month", plant_row, fixed = TRUE) || !grepl("survey month", plant_card, fixed = TRUE) ||
+      shows_number(plant_row) || shows_number(plant_card) ||
+      !identical(lead_of("SRER", "plant_richness_m2")$tier, "not_ready"))
+    stop("SRER plant species are not held as not ready with the survey-month reason", call. = FALSE)
+  go("KONZ", "plant_richness_m2")
+  konz_plants <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
+  if (grepl("survey month", konz_plants, fixed = TRUE) ||
+      identical(lead_of("KONZ", "plant_richness_m2")$tier, "not_ready"))
+    stop("KONZ plant species are held as not ready, but only the monsoon desert is held", call. = FALSE)
+  cat("[PASS] SRER plant species are held as not ready with the survey-month reason; KONZ plants are not held\n")
+
+  # Every site and measure: a correlation or a p is on the page only where the
+  # main driver has six or more year-pairs, and nothing says drives, causes or explains.
+  result_states <- c("supported", "suggestive", "no_clear_link", "opposite")
+  rows_read <- 0L; rows_with_number <- 0L
+  for (s in ALL_SITES) {
+    session$setInputs(site = s)
+    session$flushReact()
+    table_html <- html_of(output[["measuresTable"]])
+    first_screen <- paste(text_of(output[["siteSummary"]]), text_of(output[["heroStats"]]))
+    if (shows_number(first_screen) || causal_word(first_screen) ||
+        causal_word(gsub("<[^>]+>", " ", table_html)))
+      stop(sprintf("%s: the first screen prints a correlation, or says drives, causes or explains", s),
+           call. = FALSE)
+    for (resp in CASCADE_RESPONSES$response) {
+      state <- SITE_GRID$state[SITE_GRID$site == s & SITE_GRID$response == resp]
+      session$setInputs(linkPick = resp)
+      session$flushReact()
+      row <- measure_row(table_html, resp)
+      card <- text_of(output[["linkCard"]])
+      has <- state %in% result_states
+      if (!identical(shows_number(row), has) || !identical(shows_number(card), has))
+        stop(sprintf("%s %s (%s): the page %s", s, resp, state,
+                     if (has) "omits the result" else "prints a correlation or p without six year-pairs"),
+             call. = FALSE)
+      if (causal_word(card))
+        stop(sprintf("%s %s: the card says drives, causes or explains", s, resp), call. = FALSE)
+      rows_read <- rows_read + 1L; rows_with_number <- rows_with_number + has
+    }
+  }
+  cat(sprintf("[PASS] r and p appear only with six or more year-pairs: %d rows and cards read, %d with a number\n",
+              rows_read, rows_with_number))
+
+  # Under six year-pairs the points are drawn and nothing else: the figure carries
+  # no r, no fitted line and says six are needed.
+  few <- SITE_GRID[SITE_GRID$state == "too_few" & SITE_GRID$n >= 1L, , drop = FALSE]
+  if (!nrow(few))
+    stop("no main driver has between one and five year-pairs, so the under-six figure is untested",
+         call. = FALSE)
+  go(few$site[1L], few$response[1L])
+  few_plot <- paste(as.character(output[["linkScatter"]]), collapse = "\n")
+  few_spec <- jsonlite::fromJSON(few_plot, simplifyVector = FALSE)
+  few_modes <- vapply(few_spec$x$data, function(tr) tr$mode %||% "", character(1))
+  if (!grepl("six are needed", few_plot, fixed = TRUE) || shows_number(few_plot) ||
+      any(few_modes == "lines"))
+    stop(sprintf("%s %s: the under-six figure prints a correlation or draws a fitted line",
+                 few$site[1L], few$response[1L]), call. = FALSE)
+  cat(sprintf("[PASS] under six year-pairs the figure shows points only (%s %s, %d so far)\n",
+              few$site[1L], few$response[1L], few$n[1L]))
+
+  # The network view. Only a tested link prints a p, with its family size. Rows
+  # stated with low confidence are counted and carry no p anywhere on the page.
+  net_html <- html_of(output[["networkPanel"]])
+  net_parts <- strsplit(net_html, '<div class="net-block">', fixed = TRUE)[[1]]
+  net_head <- gsub("<[^>]+>", " ", net_parts[1L])
+  net_blocks <- gsub("<[^>]+>", " ", net_parts[-1L])
+  low_block <- net_blocks[grepl("Stated with low confidence, not tested", net_blocks, fixed = TRUE)]
+  n_low <- sum(POOLED$class == "low_confidence")
+  n_tested <- sum(POOLED$display == "tested")
+  if (any(shows_number(net_blocks)) ||
+      length(low_block) != as.integer(n_low > 0L) ||
+      (n_low > 0L && lengths(regmatches(net_parts[-1L][grepl("Stated with low confidence, not tested",
+                                                           net_blocks, fixed = TRUE)],
+                                        gregexpr("<li>", net_parts[-1L][grepl("Stated with low confidence, not tested",
+                                                                               net_blocks, fixed = TRUE)],
+                                                 fixed = TRUE))) != n_low) ||
+      (n_low > 0L && !grepl("These rows enter no tested verdict", low_block, fixed = TRUE)))
+    stop("the network view prints a p for a link that is not tested, or drops a low-confidence row",
+         call. = FALSE)
+  if (n_tested > 0L &&
+      (!shows_number(net_head) ||
+         !grepl(sprintf("corrected for %d pooled test", POOLED$family_size[1L]), net_head, fixed = TRUE) ||
+         !all(vapply(NETWORK_LINES$tested, function(t) grepl(t$headline, net_head, fixed = TRUE), logical(1)))))
+    stop("the network view does not print the tested count with its p and family size", call. = FALSE)
+  if (!grepl("No weather driver leads at ", net_head, fixed = TRUE) ||
+      !grepl(PRIOR_TABLE_STATUS, net_head, fixed = TRUE) || causal_word(gsub("<[^>]+>", " ", net_html)))
+    stop("the network view lost its 'no weather driver' line or its not-a-fresh-test line", call. = FALSE)
+  cat(sprintf("[PASS] network view: %d tested with a p and the family size; %d low-confidence rows counted, no p\n",
+              n_tested, n_low))
+
+  # The all-sites grid: four kinds of empty cell, and a cell's tooltip carries r
+  # only where six or more year-pairs exist.
+  board <- html_of(output[["scoreboard"]])
+  board_cells <- regmatches(board, gregexpr('<td class="sb-cell[^>]*>', board))[[1]]
+  board_states <- sub('^<td class="sb-cell sb-clk st-([a-z_]+)".*$', "\\1", board_cells)
+  if (length(board_cells) != nrow(SITE_GRID) ||
+      !identical(sort(unname(table(board_states)[result_states[result_states %in% board_states]])),
+                 sort(unname(table(SITE_GRID$state)[result_states[result_states %in% board_states]]))) ||
+      any(shows_number(board_cells) != (board_states %in% result_states)) ||
+      !grepl("Four different kinds of empty cell", board, fixed = TRUE) ||
+      !grepl("never sorted or coloured by it", board, fixed = TRUE) || causal_word(gsub("<[^>]+>", " ", board)))
+    stop("the all-sites grid shows r in a cell without six year-pairs, or lost its legend", call. = FALSE)
+  cat(sprintf("[PASS] all-sites grid: %d cells, r in the tooltip of %d\n", length(board_cells),
+              sum(board_states %in% result_states)))
+
+  # About: the retired number is named once, and the pre-season window is described.
+  about_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", about_html))
+  about_required <- c(
+    "Until December 2026 this read 15 of 18 with NEON tower annual temperature.",
+    "The pre-season window ends in the month green-up usually falls at the site",
+    "computed in the Atlas",
+    "It cannot show that weather sets any of these numbers.",
+    "Rows stated with low confidence are shown as counts and are not tested.")
+  about_missing <- about_required[!vapply(about_required, grepl, logical(1), x = about_text, fixed = TRUE)]
+  if (length(about_missing) || causal_word(about_text) ||
+      lengths(regmatches(about_text, gregexpr("15 of 18", about_text, fixed = TRUE))) != 1L)
+    stop(sprintf("About tab omitted or repeated required sentence(s): %s",
+                 paste(about_missing, collapse = " | ")), call. = FALSE)
+  cat("[PASS] About names the retired 15 of 18 once and describes the pre-season window\n")
+
+  # Exports: every CSV handler writes a table that reads back with the rows of
+  # the table it exports, so no handler still reads the old pairing shape.
+  go(DEFAULT_SITE, "mammal_cpue")
+  read_export <- function(id) {
+    path <- output[[id]]
+    if (!is.character(path) || !file.exists(path) || file.info(path)$size < 1L)
+      stop(sprintf("%s did not write a file", id), call. = FALSE)
+    list(lines = readLines(path, warn = FALSE, encoding = "UTF-8"),
+         table = utils::read.csv(path, comment.char = "#", check.names = FALSE, stringsAsFactors = FALSE))
+  }
+  expect_rows <- c(
+    dlAnnual = nrow(site_annual(DEFAULT_SITE)),
+    dlLinks = nrow(site_links_cached(DEFAULT_SITE)),
+    dlPairs = sum(LINK_PAIRS$site == DEFAULT_SITE),
+    dlSuite = nrow(SUITE_LINKS), dlPooled = nrow(POOLED), dlPriors = nrow(PRIORS),
+    dlCodebook = nrow(CODEBOOK))
+  exports <- lapply(stats::setNames(names(expect_rows), names(expect_rows)), read_export)
+  wrong_rows <- names(expect_rows)[vapply(names(expect_rows), function(id)
+    nrow(exports[[id]]$table) != expect_rows[[id]], logical(1))]
+  if (length(wrong_rows))
+    stop(sprintf("export(s) with the wrong row count: %s", paste(wrong_rows, collapse = ", ")), call. = FALSE)
+  pooled_export <- exports$dlPooled
+  tested_export <- pooled_export$table[pooled_export$table$display == "tested", , drop = FALSE]
+  if (!all(c("p_sign", "p_holm", "family_size", "p_exploratory", "went_without_2020",
+             "voting_without_2020", "went_without_2020_2021") %in% names(pooled_export$table)) ||
+      !any(grepl("EXPLORATORY ONLY", pooled_export$lines, fixed = TRUE)) ||
+      !all(c("site", "response", "role", "driver", "lag", "tier", "n", "r", "p", "p_adj", "lo", "hi",
+             "r_detrended", "years") %in% names(exports$dlSuite$table)) ||
+      any(c("from", "to", "biome", "biome_class") %in%
+            unlist(lapply(exports, function(e) names(e$table)))) ||
+      (nrow(tested_export) > 0L && anyNA(tested_export$went_without_2020)) ||
+      !all(vapply(exports[c("dlLinks", "dlSuite", "dlPooled", "dlPairs")], function(e)
+        any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
+    stop("an export lost its stated-link columns, its exploratory label or its within-site note",
+         call. = FALSE)
+  report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
+  if (!any(grepl("^# Climate setting: ", report_lines)) ||
+      !any(grepl("## Stated links at this site", report_lines, fixed = TRUE)) ||
+      !any(grepl("July to September rain, the year before", report_lines, fixed = TRUE)) ||
+      any(causal_word(report_lines)))
+    stop("the site report CSV lost its climate setting or its stated links", call. = FALSE)
+  qc_report <- utils::read.csv(output[["dlQcReport"]], comment.char = "#", check.names = FALSE)
+  if (!nrow(qc_report)) stop("dlQcReport wrote no rows", call. = FALSE)
+  cat(sprintf("[PASS] %d CSV exports read back with the stated-link shape\n", length(exports) + 2L))
+
   session$setInputs(site = "WOOD")
   session$flushReact()
   wood <- output[["standingStock"]]
@@ -287,5 +508,5 @@ shiny::testServer(server, {
 })
 
 
-cat(sprintf("APP BOOT SMOKE PASSED: %d annual rows, %d registered associations.\n",
-            nrow(ANNUAL), nrow(PRIORS)))
+cat(sprintf("APP BOOT SMOKE PASSED: %d annual rows, %d stated links at %d sites, %d driver-table rows.\n",
+            nrow(ANNUAL), nrow(SUITE_LINKS), length(ALL_SITES), nrow(PRIORS)))

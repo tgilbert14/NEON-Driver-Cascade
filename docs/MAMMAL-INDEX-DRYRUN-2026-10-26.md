@@ -1,6 +1,7 @@
 # Small Mammal schema 2: month-adjusted catch index dry run (2026-10-26)
 
-Produced by `scripts/dryrun_mammal_index.R`, which reads three Small Mammal checkouts
+Produced by `scripts/dryrun_mammal_index.R` (removed in December 2026, when the Atlas stopped computing
+the small-mammal index and began reading the Small Mammal app's own feed), which read three Small Mammal checkouts
 from the command line through the production adapter in `R/source_adapters.R` and writes
 nothing under `data/`. Years are limited to the committed family's range
 (2013 to 2025); each site's monthly climatology uses every year its bundle carries, as the builder does.

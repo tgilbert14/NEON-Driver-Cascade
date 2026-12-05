@@ -92,56 +92,10 @@ site_label <- function(code) {
 }
 
 # ---------------------------------------------------------------------------
-# Descriptive site-group heuristic retained for display context.
-# IMPORTANT: this is NOT a measured climate/resource-limitation classification.
-# It is a reproducible keyword rule over the one-line site bio: bios containing
-# desert/sagebrush/semi-desert enter the internal "water-limited" group; every
-# other bio defaults to "temperature-limited". Those legacy keys are retained for
-# artifact compatibility. Current vote-eligible results are not conditioned on it.
-# Dry forests, semiarid grasslands, Mediterranean systems, and mixed sagebrush+
-# conifer sites can be misgrouped. The app and bundle disclose that sensitivity.
+# Each site's climate setting (and the drivers stated for it) comes from
+# data/climate.rds at build time and is stored in the bundle's site_meta. The
+# old keyword heuristic over the site bio (biome_class) was removed in December
+# 2026: it called every non-desert site "temperature-limited".
 # ---------------------------------------------------------------------------
-# fine biome label (for the picker / bios)
-biome_of <- function(code) {
-  b <- tolower(paste(site_bio(code) %||% "", code))
-  if (!nzchar(trimws(b))) return("other")
-  if (grepl("tundra|alpine|arctic", b)) "tundra/alpine"
-  else if (grepl("desert|sagebrush|semi-desert", b)) "desert/shrub"
-  else if (grepl("prairie|grassland|savanna|rangeland|steppe", b)) "grassland"
-  else if (grepl("dry forest", b)) "subtropical dry forest"
-  else if (grepl("forest|hardwood|pine|conifer|spruce|fir|woodland|oak|timber", b)) "forest"
-  else "other"
-}
-BIOME_CLASS_METHOD <- paste(
-  "keyword heuristic over site bio: desert|sagebrush|semi-desert -> water-limited;",
-  "all other sites -> temperature-limited; not a measured aridity or resource-limitation rule")
-
-# Legacy coarse keys retained as descriptive context. Treat them as heuristic
-# groups, not observed site properties; the current vote family applies to all sites.
-biome_class <- function(code) {
-  b <- tolower(paste(site_bio(code) %||% "", code))
-  if (grepl("desert|sagebrush|semi-desert", b)) "water-limited" else "temperature-limited"
-}
-biome_class_basis <- function(code) {
-  b <- tolower(site_bio(code) %||% "")
-  hits <- regmatches(b, gregexpr("desert|sagebrush|semi-desert", b, perl = TRUE))[[1]]
-  if (length(hits) && !identical(hits, ""))
-    sprintf("dryland keyword hit: %s", paste(unique(hits), collapse = ", "))
-  else
-    "default other-site group: no dryland keyword hit"
-}
-# short, human label for the hero band ("Sonoran desert", "temperate forest", ...)
-biome_label <- function(code) {
-  bo <- biome_of(code)
-  b  <- tolower(site_bio(code) %||% "")
-  if (grepl("sonoran", b)) "Sonoran desert"
-  else if (grepl("chihuahuan", b)) "Chihuahuan desert"
-  else if (grepl("great basin|sagebrush", b)) "Great Basin shrub-steppe"
-  else if (grepl("cold-desert|colorado plateau", b)) "cold-desert shrubland"
-  else switch(bo,
-    "forest" = "temperate/boreal forest", "grassland" = "grassland / prairie",
-    "tundra/alpine" = "tundra / alpine", "subtropical dry forest" = "subtropical dry forest",
-    "desert/shrub" = "desert / shrubland", "mixed ecosystem")
-}
 
 if (!exists("%||%")) `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a

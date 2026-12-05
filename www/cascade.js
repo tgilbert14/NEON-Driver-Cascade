@@ -191,10 +191,12 @@ document.addEventListener("keydown", function (event) {
 
 // ---- generated-output accessibility ------------------------------------------
 function cascadeCaptionFor(table) {
-  if (table.classList.contains("pairings-tbl")) return "Pairings at this site";
-  if (table.classList.contains("more-tbl")) return "More numbers for the selected pairing";
+  if (table.classList.contains("measures-tbl")) return "Yearly measures at this site and the weather driver stated for each";
+  if (table.classList.contains("clim-table")) return "Every driver stated for this measure at this site";
+  if (table.classList.contains("net-tbl")) return "Every measure, counted across sites";
+  if (table.classList.contains("priors-tbl")) return "The stated drivers, by climate setting and measure";
   if (table.classList.contains("sig-tbl")) return "Signals measured at the selected site";
-  if (table.classList.contains("sb-table")) return "Every site, every pairing";
+  if (table.classList.contains("sb-table")) return "Every site, every measure";
   return "NEON Cross-Product Response Atlas data table";
 }
 
@@ -220,26 +222,20 @@ function cascadeEnhanceTable(table) {
 
 function cascadeEnhanceScoreCell(cell) {
   if (!cell || cell.querySelector(".sb-cell-button")) return;
-  var text = cell.textContent.trim();
   var title = cell.getAttribute("title") || "Open detail";
-  // Label-in-name: the accessible name starts with the visible cell text.
-  var label = text ? text + ", " + title : title;
+  // Label-in-name: the accessible name starts with the cell's visible word. On
+  // phones the word is hidden and only the glyph shows, so the word is carried
+  // in data-word instead of being read from the rendered text.
+  var word = cell.getAttribute("data-word") || cell.textContent.trim();
   var button = document.createElement("button");
   button.type = "button";
   button.className = "sb-cell-button";
-  button.setAttribute("aria-label", label);
-  if (text) {
-    button.textContent = text;
-  } else {
-    // A blank cell means not testable: keep it blank on screen, named for readers.
-    var hidden = document.createElement("span");
-    hidden.className = "visually-hidden";
-    hidden.textContent = "not testable";
-    button.appendChild(hidden);
-  }
-  cell.textContent = "";
+  button.setAttribute("aria-label", word ? word + ", " + title : title);
+  // Move the glyph and the word into the button; every cell carries both.
+  while (cell.firstChild) button.appendChild(cell.firstChild);
   cell.removeAttribute("role");
   cell.removeAttribute("tabindex");
+  cell.removeAttribute("aria-label");
   cell.appendChild(button);
 }
 
@@ -380,7 +376,7 @@ window.addEventListener("resize", function () {
   window.__cascadeHeroTimer = setTimeout(cascadeHeroMoreSync, 150);
 });
 
-// ---- pin cards: a pinned site-year card on the One pairing scatter and the
+// ---- pin cards: a pinned site-year card on the One link scatter and the
 // timeline. Pattern ported from NEON-Mosquito-Pulse www/pincards.js@780d4c7:
 // the card HTML comes from the server (one per point, keyed by the point's
 // customdata), the leader line is anchored in DATA coordinates so it follows
@@ -536,7 +532,7 @@ window.addEventListener("resize", function () {
     setTimeout(function () { repositionAll(gd); }, 0);
   };
 
-  // Keyboard path: the One pairing year picker pins that year's card.
+  // Keyboard path: the One link year picker pins that year's card.
   document.addEventListener("change", function (e) {
     if (!e.target || e.target.id !== "scatterYearPick" || !e.target.value) return;
     var gd = document.getElementById("linkScatter");

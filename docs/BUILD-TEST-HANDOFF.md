@@ -1,10 +1,398 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-05 [Claude]: Atlas rework, phase B: the yearly numbers of four products come from the apps' own feeds (branch `effort/2026-12`)
+
+On phase A's tip `99f55b2` (draft PR #88), written 2026-12-05 14:15 MST. Classes: scientific-contract,
+Driver-impacting, suite-platform. **Still not releasable and must not merge.** The committed five-file
+family is phase A's, the manifest checksums of the changed deployed files are stale, and
+`rebuild-contracts` stays red until `regenerate-artifacts.yml` is dispatched and its family promoted.
+No artifact was committed from this Mac. Phases C and D and the owner's single approval come first in
+any case.
+
+- **Why.** At Santa Rita the Atlas read small mammals after July to September rain as r = +0.66 over 9
+  year-pairs ("no clear link"); the Small Mammal app reads +0.73 over 8 ("suggestive"). A control build,
+  phase A's code on the app's current commit, already read +0.73 over 8, so the gap came from the older
+  copy of the app's bundle the committed family was built from, not from the adapters. The Atlas now
+  reads the number each app publishes, and computes no yearly number of those four products.
+- **Changed: the feed.** `R/source_adapters.R` holds the contract `neon-annual-signals-v1`
+  (`CASCADE_FEED_*`), a validator that fails closed (`cascade_feed_problems()`,
+  `cascade_feed_validate()`, `cascade_feed_read()`), the registry of which feed signal is which yearly
+  measure (`CASCADE_FEED_REGISTRY`: 10 signals of 4 products) and the assembler that builds the analysis
+  table and `annual_long`. `ann_plant`, `ann_mammal`, `ann_bird`, `ann_mosq` and the mammal code are gone
+  (the file went from 1,400 to 1,248 lines); the green-up, beetle, vegetation and phenology adapters
+  stay. The source lock admits `data/annual_signals.rds`: a feed product archives that one file (mammal
+  also `data/env`), `meta$source_products` carries `input_kind`, and `meta$feeds`, `meta$feed_signals`
+  and `meta$feed_contract` record each feed's contract, release, data-through date and thin rule. A
+  feed's `data_through` may be a year, a month or a day; the release check accepts all three.
+- **Changed: the bundle.** Schema `2026-12-daymet-stated-links-feeds-v9`. New part `annual_long` (4,110
+  rows: every registered feed row for the 46 sites, thin years included). The analysis table holds a
+  thin year as NA with the feed's effort in `<measure>_effort`; sixteen of the Atlas's own support
+  columns (captures, trap-nights, tag and trap-event audit counts, point visits, bird counts, plant plot and
+  sampling-unit counts, the Hill q1 and q2 numbers, mosquito catch) are gone. `cascade_annual_long_problem()` checks at boot
+  that `annual_long` and the analysis table agree. The codebook quotes each feed's own sentences.
+- **Changed: what is ready.** `CASCADE_RESPONSES$ready` now holds only ground beetles.
+  `CASCADE_RESPONSE_HOLDS` holds plant species and introduced cover in the monsoon desert (SRER, JORN):
+  the Plant Diversity feed's `survey_month` is NA at every site on `master`, and the stated drivers
+  depend on which survey bout is kept. Plant species has no usual survey month in the Atlas, so a
+  same-year driver cannot pass eligibility rule (d) and those rows stay out of the count.
+- **Changed: pages.** A thin year is a hollow point on the timeline with its own pin card (the app's
+  value, effort and reason), and the line under the chart says what a hollow point is. The signal table
+  says where each number comes from and how many years are thin; About, the codebook and the "Years" row
+  say the same. "Not ready (not per effort)" is now "Not ready", because two reasons exist; the card
+  gives the reason, and the network note names both. The "Data through" line says which products state a
+  NEON release (the four feeds, `RELEASE-2026`) and which record none.
+- **Changed: one data check.** The unusual-year flag screened the Atlas's own pooled catch rate on a log
+  scale. The app's catch index is a difference from the site's usual and goes negative, so it is screened
+  on its own scale, and the flag text says which index is on which scale. (The "not ready" flag's title now
+  reads "yearly number", as the table does.) Base rate over eligible
+  site-years: small mammals 3.4% (12 site-years at 8 of 41 sites) against 3.7% (15 at 11 of 44) before;
+  mosquito activity 3.1% (11 at 10 of 44) against 2.2% (9 at 9 of 46); beetles and green-up unchanged
+  (4.0%, 4.5%). At SRER it now lists 2017 and 2022 (21.1 and 23.8 captures per 100 trap-nights above the
+  site's usual for the trapped months; 3,869.5 and 1,248.5 trap-nights; both enter the link): real booms, not
+  entry problems, and the flag exists so a person looks.
+- **Changed: gate and tests.** `scripts/check_coverage_regression.R` logic is untouched (comments
+  only). `scripts/test_coverage_regression.R` is re-keyed to the feed paths and gained a `data/env`
+  staleness case. `scripts/test_helpers.R` was rewritten around the feeds: validator mutations, the
+  registry oracle, thin handling, six named real site-years, the holds, and a source oracle that reads
+  the feeds with `readRDS` and compares. `scripts/smoke_app.R` gained the SRER plant hold and a KONZ
+  plant case. `DEPLOY.md` is re-keyed. `scripts/dryrun_mammal_index.R` is removed (its October numbers
+  stay in the doc, with a note); `scripts/report_mosq_effort_delta.R` reads the old and the new bundle
+  shape.
+- **Docs.** README (signal table, how it is built, release, refresh bullets, the SRER screenshot text),
+  `docs/METHODS.md` (a section on the feeds), the learning-loop register and one `LESSONS.md` line.
+
+**Measured (scratch build on this Mac: arm64, R 4.5.2; sibling commits as `meta$source_products` records
+them: mammal `85effcc`, plant `9fa6709`, bird `a9928fb`, mosquito `0eead2c`, the other three unchanged).**
+
+| Yearly measure | Site-years before (Atlas's own) | In the feed | Thin | Used in tests | Sites | Last year |
+| --- | --- | --- | --- | --- | --- | --- |
+| Small mammals | 410 | 410 | 46 (26 sites) | 364 | 46 | 2024 |
+| Plant species per m² | 430 | 438 | 62 (30 sites) | 376 | 46 | 2024 |
+| Introduced plant cover | 430 | 438 | 62 (30 sites) | 376 | 46 | 2024 |
+| Birds | 416 | 381 | 1 (STER) | 380 | 46 | 2025 before, 2024 now |
+| Mosquitoes | 413 | 413 | 47 (28 sites) | 366 | 46 | 2024 |
+
+Green-up (269 site-years at 40 sites), ground beetles (385 at 46) and weather (598 at 46) did not move.
+Mosquito species richness reaches 44 sites (46 before). The 43 provisional 2025 bird site-years are gone
+because the Breeding Birds feed ends on 2024-07-16.
+
+- **Within-site r, the old series against the new** (years both hold, sites with five or more): small
+  mammals median 0.96 (lowest 0.82, TALL; 41 sites), introduced cover 0.94 (lowest -0.35, JORN; 41),
+  birds 0.99 (lowest 0.55, WREF; 46), mosquito activity 0.99 (lowest 0.80, STEI; 44). Plant species
+  median 0.08 (46 sites), as it should be: a species total over the plots is not a species count per
+  1 m² quadrat.
+- **Six real site-years where old and new differ** (each is a test): SRER 2020 small mammals, old 26.0
+  per 100 trap-nights (178 captures over 684), new -7.26 on the app's month-adjusted scale and thin (one
+  trapped month, the app needs three); CLBJ 2022 plants, old 146 species over 4 plots, new 14.83 per m²
+  and thin (4 plots, the site's floor is 10); STER 2013 birds, 12 birds a count over 5 valid counts, thin
+  (the site's median is 18); JORN 2020 mosquitoes, thin (3 weeks sampled against a median of 10); WREF
+  2024 birds, old 9.31 (838 over 90 counts), new 6.66; CPER 2022 mosquitoes, old 3.15 per trap-night, new
+  6.38 per 24 trap-hours of field-season night effort (the pooled day-and-night rate beside it is a
+  different number and stays in `annual_long`).
+- **Santa Rita small mammals against the app.** Atlas: July to September rain the year before
+  (`precip_monsoon`, lag 1), 8 year-pairs, r = +0.73, p = 0.046, suggestive. The app's own
+  `climate_driver_test()` call on its feed, from a read-only checkout of the pinned commit: the same driver,
+  lag, pairs, r and tier. Across all 46 sites the two agree on driver, lag and pairs, and on r to two
+  places and tier at 44; SOAP (5 pairs) and TEAK (3) have under six pairs, where the Atlas shows no r
+  and the app prints -0.18 and -0.26.
+- **Pooled table.** Green-up 22 of 24 voting sites, exact one-sided p = 301/2^24, family of one: did not
+  move. The named links keep their sites (small mammals JORN, SRER; introduced cover MOAB, ONAQ;
+  mosquitoes JORN, SRER). The two sites swapped places for small mammals: SRER read no clear link (+0.66
+  over 9, p = 0.068) and reads suggestive now (+0.73 over 8, p = 0.046); JORN read suggestive (+0.74 over
+  9, p = 0.021) and reads no clear link now (+0.50 over 9, p = 0.184). Mosquitoes at SRER move from no
+  clear link (+0.54 over 9) to suggestive (+0.83 over 8, p = 0.029); JORN stays no clear link. Counted at
+  low confidence: small mammals 10 of 13 to 10
+  of 12, mosquito rain in the stated season 26 of 35 to 24 of 32, plant species 6 of 10 (new), introduced
+  cover in the monsoon desert 1 of 2 to held.
+- **Tiers over the 322 site-by-measure cells** (the main driver's row or the none row), before to after:
+  supported 2 to 2, suggestive 17 to 16, no clear link 79 to 86, too few years 8 to 14, none stated 193 to
+  193, not measured 5 to 5, not ready 18 to 6 (two beetle rows, two plant-species and two introduced-cover
+  rows at SRER and JORN).
+- **Gate dry run** (phase A's tip bundle against this build, `scripts/check_coverage_regression.R`
+  unchanged): REFUSE, four rows, no override rows added.
+
+| Product | Signal | Rule | Before | After | Why |
+| --- | --- | --- | --- | --- | --- |
+| mammal | mammal_cpue | site_years | 410 | 364 | 46 thin site-years left out of every test (11.2% drop) |
+| plant | plant_richness | site_years | 430 | 376 | 62 thin left out, 8 more years in the feed (12.6% drop) |
+| bird | bird_index | max_year | 2025 | 2024 | the feed ends 2024-07-16; the provisional 2025 is gone (site-years 416 to 380 is under the 10% rule) |
+| mosq | mosq_activity | site_years | 413 | 366 | 47 thin left out (11.4% drop) |
+
+- **Learned.**
+  - Check the old code on the new input before blaming the code. The control build is what showed the
+    +0.66 came from an older pin; the feed switch is still right (one number, one owner), but it did not
+    produce that gap.
+  - A thin-year rule the app applies moves 10 to 13% of the site-years of three products, so a feed
+    switch trips the gate's 10% rule honestly. The gate is not loosened; the approval is phase D's.
+  - The build-logic lineage hash covers `R/cascade_helpers.R`, so even a label edit there means
+    rebuilding the scratch family (the boot refuses a bundle built from other helper bytes).
+  - The suite method stores p to three places, so a link can store p = 0 and print "p under 0.001"
+    (CPER mosquitoes, 10 pairs, r = +0.75). The recompute test now allows that.
+  - `usual_month` is NA for plant species, which keeps lag-0 plant-species rows out of the count until
+    the feed's survey month is read. The two moderate-confidence rows (MOAB, ONAQ) show a result on their
+    site pages and sit in the network's "Not ready" block, which now says so.
+  - A feed's `survey_month` attribute exists but is NA at every site on `master`; the December review
+    branch of Plant Diversity is meant to fill it.
+- **Test process (scratch build, this Mac, after the last code edit).** Stages 1 to 3 build the family
+  from the siblings' committed feeds; stage 4 `test_helpers.R` with siblings: 260 passed, 0 failed, 1
+  skipped (the Vegetation v2 real-bundle spot checks: the build did not read that contract); stage 8
+  `smoke_app.R` passed (598 annual rows, 337 stated links at 46 sites). `ci.yml`'s `rebuild-contracts`
+  commands against the scratch build, as `ci_local_b.sh` ran them: parse and boot, `node --check www/cascade.js`, `check_cover.sh`, `test_trusted_publish.py`,
+  `workflow_guard.R self-test`, `test_helpers.R` (without siblings, so its source recomputation skips),
+  `test_manifest_compare.R` and `test_coverage_regression.R` pass, and `workflow_guard.R source-lock` lists the
+  seven new pins. `test_suite_synthesis.R` and `verify_manifest.R` fail, as expected until the family is
+  promoted: the compatibility table's `current_driver_pin` rows hold the old commits, and the committed
+  manifest holds the old checksums of `global.R`, `server.R` and `R/cascade_helpers.R`.
+- **Evidence invalidated.** Phase A's measured numbers for these four products (the coverage table, SRER
+  +0.66 over 9, the tier counts 17, 79, 8 and 18, and its "Differences from the design" paragraph on
+  SRER) are superseded by the tables above. `shots/drivers/atlas/` shows phase A; `shots/drivers/atlas-b/`
+  shows this build. The README screenshots were retaken from this scratch build and must be retaken again
+  from the promoted family.
+- **Artifacts.** None committed. `data/cascade.rds`, `search_index.rds`, `cascade_meta.rds`, the codebook
+  and `manifest.json` are still phase A's. The deploy checksums of `global.R`, `server.R` and
+  `R/cascade_helpers.R` are stale in the committed manifest until CI regenerates it.
+- **Failure and cleanup.** `rebuild_all.R` still stops on this Mac at the manifest policy (stage 5), so
+  every build above ran in a scratch copy with the repo's own stage scripts. The app ran on port 7420 and
+  was stopped; nothing else was started. No workflow was dispatched, PR #86, the overrides file and the
+  approval columns were not touched.
+- **Residual risk.**
+  - The first `regenerate-artifacts.yml` dispatch must use `siblings: current`: `pinned` reads the commits
+    recorded in the committed family, which predate the feeds. If a sibling moves before the dispatch, the
+    counts above move with it, and the override template the gate prints carries identities that go stale.
+  - `scripts/test_suite_synthesis.R` fails until `docs/driver-v2-compatibility.csv` carries the new
+    family's commits (`current_driver_pin` and the `pin_state` counts). Left alone on purpose: the pins
+    are known only after the CI build, and a pin_state is an audit judgement.
+  - The gate's "results changed" section still looks for the pre-rework columns and prints nothing
+    (phase C).
+  - `metafor` is still installed by four rebuild jobs and the phenology seal jobs, and nothing in the Atlas
+    code calls it (the tests assert it is not loaded). Left in place: the sealed inventory and the
+    package-resolution cache key depend on it. Removing it is the lead's call.
+  - Plant species keeps its old key `plant_richness`; the rename to `plant_richness_m2` is a phase C map.
+  - Thin years are hollow only on the timeline. The scatter and its pin cards do not show them yet.
+- **Next action.** The lead dispatches `regenerate-artifacts.yml` with `siblings: current`, promotes the
+  family, regenerates the manifest on CI, then updates `docs/driver-v2-compatibility.csv`, retakes the
+  README screenshots and puts the four refused rows to the owner (phase D).
+
+## 2026-12-05 [Claude]: Atlas rework, phase A, finish, check and draft pull request (branch `effort/2026-12`)
+
+A third session took over the uncommitted work described in the entry below, checked it, and made the
+commits, the push and the draft pull request. No method, number or page wording changed. The branch is
+still not releasable and must not merge (see the entry below).
+
+- **Checked, not changed.**
+  - The four climate files are byte-identical to the suite release (md5 as listed below); nothing here
+    edits them.
+  - Headline numbers recounted from the scratch bundle's year-pairs and `data/climate.rds` without the
+    builder's helpers: SRER small mammals r = +0.6606 over 9 year-pairs (stored +0.66, p = 0.068);
+    green-up 22 of 24 voting sites, exact one-sided p = 1.794e-05 = 301/2^24, against GRSM and NIWO; no
+    r on any row under six year-pairs (105 of 337 rows carry one); weather site-years as listed below;
+    the 42 non-weather annual columns equal the committed bundle's (largest difference 1.5e-8). Nothing
+    was adjusted toward the design's numbers.
+  - `scripts/rebuild_all.R` in a scratch copy of this worktree: stages 1 to 4 pass (262 checks, 0
+    failed, 1 skipped) and stage 5 stops at `validate_manifest_policy()`, as below.
+  - The commands of `ci.yml`'s first step, in the scratch stage after the last edit: parse and boot,
+    `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+    `test_helpers.R` (194 pass, 1 skip without siblings), `test_suite_synthesis.R`,
+    `test_manifest_compare.R`, `test_coverage_regression.R` and the source lock (7 lines) all rc 0;
+    `verify_manifest.R` rc 1 (local package versions, as on `master`). In a copy of the branch head,
+    which holds the old committed family, the parse and boot step stops at the deploy checksums and the
+    two test scripts at the old bundle's missing keys: by design until the family is regenerated. The
+    other `ci.yml` jobs (Discharge, Inverts authority, Seal-1, Seal-2) were not run here. A search of
+    `ci.yml` and of the scripts they run found no read of this branch's changed files: the seals hash
+    the five blobs at `SEAL_FAMILY_SHA` and only need the working-tree copies to exist.
+  - Screenshots in `shots/drivers/atlas/` (SRER, HARV, KONZ, TEAK, the network view, About; 1440 and
+    390 px) were read one by one: nothing clipped, year labels apart, no sideways scroll, no console
+    errors.
+- **Changed.** A comment in `scripts/build_cascade.R` still named `site_links()`, which is gone; it now
+  describes the stated-link join and the count across sites. `www/cascade.css` lost the `.biome-tag`
+  rules and the comment that named them (no markup used the class). Both files are build or deploy
+  inputs, so the scratch stage was rebuilt after the edit. The line below that said unmodified `master`
+  stops at stage 5 was corrected: it stops at stage 4 on this Mac.
+- **Still for the lead:** the decisions listed under "Not done", "Learned" and "Differences from the
+  design" below, and the cover page text.
+
+## 2026-12-05 [Claude]: Atlas rework, phase A: stated links from the suite's climate method on Daymet weather (branch `effort/2026-12`)
+
+On `master` `77068b8`, written 2026-12-05 11:30 MST. Classes: scientific-contract, Driver-impacting,
+suite-platform. **This branch is not releasable and must not merge.** It changes every build input and
+the bundle schema, and the committed five-file family is still the old one, so the app refuses to boot
+from this branch head and `ci.yml` fails at its first step until the family is regenerated on the CI
+runner (see "Not done"). Phases B to D and the owner's single approval come first in any case.
+
+- **Changed: the Atlas holds no driver list and scans no correlation.** Gone: the `priors` tribble, the
+  twelve fixed pairings, the circular-shift null, the block bootstrap, the Holm and FDR family over
+  pairings, `biome_class` and its keyword test, `pulse_paths()` and the REML companion.
+  `scripts/build_cascade.R` calls `climate_driver_test()` from the suite's `R/climate.R` once per site
+  and yearly measure with the series the adapters produce today, and stores what it returns. The app
+  never runs `R/climate.R`; it prints the stored rows and the stored `climate_card_lines()` wording.
+- **Changed: weather is Daymet.** Every weather signal comes from `data/climate.rds` (Daymet v4 R1,
+  1991 to 2025, the pixel at the site coordinates). The Small Mammal `data/env` overlays are read only
+  for the fruiting peak. Site-years with a value (sites), before to after: annual rain 108 (18) to 598
+  (46); annual temperature 326 (44) to 598 (46); March to May temperature 351 (45) to 598 (46); October
+  to March rain 119 (18) to 598 (46); July to September rain 148 (19) to 598 (46). New and complete at
+  46 sites: `temp_preseason`, `precip_cool`, `precip_gs`, `temp_summer`, `precip_wet_trop`,
+  `swe_max_mm`; `melt_doy` has 239 site-years at 19 sites. The five `*_n_months` columns are gone.
+- **Changed: bundle shape.** Schema `2026-12-daymet-stated-links-v8`, search index
+  `2026-12-stated-links-search-v5`, companion `2026-12-stated-link-companion-v5`, tier rule
+  `2026-12-suite-climate-evidence-tier-v1`. `data/cascade.rds` is `list(annual, signals, priors,
+  settings, codebook, suite_links, pooled, response_summary, cards, link_pairs, site_meta, meta)`.
+  `suite_links` is keyed by site, response, role, driver and lag and carries tier, pairs (`n`), `r`,
+  `p`, `p_adj`, `lo`, `hi`, `r_detrended` and the years. `pooled` is the count across sites.
+  `data/cascade_meta.rds` holds the leave-years-out counts for tested links and no pooled r; the build
+  loads no meta-analysis package (`ci.yml` still installs `metafor`; no workflow was edited).
+- **Changed: four files copied byte for byte from the suite's climate release**: `R/climate.R` (md5
+  `969b6ac65549e6843dacb51fe1747588`), `data/climate.rds` (`7996ccc3a5c60d351502d88b960cac1c`),
+  `data/driver_priors.csv` (`fbe7a486cdfa6de7ff5a74a4c9256d55`), `scripts/test_climate.R`
+  (`e1dcc14c1e58862348b3366a9162d6ff`). They are build inputs, not deployed: `scripts/rebuild_all.R`
+  snapshots them, the bundle records them in `meta$local_build_inputs`, the boot check compares them
+  when they sit beside the app, `.rscignore` lists them, and the deploy surface stays twelve files.
+  `scripts/test_helpers.R` runs `scripts/test_climate.R` as a child process (28 checks). Do not edit
+  the four files here; a change belongs in the suite release.
+- **Changed: pages.** **This site** opens with the climate setting and one row per yearly measure
+  (expected main driver, record, result, or "No weather driver stated" with its reason). **One link**
+  shows the stored card lines and the year-pairs. **All sites** shows the count across sites, then
+  every site against seven measures, ordered by climate setting and never by r. **About** carries the
+  retired-number sentence and the pre-season window sentence. Checks in `global.R`, `cascade_qc()`, the
+  search index, the PDF report and every export read the new keys only.
+- **Measured (a build of this branch on this Mac: arm64, R 4.5.2, pinned siblings of 2026-07-03; not
+  canonical bytes).** 598 annual rows (46 sites by 2013 to 2025, each now with weather; 510 rows
+  before); 84 driver-table rows (30 lead, 7 second, 47 none); 337 `suite_links` rows (129
+  lead, 15 second, 193 none; 552 pairing rows before); 13 `pooled` rows; 943 year-pair rows. All 42
+  non-weather annual columns equal the committed bundle's within 1e-9 relative (largest absolute
+  difference 1.5e-8): the yearly product numbers did not move.
+  - **Tested across sites, one link:** green-up came earlier after a warmer pre-season at 22 of 24
+    voting sites (33 stated, 28 measured, 4 under six year-pairs); exact one-sided sign test p =
+    301/2^24 = 1.79e-05, Holm the same in a family of one; 22 of 24 with the trend removed; 10 of 11
+    NEON domains; the other way at GRSM (r = +0.01) and NIWO. With 2020 left out 22 of 24; with 2020
+    and 2021 left out 14 of 17. Before: annual temperature to green-up 15 of 18 (p 0.0038, Holm
+    0.0075), March to May temperature 8 of 18 (p 0.76).
+  - **Named by site (two voting sites each):** small mammals after a wetter July to September (JORN
+    suggestive, SRER no clear link); introduced cover with a wetter October to May (MOAB, ONAQ);
+    mosquitoes with a wetter July to September (JORN, SRER).
+  - **Stated with low confidence, counted, no p on the page:** small mammals 10 of 13; green-up 5 of
+    7; mosquitoes with a warmer June to August 5 of 6; mosquitoes with rain in the stated season 26 of
+    35; birds 2 of 5; introduced cover in the monsoon desert 1 of 2; plant species (12 sites) and
+    ground beetles (2 sites) not readable.
+  - **Lead or none, by measure (46 sites each):** small mammals: none stated 30, no clear link 11,
+    suggestive 3, supported 1, too few 1. Green-up: no clear link 25, suggestive 6, too few 6, not
+    measured 5, none 4. Plant species: none 30, not ready 16. Introduced cover: none 42, no clear link
+    4. Ground beetles: none 44, not ready 2. Mosquitoes: no clear link 34, suggestive 8, none 2,
+    supported 1, too few 1. Birds: none 41, no clear link 5.
+  - **SRER small mammals:** expected main driver July to September rain the year before; 9 year-pairs
+    (response years 2016 to 2024), r = +0.66, p = 0.068, "No clear link". The retired pairing read r =
+    +0.72 over 7 years on the NEON gauge. The design's r = +0.73 over 8 pairs is the Small Mammal
+    explorer's month-adjusted series with thin 2020 left out, which this phase does not read; it is
+    not reproduced here and nothing was tuned toward it. With response year 2020 left out the Atlas's
+    series gives +0.65 over 8.
+  - **QC flags across 46 sites (sites where each fires):** `greenup_composition_exclusions` 46,
+    `greenup_censor_burden` 44, `greenup_interval_width_jump` 37, `unusual_year` 29,
+    `greenup_wide_intervals` 16, `lead_not_ready` 16, `greenup_thin` 9,
+    `greenup_wide_typical_intervals` 7, `greenup_absent` 6, `lead_too_few` 6, `weather_after_record`
+    0 (a fixture proves it can fire). No flag is high. The two green-up flags that fire at 44 and 46
+    sites do not separate sites; they are unchanged from `master`.
+- **Learned.**
+  - `scripts/rebuild_all.R` cannot finish on macOS: stage 5 stops at `validate_manifest_policy()`
+    ("RemotePkgPlatform is invalid or untrusted: R6"), because `scripts/manifest_policy.R` admits only
+    the Ubuntu 24.04 Posit Package Manager builds. This branch does not change that policy, so `master`
+    would stop there too; on this Mac it stops one stage earlier, at the tie fixture in
+    `scripts/test_helpers.R` noted below. That check is fail-closed and was left alone.
+  - The retired NEON tower and gauge series and Daymet are not the same record. Over shared
+    site-years the within-site correlation between them has a median of 0.74 for July to September
+    rain (19 sites; lowest -0.15 at SJER) and 0.82 for October to March rain (18 sites; lowest -0.07
+    at TOOL). At SRER the gauge read 164 mm for July to September 2020 and Daymet reads 24 mm. A
+    before and after r is therefore not one test with more years.
+  - Under the suite tier rule a lead stated with low confidence can reach "Supported at this site".
+    Two rows do: CPER mosquitoes with April to September rain (r = +0.63, 11 pairs, p = 0.002) and
+    STER small mammals after April to September rain the year before (r = +0.77, 11 pairs, p = 0.004).
+    The page tags both "(low confidence)".
+  - The suite method stores r to two decimals and p to three, and a vote reads the sign of the stored
+    r, so |r| under 0.005 abstains. GRSM's green-up vote against rests on r = +0.0126.
+  - `climate_card_lines()` writes "P = 0.014." with a capital P where a card has one driver (KONZ small
+    mammals). Shown as stored; the fix belongs in the suite release.
+  - Unmodified `master`'s `scripts/test_helpers.R` fails on arm64 at the tie fixture noted in the
+    polish entry. That fixture went with the retired null, and the new suite passes on arm64.
+- **Tests (new contract, in the repo's own scripts).** `scripts/test_suite_synthesis.R` pins: SRER
+  small mammals name July to September rain the year before, and no temperature window; HARV small
+  mammals state no weather driver; no r or p under six year-pairs; the pooled green-up count 22 of 24,
+  its family size 1 and its exact p; eight low-confidence rows with no tested p.
+  `scripts/test_helpers.R` pins the readiness switches and the rule (d) months and adds invariants and
+  independent oracles: every row the driver table states for a site's setting and no other; the
+  year-pairs recomputed from the annual table and the climate bundle; r, the interval and the detrended
+  r recomputed from the year-pairs; every tier against the suite rule; votes, the exact sign test and
+  Holm recounted without the builder's helpers; eligibility rules (a) to (d) per row and rule (e), five
+  voting sites, per link; the fixed weather windows recomputed from Daymet's monthly table; and the
+  suite method re-run at 14 sites to confirm the stored numbers are its own. `scripts/smoke_app.R` reads
+  the rendered pages through `shiny::testServer`: 322 rows and cards, a number on 98, points only under
+  six year-pairs, one tested link with a p and its family size, eight low-confidence rows with no p,
+  the retired 15 of 18 named once, nine CSV exports read back, and no "drives", "causes" or "explains".
+  Bundle mutations (21 runs) and page mutations (6 runs) on scratch copies were each stopped by a
+  content check.
+- **Evidence (scratch build, this Mac, 2026-12-05; commands as `ci.yml` runs them).**
+  - In a scratch stage holding this branch's code, the artifacts its own writers built there and a
+    scratch checksum refresh of a copy of the committed manifest: parse and `source()` of `global.R`,
+    `ui.R`, `server.R` rc 0; `node --check www/cascade.js` rc 0; `scripts/check_cover.sh` rc 0;
+    `scripts/test_trusted_publish.py` rc 0; `scripts/workflow_guard.R self-test` rc 0;
+    `scripts/test_helpers.R` rc 0 (194 pass, 1 skip without siblings; 262 pass, 1 skip with them);
+    `scripts/test_suite_synthesis.R` rc 0; `scripts/test_manifest_compare.R` rc 0;
+    `scripts/test_coverage_regression.R` rc 0 (88 checks); source-lock rc 0 with 7 lines;
+    `scripts/test_boot_integrity.R` rc 0; `scripts/smoke_app.R` rc 0 (16 checks);
+    `scripts/check_coverage_regression.R` against the committed bundle rc 0 (products unchanged, five
+    weather signals rise). `scripts/verify_manifest.R` rc 1 on this Mac and on unmodified `master`
+    alike: local package versions differ from the manifest's (bslib, curl, data.table, plotly,
+    stringi).
+  - In this worktree at the branch head: the parse and boot step, `scripts/test_helpers.R`,
+    `scripts/test_suite_synthesis.R`, the boot-integrity and smoke checks fail by design against the
+    committed old-schema family, and `scripts/rebuild_all.R` stops at stage 5 as above.
+  - Browser (Playwright, Chromium, port 7420, the scratch stage app): SRER, HARV, KONZ and TEAK at
+    1440 and 390 px, the first screen, one link and the network view. No sideways scroll, no console
+    or network errors, no zero-width widgets, no overlapping year labels on any scatter (9 at SRER, 10
+    at KONZ, 5 at TEAK, where no line is drawn and the note reads six are needed).
+- **Not done.**
+  - **The canonical family.** No artifact was written in this worktree. Dispatch
+    `regenerate-artifacts.yml` on `effort/2026-12` with `siblings: pinned`, then promote the five files
+    from its `cascade-regenerated-pinned-<sha>` artifact onto the branch. Re-read every count above
+    from that family: a p in its third decimal can differ between platforms.
+  - **README screenshots** were retaken from the scratch build. Retake them after the canonical family
+    lands, and again when phase B changes the small-mammal series.
+  - **The cover page still describes the retired method**: `docs/index.html:9` (the description meta),
+    `:429` to `:431` and the "How the numbers are checked" fold at `:461` to `:474` (twelve pairings, a
+    shift test, a block bootstrap, two pooled pairings). It must change before this branch merges.
+    Proposed, not applied: "A few years of data can look patterned by chance. Each site has a climate
+    setting, set by rule from its 1991 to 2020 weather, and a table written in advance names the
+    weather expected to matter for each yearly measure in that setting, or says that none is expected.
+    The atlas tests only those stated links. It needs six year-pairs before it reads a direction, and
+    each link gets a shuffle test. Across sites each site has one vote: did its record go the stated
+    way. A count is tested only where five or more sites vote, and it is shown again with long-term
+    trends removed, by NEON region and with the thinly sampled years left out. The table was written by
+    people who had already seen earlier results from these sites, so this is exploratory work, not a
+    fresh test."
+  - **The coverage gate** passes on this transition, but `scripts/check_coverage_regression.R` still
+    lists five weather signals, keys them to the Small Mammal sibling identity, and its report-only
+    "Result changes" section cannot read the new `suite_links` and `pooled` shapes ("No site-pairing
+    comparison"). `DEPLOY.md:43` describes that section. Phase C.
+  - **Out of this phase and untouched:** sibling feeds and the registry (B); vegetation from the site
+    index, the gate and the ladder (C); the approval request (D); resource signals (E);
+    `data/coverage-overrides.tsv`; pull request 86; `docs/driver-v2-compatibility.csv`;
+    `docs/project-status.md`; `prototypes/site-explorer/export_data.py`, which reads the old bundle
+    shape and sits outside every gate.
+  - **Not built:** "Explore other timings" on the link view. Thin years are not marked or left out at
+    one site; every year with a value enters the test, and the page says so.
+- **Differences from the design, reported and not tuned.** SRER small mammals: +0.66 over 9 pairs here
+  against the design's +0.73 over 8 (feed series, phase B). Low-confidence counts: small mammals 10 of
+  13 against 10 of 12; mosquitoes with rain 26 of 35 plus 5 of 6 for summer temperature against 25 of
+  34. Years left out, 2020 and 2021: 14 of 17 under the six-pair rule against 20 of 24. All 16
+  plant-species rows and both beetle rows are held "not ready", not only the monsoon-desert plant row.
+  Design section 1 mocks a count sentence for links with two voting sites; section 4 names them by
+  site with no count, and section 4 was built.
+- **Next action:** the lead dispatches `regenerate-artifacts.yml` (`siblings: pinned`) on
+  `effort/2026-12`, promotes the family, re-reads the counts from it, and starts phase B (sibling feeds
+  and the registry) on top of this branch.
 
 ## 2026-12-04 [Claude]: coverage gate keys overrides to sibling data, watches seasonal rain, lists result changes (branch `gate/override-keys-and-seasonal-rain`)
 

@@ -24,6 +24,12 @@
 #   Boundary rule: a drop is refused only when (baseline - candidate) * 10 >
 #   baseline, in exact integer arithmetic. An exact 10% drop passes; 10.1%
 #   refuses. Any rise, and any unchanged count, passes.
+#   Small mammals, plants, birds and mosquitoes are each product app's own
+#   yearly number, read from its feed (data/annual_signals.rds). A year the
+#   app marks thin is NA in the analysis table, so it is not a finite site-year
+#   here; it stays in annual_long, which this gate does not count. A switch
+#   from the Atlas's own series to a feed can therefore lower a count, and a
+#   lowered count past 10% is refused like any other.
 #
 #   Vegetation parity rules, per site in site_meta (both sides finite unless said):
 #     veg_ba_ha    |candidate - baseline| > 15% of |baseline| (either direction)
@@ -59,9 +65,11 @@
 #                  "relative_path<TAB>md5<TAB>bytes", one per input the build
 #                  recorded for that sibling in meta$source_inputs, sorted in
 #                  C-locale byte order, each line ending in a newline. Those
-#                  inputs are every file the build reads from a sibling: its
-#                  data/sites/*.rds, plus data/env/*.rds for Small Mammal (the
-#                  build's git-archive snapshot holds nothing else). veg keys
+#                  inputs are every file the build reads from a sibling: for
+#                  small mammals, plants, birds and mosquitoes its feed file
+#                  data/annual_signals.rds (plus data/env/*.rds for Small
+#                  Mammal), for the others its data/sites/*.rds (the build's
+#                  git-archive snapshot holds nothing else). veg keys
 #                  to the vegetation sibling; climate keys to the Small Mammal
 #                  sibling, because the climate overlays ride in its data/env,
 #                  so climate and mammal rows share one identity and a change
@@ -79,7 +87,7 @@
 # merge that leaves every recorded input byte-identical (docs, code, index
 # files) keeps the identity, so the row still applies. A row whose
 # data_identity differs from the candidate's, or whose key matches but whose
-# values differ (for example after an adapter change on the same sibling
+# values differ (for example after a reader change on the same sibling
 # data), is STALE and bypasses nothing, so an approval covers only the
 # transition a reviewer saw, on the data it saw. Any malformed row (including
 # an empty or unparsable value for a numeric rule), a missing or unknown

@@ -3,6 +3,9 @@
 # manifest checksum map, CI, publisher, and app-boot guard are the runtime contract.
 scripts/
 R/source_adapters.R
+R/climate.R
+data/climate.rds
+data/driver_priors.csv
 data/coverage-overrides.tsv
 README.md
 DEPLOY.md

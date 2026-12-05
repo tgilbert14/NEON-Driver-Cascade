@@ -56,12 +56,15 @@ SIGNALS <- c("mammal_cpue", "plant_richness", "bird_index", "greenup_doy",
              "mosq_activity", "beetle_activity", "temp", "precip", "temp_spring",
              "precip_winter", "precip_monsoon")
 
-# Recorded sibling inputs as the build writes meta$source_inputs: two site
-# bundles per sibling, plus two climate overlays for Small Mammal.
+# Recorded sibling inputs as the build writes meta$source_inputs: the feed file
+# for small mammals, plants, birds and mosquitoes (plus two climate overlays for
+# Small Mammal), and two site bundles for each of the other siblings.
+FEED_PRODUCTS <- c("mammal", "plant", "bird", "mosq")
 make_inputs <- function() {
   do.call(rbind, lapply(names(COMMITS), function(p) {
-    paths <- c(sprintf("data/sites/%s.rds", SITES[1:2]),
-               if (p == "mammal") sprintf("data/env/%s.rds", SITES[1:2]))
+    paths <- if (p %in% FEED_PRODUCTS) c("data/annual_signals.rds",
+                                         if (p == "mammal") sprintf("data/env/%s.rds", SITES[1:2]))
+             else sprintf("data/sites/%s.rds", SITES[1:2])
     data.frame(product = p, relative_path = paths,
                md5 = paste0(strrep(substr(COMMITS[[p]], 1, 1), 31), seq_along(paths)),
                bytes = 1000 + seq_along(paths), stringsAsFactors = FALSE)
@@ -105,7 +108,7 @@ set_commit <- function(b, sibling, commit) {
   b$meta$source_products$commit[b$meta$source_products$product == sibling] <- commit
   b
 }
-touch_input <- function(b, sibling, root = "data/sites") {
+touch_input <- function(b, sibling, root = if (sibling %in% FEED_PRODUCTS) "data/annual_signals.rds" else "data/sites") {
   si <- b$meta$source_inputs
   i <- which(si$product == sibling & startsWith(si$relative_path, root))[1]
   si$md5[i] <- strrep("f", 32)
@@ -325,10 +328,14 @@ r <- run_gate(BASE, PRECIP_WINTER_DROP, "--overrides",
               write_overrides(list(climate_row(id = IDS[["plant"]]))))
 check(r$status == 1L && has(r, "STALE (data identity differs"),
       "a climate row keyed to another sibling is stale", final_line(r))
-b <- touch_input(blank_rows(make_bundle(), "precip_winter", 101L), "mammal", "data/sites")
+b <- touch_input(blank_rows(make_bundle(), "precip_winter", 101L), "mammal")
 r <- run_gate(BASE, save_candidate(b), "--overrides", write_overrides(list(climate_row())))
 check(r$status == 1L && has(r, "STALE (data identity differs"),
-      "a Small Mammal site-bundle change stales a climate row", final_line(r))
+      "a Small Mammal feed change stales a climate row", final_line(r))
+b <- touch_input(blank_rows(make_bundle(), "precip_winter", 101L), "mammal", "data/env")
+r <- run_gate(BASE, save_candidate(b), "--overrides", write_overrides(list(climate_row())))
+check(r$status == 1L && has(r, "STALE (data identity differs"),
+      "a Small Mammal climate-overlay change stales a climate row", final_line(r))
 
 # Two climate signals refuse the same rule with the same values: the signal
 # column keeps their template rows and approvals apart.
@@ -442,8 +449,10 @@ check(r$status == 1L && has(r, "STALE (values differ"),
       "product_absent override with candidate 0 instead of NA is stale", final_line(r))
 
 r <- run_gate(BASE, BASE, "--overrides", file.path(ROOT, "data", "coverage-overrides.tsv"))
-check(r$status == 0L && has(r, "No override rows."),
-      "committed overrides file is header-only and valid", final_line(r))
+# The committed file is the header alone, or rows the gate can read. Rows that match nothing in
+# this synthetic comparison are reported and bypass nothing; a malformed file would exit 2.
+check(r$status == 0L,
+      "committed overrides file is valid", final_line(r))
 
 # ---- malformed input -> exit 2 ---------------------------------------------------------
 malformed <- list(
