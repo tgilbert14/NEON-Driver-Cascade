@@ -1,4 +1,4 @@
-<!-- playbook-version: 2026-10-22 -->
+<!-- playbook-version: 2026-12-04 -->
 # The NEONize Playbook
 
 **How to build or remake a trustworthy NEON data-product app.**
@@ -57,10 +57,10 @@ not" note instead.
 - Copy voice on covers, share cards and in-app copy: plain words a non-expert follows; say what NEON is; no em dashes; no sales pitch (price, access, ease); no hype adjectives; no sincerity labels ("honest", "real data"); never state what the reader can already see.
 - No visible "illustration" badge on poster art; the art's status lives in alt text and the image provenance record.
 
-These three bullets are copied verbatim into every app's pointer stub (§8). Enforcement: `post_deploy_smoke`
-asserts the landing view loads SRER; TG-Data-Apps `node .claude/scripts/cringe-scan.mjs` runs over `docs/`
-and the R UI strings before merge; the suite lint fails on an em dash in cover text, `<title>`, share cards
-and UI string literals. A gate that requires an em dash is a bug.
+These three bullets are copied verbatim into every app's pointer stub (§8). Enforcement: `live` (through `ci/live.sh`)
+asserts the landing view loads SRER; TG-Data-Apps `node .claude/scripts/cringe-scan.mjs` runs over `docs/` and the R
+UI strings before merge; the suite lint fails on an em dash in cover text, `<title>`, share cards and UI string
+literals. A gate that requires an em dash is a bug.
 
 ### Other settled owner decisions (never reopen in a PR)
 
@@ -511,8 +511,8 @@ app, metric, effect, prior, vote or Atlas rebuild. Worked example: `docs/DISCHAR
   change regenerates identity, passes the clean validator and becomes a newly reviewed candidate. Its
   playbook stub is written once and left stable for that reason.
 - **A semantic marker proves the app family, not the deployed revision.** Derive a runtime receipt from
-  the sorted checksums of the runtime allowlist, emit it with the ready marker, and make the post-deploy
-  smoke recompute and require that exact value (Water Chemistry showed a constant marker and HTTP 200
+  the sorted checksums of the runtime allowlist, emit it with the ready marker, and make `ci/live.sh`
+  recompute and require that exact value (Water Chemistry showed a constant marker and HTTP 200
   alongside a stale Connect publication).
 - **Release recovery and data refresh are separate authority changes.** Restore a failed deployment
   against one reviewed package graph and prove a clean cold start, exact runtime identity and semantic
@@ -720,36 +720,35 @@ from source** on its jammy image (**system GDAL 3.4.1**); RSPM binaries are not 
 
 **Redeploy discipline (every app change).**
 1. **Every change to a file in the manifest's `files` list** (anything in `R/`, `ui.R`, `server.R`,
-   `global.R`, `www/`, `data/`) changes its checksum, so the manifest is regenerated in the same PR. A package
-   change additionally needs the closure check in step 3.
-2. Regenerate from a CLEAN, fully committed tree (`writeManifest()` scans the filesystem):
-   `Rscript scripts/write_manifest.R`. With no local pinned R, use the repo's manual
-   `.github/workflows/regenerate-manifest.yml` or the validated CI artifact.
-3. Verify before commit: it parses; it is lean (`neonUtilities` and `arrow` absent); `terra` is 1.8-50
-   wherever the leaflet chain is present; the new package is present; `plotly` implies `data.table`.
-4. Commit the validator-produced manifest in the same PR as the code; merge only after the exact candidate
-   passes every release gate.
-5. After the merge, `post_deploy_smoke` reads the app's runtime receipt and requires it to equal the merged
-   HEAD. A failed publish leaves the previous build serving, so "the app still loads" is not proof.
+   `global.R`, `www/`, `data/`) changes its checksum. Run `node ci/manifest.mjs fix` and commit
+   `manifest.json` in the same PR. It rewrites the file list and checksums from the working tree and needs
+   no R.
+2. **A package change** (a new package, a new version, a new source) needs the manifest that the `check` run
+   built: the failed manifest step prints the two commands that download it. Commit that file, then verify
+   it is lean (`neonUtilities` and `arrow` absent), `terra` is 1.8-50 wherever the leaflet chain is present,
+   the new package is present, and `plotly` implies `data.table`.
+3. Run `bash ci/local.sh` before you push. Merge only after `check` passes on the exact head.
+4. After the merge, `live` (through `ci/live.sh`) reads the app's runtime receipt and requires it to equal
+   the merged HEAD. A failed publish leaves the previous build serving, so "the app still loads" is not proof.
 
-**No local R plus a byte-exact manifest gate is a merge loop: kill it, do not grind it.** A cloud agent
-usually cannot run `write_manifest.R` (Connect's toolchain is jammy GDAL 3.4.1 plus the pinned closure).
-With a `git diff --exit-code -- manifest.json` gate and `permissions: contents: read`, every runtime edit
-fails CI by design; the way through is to download the **validated** `*-manifest-<sha>` artifact (never an
-`-UNVALIDATED-` one), commit it byte for byte and rerun the exact head. Each run source-compiles terra and sf
-(45 to 100 minutes) and `cancel-in-progress` cancels it on a quick re-push, which is how one cover rework
-took about ten PRs and one Living Poster PR burned 13 CI runs. Two ways out:
-- **Make the gate byte-deterministic.** In `write_manifest.R`: strip each source-built package's `Built`
-  field; canonicalize the geo pins to the deployable lane (`Source` = "CRAN", `Repository` =
-  "https://cran.r-project.org"); freeze floating RSPM aliases by targeted text substitution, never a jsonlite
-  reserialize (it mangles `writeManifest`'s format and destroys the exact `url::` refs in `RemotePkgRef`); pin
-  `platform` and `locale = "C"`. CI can then regenerate twice and require identical bytes, and a read-only
-  `verify_manifest.R` twin enforces "committed equals regenerated" without write access. The Atlas's
-  semantic comparison (`scripts/compare_manifests.R`) is the alternative that does not flap on build clocks.
-- **Kill the manual round trip:** a deliberate `workflow_dispatch` "regenerate and commit manifest" job with
-  job-scoped `contents: write` that refuses the watched branch, guards determinism and runs `verify_bundle.R`
-  before it commits (reference: Small Mammal's `.github/workflows/regenerate-manifest.yml`), or an agent
-  environment with the pinned R and GDAL 3.4.1 image. Never auto-commit on every PR.
+**The manifest is never compared byte for byte with a rebuild (settled 2026-12-04).** That gate made every
+runtime edit fail its first run by design, and it failed with no change at all when Posit rebuilt a binary
+in the dated snapshot (a new `Built` stamp, 2026-12-01: every app red at once) or when pak installed from a
+cache instead of fresh (different install notes). 28 of the suite's 40 avoidable red runs were this gate.
+`ci/manifest.sh` asks two questions instead: do the `files` checksums match the working tree, and do the
+package records match what CI installs by name, version, source and repository. The same rule holds for any
+committed generated file: compare content (`scripts/check_index_drift.R` is the pattern), never bytes that
+depend on the platform or the installer. Do not restore a byte gate, and do not promote a manifest to make a
+stamp or an installer note match.
+
+**CI is three workflows with the same names in every Shiny app: `check`, `live` and `refresh-data`.**
+`check` (job `check`) is the one check a pull request has to pass. `live` (job `live`) runs after a push to
+the watched branch and opens one issue when Connect does not serve the commit. Four files belong to the app
+(`ci/app.conf`, `ci/packages.txt`, `ci/test.sh`, `ci/live.sh`). Every other file under `ci/`, and both
+workflows, is a copy of `.claude/neon/ci-template/` in TG-Data-Apps, written with
+`neon-ci-sync.mjs --write` and held equal by suite lint rule L17. Change a shared file in the template,
+never in one repo. Each app's `ci/README.md` is the short guide.
+
 
 ### The NEON API token
 
@@ -861,12 +860,12 @@ job opens the refresh-ready issue; a person opens and merges the PR · never pus
 token probe on every path · `skip_download` gating fetch and bundle · the candidate-versus-baseline coverage
 diff · a commit inside every 60 days · `manifest.json` lean (no `neonUtilities` or `arrow`) with the whole
 geospatial closure pinned and truthfully recorded · a GitHub remote · the cover's CTA live · the deployed
-revision proven by `post_deploy_smoke`'s runtime receipt · the live Connect URL in TG-Data-Apps
+revision proven by the runtime receipt `live` reads · the live Connect URL in TG-Data-Apps
 `monitoring/sites.tsv`.
 
 **NEONization:** the cover and landing splash in the house copy voice (§1) · the **in-app suite registry**
 (all ten explorers with correct URLs, in About or the footer) and exactly one Atlas route on the cover ·
-**page identity** (`title =`, `lang = "en"`, no `window_title`, no `fillable`; `post_deploy_smoke` greps
+**page identity** (`title =`, `lang = "en"`, no `window_title`, no `fillable`; `ci/live.sh` greps
 `<title>` and `<html lang>`) · a **mobile flow at 375 px, driven**: load SRER from the picker, the site name
 and hero in view, no element wider than the viewport, popup buttons uncovered, banners on one line, reduced
 motion honored · the **QC-flag system** (below) · coded-field maps with real-value fixtures (§4c) · a
@@ -875,11 +874,11 @@ attribution and "data through <date>" on the landing view · **downloads that pr
 saved once in headless Chromium and WebKit at 375 and 1440 px, file non-empty, PNG decodes · entity pin cards
 · chrome at the version the maintainer loop reports current, each file headed `from <repo>@<sha> <path>` ·
 the **site-picker map contract** (§2g) · pointer-driven charts with a keyboard or table alternative ·
-**every `Shiny.addCustomMessageHandler` takes exactly one argument** · **gates in `ci.yml` on every PR and in
-`refresh-data.yml`**: `verify_bundle.R`, the suite handler lint, the
-cover engine, and `post_deploy_smoke` proving REVISION (a runtime receipt equal to the merged SHA) and
+**every `Shiny.addCustomMessageHandler` takes exactly one argument** · **gates in `check.yml` (through
+`ci/test.sh`) on every PR and in `refresh-data.yml`**: `verify_bundle.R`, the suite handler lint, the cover
+engine, and `live.yml` (through `ci/live.sh`) proving REVISION (a runtime receipt equal to the merged SHA) and
 BEHAVIOR (a headless pass: zero console errors, `<title>` and `<html lang>` present, the picker answers). An
-app missing `ci.yml` is not NEONized. (The suite cover engine and handler lint are being extracted into
+app missing `check.yml` is not NEONized. (The suite cover engine and handler lint are being extracted into
 `NEON-Small-Mammal-Tracker-App/scripts/suite/`, versioned and pinned by commit SHA and sha256 in each app's
 CI with the app's literals in `scripts/suite.config.json`; until then each app's own `check_*.mjs` and
 `verify_*.R` stand in.)
