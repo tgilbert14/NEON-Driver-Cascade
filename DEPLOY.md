@@ -4,7 +4,7 @@ This app follows the NEON-suite standard: **Posit Connect Cloud, git-backed depl
 (Connect Cloud republishes whenever `master` changes, so a reviewed merge to `master` is the deploy;
 automation never pushes `master`). See `docs/neonize-playbook.md` §6.
 
-It is a **derived** app — its deployable artifact family is assembled from **seven** sibling
+It is a **derived** app: its deployable artifact family is assembled from **seven** sibling
 apps' committed `.rds` bundles (no direct NEON pull). The only supported rebuild entry point is
 `scripts/rebuild_all.R`. A repo-local single-writer lock rejects concurrent rebuilds. It snapshots the build/deploy code into an isolated generation, builds the
 response, search, and companion-meta artifacts, runs raw-source and artifact contracts, writes and
@@ -12,16 +12,16 @@ verifies the manifest, proves malformed and mixed generations are rejected, boot
 reverifies the manifest, then performs a checksum-verified, rollback-protected
 promotion. Direct artifact writers refuse to run outside that generation context.
 
-## One-time activation (manual)
-1. **Connect Cloud app** — create a Connect Cloud app pointed at this repo's `master`
-   branch. From then on, every push to `master` redeploys. The committed `manifest.json`
-   (appmode `shiny`, bundle-only) describes the runtime.
-2. **(Optional) make the repo public** — needed only if you want the GitHub Pages
-   showcase (`docs/index.html`) like the siblings. The app + CI work while private.
+## One-time activation (done)
+1. **Connect Cloud app:** a Connect Cloud app points at this repo's `master` branch
+   (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/), so every push to
+   `master` redeploys. The committed `manifest.json` (appmode `shiny`, bundle-only) describes the runtime.
+2. **Public repo and cover:** the repo is public and GitHub Pages serves the cover from
+   `docs/index.html` (https://tgilbert14.github.io/NEON-Driver-Cascade/).
 
-## Automatic refresh (already wired — idle until step 1)
+## Automatic refresh
 `.github/workflows/refresh-data.yml` runs the **second Saturday morning** of each month
-(about 6 am Arizona, off-peak — one week after the siblings refresh on the first Saturday). It clones the
+(13:17 UTC, 06:17 in Arizona, one week after the siblings refresh on the first Saturday). It clones the
 seven allowlisted origins at detached commits and executes the complete rebuild in a job with no
 write token. Exactly four data files plus a SHA-256 receipt pass to a fresh read-only validation job.
 Only after that succeeds does a write-enabled publisher verify the receipt without deserializing RDS
@@ -102,7 +102,7 @@ requires seven repositories at their canonical origins with clean archived data 
 input hash, and builds only from immutable `git archive` snapshots of those recorded commits after
 verifying the extracted bytes against the inventory. It verifies schemas and scientific invariants,
 refuses promotion if its own code or ordinary live-source state changes while it runs, and verifies
-`manifest.json` again against the live root after promotion. The default cutoff is deterministic—UTC
+`manifest.json` again against the live root after promotion. The default cutoff is deterministic: the UTC
 year of the newest source commit minus one; an override must be an exact four-digit historical year no later than that source-derived ceiling.
 
 Ordinary R errors restore and checksum-check the prior five-file family before releasing the lock. A

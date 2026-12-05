@@ -1,7 +1,8 @@
 # Project Status: NEON Cross-Product Response Atlas (NEON-Driver-Cascade)
 
-As of: 2026-10-22 · Version: `master` @ `5316a3f` (PR #78 merge) · Stage: live, frozen exploratory v1
-snapshot; the Wave 2 stack waits in PR #80.
+As of: 2026-12-04 · Version: `master` @ `5316a3f` (PR #78 merge) · Stage: live, frozen exploratory v1
+snapshot; the Wave 2 stack waits in PR #80, and the 2026-12 polish PR (`polish/2026-12-cleanup`) is
+stacked on it.
 
 > Shape follows the TG-Data-Apps hub's `docs/project-status.md` (Now / Next / Deliberately deferred).
 > Cold-boot agents: read this before flagging. The **Deliberately deferred** section is binding: do not
@@ -11,8 +12,9 @@ snapshot; the Wave 2 stack waits in PR #80.
 ## What is live
 
 - **App:** Posit Connect Cloud, git-backed on `master`
-  (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/). As of 2026-10-22 it still
-  serves the pre-#80 code: page title "NEON Response Atlas", and its `www/` assets match `master`'s bytes.
+  (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/). As of 2026-12-04 it still
+  serves the pre-#80 code: page title "NEON Response Atlas" (checked in headless Chromium, no console
+  errors).
 - **Cover:** GitHub Pages from `docs/index.html` (https://tgilbert14.github.io/NEON-Driver-Cascade/),
   title still "NEON Response Atlas · Desert Data Labs".
 - **Data:** the committed family (`data/cascade.rds`, `search_index.rds`, `cascade_meta.rds`,
@@ -27,7 +29,16 @@ snapshot; the Wave 2 stack waits in PR #80.
   suite registry, PDF report, pin cards, QC flags, truncated Knapp-Hartung, per-product release labels,
   the refresh failure issue, and the revision-proving post-deploy check. Merging it is a deploy.
 - **PR #81** (`claude/atlas-coverage-overrides-first-refresh` -> `master`, open): approves the three
-  coverage-gate refusals for the first Atlas refresh, as rows in `data/coverage-overrides.tsv`.
+  coverage-gate refusals for the first Atlas refresh, as rows in `data/coverage-overrides.tsv`. A local
+  dry run on 2026-12-04 against the sibling heads of that day (Small Mammal `1dea916`, after its PR #101)
+  still refuses four rules: `mammal_cpue` site-years 410 to 364 (the month-adjusted index, foreseen in
+  `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`) and climate `precip` site-years 108 to 48, sites 18 to 16 and
+  last year 2025 to 2024 (Small Mammal now blanks months with incomplete daily rain; where both exist the
+  values are unchanged). Each needs an owner-approved row keyed to that commit before #81 merges.
+- **The scheduled refresh** failed on 2026-09-13, 2026-10-11 and 2026-11-14: `master` stops at stage 1
+  on the Vegetation sibling's duplicate plot IDs, which the event-aware adapter in PR #80 handles. `master`
+  has no failure-issue job yet (#80 adds it), so no issue was opened. Any merge to `master` resets the
+  60-day schedule clock (cutoff 2026-12-21).
 
 ## How a refresh works
 
@@ -52,9 +63,10 @@ snapshot; the Wave 2 stack waits in PR #80.
 
 ## Now
 
-- [ ] Land PR #80 (lead integrates the finish lanes; owner merges). The first post-deploy run after it
-  is the first live test of the title and asset-revision checks.
-- [ ] Decide PR #81, then run the first data refresh once the sibling PRs land (see deferred below).
+- [ ] Land PR #80 (owner merges), then the 2026-12 polish PR. The first post-deploy run after #80 is the
+  first live test of the title and asset-revision checks.
+- [ ] Add the four rows above to PR #81 after owner, cass and hk approval, merge it, then dispatch
+  `refresh-data.yml` with `publish` true (or let the 2026-12-12 run fire) and merge the review branch.
 
 ## Deliberately deferred (DO NOT re-flag: decided, with the reason)
 

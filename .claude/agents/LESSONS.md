@@ -259,3 +259,4 @@
   contract tests key on it; a builder edit then needs no new meta element, and the schema1 path stays byte-identical.
 - [2026-10-26] neonize · confirmed · Vegetation contract v3 relabels without moving the estimand (all 41 sites equal v2) but
   joins hold reasons ("samplingImpractical is missing; dataCollected=partial reviewed as ..."), so reason matching stays per contract.
+- [2026-12-04] neonize · gap · A coverage-gate override PR is keyed to sibling commits, so any sibling merge after it was written (here Small Mammal #101's daily-rain completeness rule) adds new refusals; rerun `check_coverage_regression.R` against the current sibling heads before merging the override PR, and quote the new rows in it.

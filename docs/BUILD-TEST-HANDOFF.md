@@ -1,10 +1,53 @@
 # Build, test, and handoff record
 
-Last updated: 2026-10-26
+Last updated: 2026-12-04
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-04 [Claude]: December polish, the refresh diagnosis and a quick-start README (branch `polish/2026-12-cleanup`, stacked on PR #80)
+
+Stacked on PR #80's head `67a78a3`: merge #80 first. No statistic, estimator, QC rule, schema, data
+file or lineage input changed; `manifest.json` moves only the checksums of the edited deploy files
+(refreshed with `scripts/trusted_publish.py update-manifest`).
+
+- **Refresh failures (2026-09-13, 2026-10-11, 2026-11-14).** Reproduced locally against the sibling
+  heads of 2026-12-04: `master` stops at rebuild stage 1 on the Vegetation sibling's duplicate plot IDs,
+  which PR #80's event-aware adapter handles. On #80 stages 1 to 4 pass (Apple silicon needed a
+  scratch-only tolerance on the exact-zero fixture; the Linux CI log passes it) and stage 5 fails only on
+  this Mac's package platform fields. The coverage gate with #81's three rows still refuses four rules,
+  all keyed to Small Mammal `1dea916684060307ce893ab7c6beb6571aea2d39` (its PR #101): `mammal_cpue`
+  site-years 410 to 364, and climate `precip` site-years 108 to 48, sites 18 to 16 and last year 2025
+  to 2024. Small Mammal now blanks months with incomplete daily rain (19 env files lose months; no value
+  changes where both exist; temperature unchanged). Next: owner, cass and hk approve those four rows on
+  #81; merge #80, this branch, then #81; dispatch `refresh-data.yml` with `publish` true or let the
+  2026-12-12 run fire; merge the review branch. Any merge to `master` resets the 60-day clock
+  (cutoff 2026-12-21).
+- **`scripts/build_cascade.R` summarise reassigning `precip`:** real, but it only changed a log line
+  (BARR printed with 4 layers instead of 3; TOOL on the candidate). Nothing displayed or saved moves.
+  PR #80 already fixes it (`precip_n`, commit `d0708cfb`).
+- **App fixes (phone and copy, display only):** the pairings, twelve-pairings and codebook tables
+  restack on phones; the About grid uses `minmax(0, 1fr)` (cards were 627 px wide on a 375 px phone);
+  each pairing's note moves to its own row (the desktop table went from about 3,800 px to 1,000 px
+  tall); missing numbers read as an en dash; the rendered em dashes in the pairing notes read as commas;
+  the phone top bar, page padding, tab icon spacing and hero separator; long picker labels clear the
+  dropdown arrow; 44 px tap targets for the phone CSV buttons, sort menu and checkbox; "Data through"
+  dates read as months per product (`through_label()` in `global.R`).
+- **Repo:** a quick-start README with a seven-step walkthrough and screenshots in `assets/` (outside the
+  manifest, listed in `.rscignore`); the long-form methods moved verbatim to `docs/METHODS.md`;
+  `DEPLOY.md` activation notes and `docs/project-status.md` brought up to date; `.gitignore` covers
+  `rsconnect/` and `/scratch/`.
+- **Tests:** a headless walk of all four tabs at 1440 and 375 px for SRER, HARV, STER (sparse: 3 of 12
+  pairings have three or more shared years) and WOOD found no console errors, no page overflow and no
+  zero-width widgets; the CSV and PDF downloads produce files. Local gates pass except two
+  environment-only failures: `scripts/verify_manifest.R` (this Mac's package versions differ from the
+  manifest; the policy and checksum checks pass) and `scripts/test_helpers.R` (the arm64 exact-zero
+  fixture; all 237 checks pass with the scratch tolerance).
+- **Not done (lead's call):** the plural agreement in two QC flag sentences ("1 year that have", in
+  `R/cascade_helpers.R`, a lineage input); removing `prototypes/site-explorer` (5 MB, now its own repo);
+  the stale 637-line `docs/neonize-playbook.md` fork (PR #82); the atlas `review_branch` in the hub's
+  `suite.json` is null and should read `automation/atlas-data-refresh`.
 
 ## 2026-10-26 [Claude]: Vegetation contract v3 and Small Mammal schema 2 support (on PR #80)
 
