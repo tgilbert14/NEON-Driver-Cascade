@@ -1,9 +1,11 @@
 # NEON Cross-Product Response Atlas: methods, limits and project notes
 
 The long-form methods and measurement limits. The README is the quick start. The counts quoted
-here were measured on 2026-12-05 from a build of this branch against the sibling source state of
-2026-07-03, on macOS (Apple silicon) with R 4.5.2. That build is not the canonical family: the
-canonical bytes come from the CI runner. The app and its downloads always show the current values.
+here were measured on 2026-12-05 from a build of this branch, on macOS (Apple silicon) with R 4.5.2,
+against the sibling commits that build records (`meta$source_products`): the four yearly feeds as
+committed on 2026-12-05 and the other three siblings' bundles of 2026-06-24. That build is not the
+canonical family: the canonical bytes come from the CI runner, and these counts are measured again
+when the family is promoted. The app and its downloads always show the current values.
 
 ## Scope
 
@@ -12,8 +14,10 @@ The suite has nine product apps. This current baseline consumes seven of them
 (small mammals, breeding birds, plant diversity, vegetation structure, plant
 phenology, mosquitoes, and ground beetles); water chemistry and aquatic
 invertebrates are released companion products but are not integrated. The atlas
-**lines those seven older pinned inputs up** at shared terrestrial field sites on a
-common annual calendar.
+**lines those seven pinned inputs up** at shared terrestrial field sites on a
+common annual calendar. Four of them (small mammals, plant diversity, birds and mosquitoes) are the
+yearly numbers each app publishes in its own committed feed; the other three are the apps' committed
+site bundles.
 
 ## Construct warning and design history
 
@@ -29,15 +33,18 @@ common annual calendar.
 
 Until December 2026 the Atlas held twelve fixed pairings of its own, read weather from the monthly
 NEON tower and rain-gauge series in the Small Mammal bundle, and grouped sites by a keyword in their
-one-line description. Three things were wrong with that.
+one-line description. Four things were wrong with that.
 
 - Weather was missing for most site-years. A season with a missing month cannot be totalled, so
   annual rain existed for 108 site-years at 18 sites and July to September rain for 148 at 19.
 - The same twelve pairings were shown at every site, whatever its climate. Santa Rita is a monsoon
   desert, and it was read against the same list as a boreal forest.
 - The list of pairings was the Atlas's own, and each product explorer had another.
+- The yearly numbers were the Atlas's own too, built from older copies of each app's bundle. At
+  Santa Rita the Atlas read small mammals after July to September rain at r = +0.66 over 9
+  year-pairs ("no clear link") where the Small Mammal app read +0.73 over 8 ("suggestive").
 
-The rework changes three things and leaves one alone.
+The rework changes four things.
 
 - **Weather is Daymet.** Every window is read from `data/climate.rds`, the suite's Daymet bundle, so
   every season is complete at every site.
@@ -46,8 +53,10 @@ The rework changes three things and leaves one alone.
   (`data/driver_priors.csv`, version 2026-12-1) says, for each climate setting and each yearly
   measure, which weather window is expected to matter, in which direction and how far ahead, or
   that no weather driver is expected.
-- **The yearly numbers are unchanged in this phase.** The Atlas still computes each product's yearly
-  number in its own adapters. A later phase reads the number each product explorer publishes.
+- **Four yearly numbers are the product apps' own.** Small mammals, plant species and introduced
+  cover, birds and mosquitoes are read from each app's committed feed (next section), so a site-year
+  reads the same in the app and here. Green-up, ground beetles and vegetation structure are still
+  computed in the Atlas from the siblings' site bundles.
 
 Site-years with a value, of 598 possible (46 sites, 2013 to 2025):
 
@@ -100,6 +109,81 @@ tested against it is a fresh test. The page says so beside every count. The bund
 table's version and checksum; where the table sits beside the app, boot refuses a family built from
 other bytes.
 
+## Yearly numbers from the product apps
+
+Small Mammal Tracker (`main`), Plant Diversity, Breeding Birds and Mosquito Pulse (`master`) each
+commit `data/annual_signals.rds` on the branch they deploy from: one row per site, year and signal,
+with the app's number, its unit, the effort behind it and a flag for a year too thinly sampled. The
+Atlas reads that file at the commit its source lock records and computes none of those numbers. The
+feed is a contract (`neon-annual-signals-v1`) and the build stops on any file that breaks it.
+
+| Yearly measure | The product app's number | Per |
+| --- | --- | --- |
+| Small-mammal catch index | Each trapped plot-month's captures per 100 trap-nights minus the site's mean for that calendar month, averaged over the year | trap-nights |
+| Plant species | Mean species per 1 m² quadrat in the site's fixed survey bout | 1 m² quadrat-visits |
+| Introduced plant cover | The introduced species' share of relative cover in the same bout, as a mean per plot | 1 m² quadrat-visits |
+| Bird detection index | Eligible non-flyover birds per valid six-minute count | valid six-minute counts |
+| Mosquito activity | Mosquitoes per 24 trap-hours over field-season night intervals | 24 trap-hours |
+
+The feeds also carry five support signals that no stated driver uses. Bird species richness and
+mosquito species richness (both rarefied to a fixed effort) and the Culex share of the mosquito catch
+are in the site's annual download; the pooled small-mammal rate and the pooled mosquito rate (day and
+night) stay in `annual_long` only.
+
+**The contract.** Nine columns in a fixed order (site, year, signal, value, unit, effort,
+effort_unit, thin, note) and the attributes `contract`, `product`, `release`, `data_through`,
+`thin_rule` and `signals` (one sentence per signal); the plant feed adds `survey_month`. The
+validator (`cascade_feed_validate()` in `R/source_adapters.R`) refuses a file with a missing
+required value, a repeated site-year-signal, an effort that is not finite and at least zero, a
+missing value on a year that is not thin, a missing value with no note, more than one unit for a
+signal at a site (only rarefied richness may differ between sites), a signal the registry does not
+name, an attribute outside the contract, or text that is not UTF-8. The registry
+(`CASCADE_FEED_REGISTRY`) says which feed signal is which yearly measure; adding one is a commit.
+
+**Thin years.** A year the app marks thin keeps its row. The Atlas draws it as a hollow point on
+the timeline with the app's reason, and leaves it out of every test, count and average, as the app
+does: only years that are not thin go into `climate_driver_test()`. Its value and effort stay in the
+bundle's `annual_long` table; in the analysis table that the exports read, the year is blank.
+
+| Yearly measure | Site-years before | In the feed | Thin | Used in tests | Sites | Last year |
+| --- | --- | --- | --- | --- | --- | --- |
+| Small-mammal catch index | 410 | 410 | 46 (26 sites) | 364 | 46 | 2024 |
+| Plant species | 430 | 438 | 62 (30 sites) | 376 | 46 | 2024 |
+| Introduced plant cover | 430 | 438 | 62 (30 sites) | 376 | 46 | 2024 |
+| Bird detection index | 416 | 381 | 1 (STER) | 380 | 46 | 2025 before, 2024 now |
+| Mosquito activity | 413 | 413 | 47 (28 sites) | 366 | 46 | 2024 |
+
+Before is the Atlas's own series at the previous commit. The bird count falls partly because the
+Atlas held a provisional 2025 year (43 site-years) that the Breeding Birds feed, which ends on
+2024-07-16, does not have. Mosquito species richness reaches 44 sites where the Atlas's own series
+reached 46.
+
+**What stays in the Atlas.** Green-up (computed from phenology visits), ground-beetle activity
+and vegetation structure are not in a feed. They are read from the siblings' site bundles, and no
+year of theirs is marked thin. The Atlas's own support counts for the four feed products (captures,
+trap-nights, tag and trap-event audit counts, point visits and bird counts, plant plot and
+sampling-unit counts and the Hill q1 and q2 numbers, mosquito total catch) are gone from the analysis table: each measure now has one
+effort column from its feed, `<measure>_effort`, in the feed's effort unit.
+
+**The unusual-year data check.** For each site with five or more years, the check lists a year that sits
+more than 3.5 robust spreads from the site's usual, so a person looks at its effort. Mosquito and beetle
+activity are screened on a log scale; the small-mammal catch index, a difference from the site's usual for
+the trapped months that goes negative, and green-up timing on their own scale. Over the eligible
+site-years it lists 12 for small mammals at 8 of 41 sites (3.4%), against 15 at 11 of 44 (3.7%) on the
+Atlas's own series, and 11 for mosquito activity (3.1%) against 9 (2.2%). At SRER it lists the small-mammal
+years 2017 and 2022, two high-catch years with 3,869.5 and 1,248.5 trap-nights behind them; both enter the link.
+
+**Plant species in the monsoon desert.** The Plant Diversity feed keeps one survey bout per site
+and year, and states the month of that bout in `survey_month`. At the two monsoon-desert sites
+(SRER and JORN) NEON surveys plants twice in some years, and the stated plant drivers are
+written for a rain season that depends on which bout is kept. The feed on its watched branch does
+not state `survey_month` yet (NA at every site), so both plant measures are held there as not
+ready: the drivers and years are listed and nothing is tested or counted. The other nine settings
+read the plant feed now. Until the month is stated, a same-year plant-species driver cannot be
+shown to end before the survey. The two sites that state one with moderate confidence (MOAB and
+ONAQ) are shown and kept out of the count across sites, and the twelve that state one with low
+confidence are counted only as low-confidence rows.
+
 ## One site, one stated link
 
 For each site and each yearly measure the builder calls the suite's `climate_driver_test()`
@@ -132,9 +216,11 @@ after green-up. At the 40 sites with green-up years the window comes from the si
 the other six it is the window the setting states. Green-up itself is a timing index computed in the
 Atlas from NEON phenology visits, not a date published by the Plant Phenology explorer.
 
-**Thin years.** Every year with a value enters the test. Years NEON sampled less, such as 2020, are
-not yet marked or left out at one site. The count across sites repeats itself with those years left
-out (below).
+**Thin years.** Every year with a value enters the test, except a year the product app marks thin
+(a year NEON sampled much less, such as 2020 at many sites): it is drawn hollow and left out. Where
+the yearly number is computed in the Atlas (green-up, ground beetles, vegetation structure) no year
+is marked yet. The count across sites repeats itself with 2020, and with 2020 and 2021, left out
+(below).
 
 ## The count across sites
 
@@ -170,11 +256,15 @@ Measured on the 2026-12-05 build:
   this read 15 of 18 with NEON tower annual temperature. That number is retired, not corrected.
 - Three links are named by site, with two voting sites each: small mammals the year after a wetter
   July to September (JORN, SRER), introduced cover in years with a wetter October to May (MOAB,
-  ONAQ) and mosquitoes in years with a wetter July to September (JORN, SRER).
-- Counted, not tested, at low confidence: small mammals after rain in the stated season 10 of 13;
+  ONAQ) and mosquitoes in years with a wetter July to September (JORN, SRER). At SRER small mammals
+  and mosquitoes read "suggestive" and at JORN "no clear link". The SRER small-mammal link is the
+  number the Small Mammal app shows: July to September rain the year before, r = +0.73 over 8
+  year-pairs, p = 0.046.
+- Counted, not tested, at low confidence: small mammals after rain in the stated season 10 of 12;
   green-up after a warmer pre-season 5 of 7; mosquitoes with a warmer June to August 5 of 6;
-  mosquitoes with rain in the stated season 26 of 35; birds 2 of 5; introduced cover in the monsoon
-  desert 1 of 2.
+  mosquitoes with rain in the stated season 24 of 32; birds 2 of 5; plant species with rain in the
+  stated season 6 of 10. Introduced cover in the monsoon desert (SRER, JORN) is held, so it has no
+  count.
 - No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species,
   42 for introduced plant cover, 44 for ground beetles, 2 for mosquitoes and 41 for birds.
 
@@ -186,14 +276,18 @@ loads no meta-analysis package.
 
 ## What is not ready to read
 
-- **Plant species.** The Atlas holds a raw species count, not species per 1 m² quadrat, so the row
-  is held as not ready at all 16 sites with a stated plant-species driver. In the monsoon desert the
-  stated driver is also written for the spring survey, which the bundle does not mark.
+- **Plant species and introduced cover in the monsoon desert (SRER, JORN).** The stated drivers
+  are written for the rain season of the survey bout the app keeps, and the Plant Diversity feed
+  does not yet state which month that bout falls in. Both plant rows are held at those two sites.
+  They read the feed elsewhere.
 - **Ground beetles.** The trap-nights leave out traps that caught nothing, so the rate is not yet
   per unit of effort. Both stated beetle rows are held.
 
-One switch per measure holds this (`CASCADE_RESPONSES$ready` in `R/cascade_helpers.R`), and the
-contract test pins it. A held row shows its driver and its years and no result.
+One switch holds a measure everywhere (`CASCADE_RESPONSES$ready` in `R/cascade_helpers.R`, today
+ground beetles only) and one table holds a measure in one climate setting
+(`CASCADE_RESPONSE_HOLDS`, today the two plant measures in the monsoon desert). The contract test
+pins both, and a hold is lifted by a commit, not by the data. A held row shows its driver and its
+years and no result.
 
 ## What the page never says
 
@@ -211,15 +305,21 @@ fallback.
 
 ## Data and measurement limits
 
-`data/cascade.rds` is `list(annual, signals, priors, settings, codebook, suite_links, pooled,
-response_summary, cards, link_pairs, site_meta, meta)`. `suite_links` has one row per site, measure,
+`data/cascade.rds` is `list(annual, annual_long, signals, priors, settings, codebook, suite_links,
+pooled, response_summary, cards, link_pairs, site_meta, meta)`. `annual_long` holds every row of the
+four feeds the Atlas reads, thin years included, with the value, unit, effort, thin flag and the
+app's note. `suite_links` has one row per site, measure,
 role (lead, second or none), driver and lag, with the tier, the year-pairs, r, both p values, the
 95% interval, the detrended r and the years. `link_pairs` holds the year-pairs behind every row that
 has any. `cards` holds the lines the suite method writes for each site and measure, which the page
 prints as stored. `pooled` is the count across sites and `response_summary` the totals per measure.
 
-The yearly numbers are assembled from seven sibling apps' committed bundles. The builder does not
-refetch NEON data or execute sibling application code.
+The yearly numbers are read from the sibling apps' committed files: the four feeds
+(`data/annual_signals.rds`) and, for green-up, ground beetles and vegetation structure, the site
+bundles. The builder does not refetch NEON data or execute sibling application code. The bundle
+records, for every product, the commit, each input file's size and checksum, and for a feed its
+contract, release, data-through date and thin rule (`meta$source_products`, `meta$source_inputs`,
+`meta$feeds`).
 
 Weather comes from `data/climate.rds`: Daymet version 4 R1 (doi:10.3334/ORNLDAAC/2129), daily at
 1 km, read at the pixel that holds each site's coordinates, 1991 to 2025. Daymet is modelled from
@@ -228,11 +328,11 @@ snow values are modelled too. A window that starts in the previous calendar year
 October to May) is keyed to the year it ends. NEON's own tower and rain-gauge series stay in the
 product explorers' monthly charts.
 
-Biological support fields (individuals, sampled plant units, trap-nights/catches, and observed bird
-point-count occasions) travel beside the signals. Bird flyovers are excluded, but annual
-zero-detection visits can be absent. Beetle effort contains catch-bearing events only, so that
-denominator is outcome-conditioned rather than a valid all-event CPUE denominator. Mosquito
-effort-only years remain real zero-catch observations.
+Each feed measure travels with its effort (`<measure>_effort`: trap-nights, 1 m² quadrat-visits,
+valid six-minute counts, trap-hours), blank where the measure is blank. The yearly numbers are the
+apps' own: bird flyovers are excluded and counts with no detection are included in the bird index.
+Beetle effort contains catch-bearing events only, so that denominator is outcome-conditioned rather
+than a valid all-event CPUE denominator.
 
 Phenology excludes left-censored first visits and uses a species-centered, equal-species, DOY-anchored
 timing index with explicit contributor, species, exclusion, and onset-interval-width support. The additive
@@ -259,7 +359,7 @@ Ubuntu 24.04 with R 4.5.2 and the dated Posit snapshot is the canonical
 release-byte environment, and CI requires its scientific artifacts to reproduce
 exactly. Windows keeps strict schema, class, attribute, key, text, support, and
 scientific-decision checks plus only explicitly named bounded full-precision
-diagnostics; artifacts are never rounded to manufacture cross-platform identity. Each repository must be at its canonical origin; the archived `data/sites` scope (plus mammal `data/env`) must be clean and all consumed inputs tracked. Unrelated editor metadata outside those inert data roots cannot affect the build. The builder
+diagnostics; artifacts are never rounded to manufacture cross-platform identity. Each repository must be at its canonical origin; the archived input scope (each feed product's `data/annual_signals.rds`, the other siblings' `data/sites`, plus mammal `data/env`) must be clean and all consumed inputs tracked. Unrelated editor metadata outside those inert data roots cannot affect the build. The builder
 records the exact commits and input hashes, creates an immutable `git archive` snapshot of each recorded
 commit, verifies the extracted inputs against that inventory, and reads only those snapshots. A final live-source
 check detects ordinary source changes during the run.
