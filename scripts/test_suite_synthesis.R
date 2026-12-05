@@ -34,7 +34,11 @@ ingested <- !ledger$current_driver_pin %in% "NOT_INGESTED"
 stopifnot(all(is_sha(ledger$current_driver_pin[ingested])),
           all(ledger$current_driver_pin[!ingested] == "NOT_INGESTED"))
 
-expected_pin_states <- c(byte_current = 1L, byte_stale = 6L, not_ingested = 2L)
+# The audited data authorities date from the October audit. Since the December
+# rebuild the Atlas reads each app's own yearly feed at that app's current
+# watched branch, so all seven pins have moved past the audited commits and
+# every ingested row reads byte_stale until the audit is run again.
+expected_pin_states <- c(byte_current = 0L, byte_stale = 7L, not_ingested = 2L)
 observed_pin_states <- table(factor(ledger$pin_state,
                                    levels = names(expected_pin_states)))
 stopifnot(identical(as.integer(observed_pin_states),
@@ -81,7 +85,7 @@ expect_number <- function(product, column, expected, tolerance = 0) {
 
 expect_number("mammal", "app_supported_site_years", 410)
 expect_number("mammal", "direct_driver_calendar_site_years", 410)
-stopifnot(ledger$pin_state[ledger$product == "mammal"] == "byte_current")
+stopifnot(ledger$pin_state[ledger$product == "mammal"] == "byte_stale")
 
 expect_number("phenology", "app_supported_site_years", 346)
 expect_number("phenology", "direct_driver_calendar_site_years", 346)
@@ -128,8 +132,14 @@ stopifnot(nrow(srer_lead) == 1L,
           identical(srer_lead$label, "July to September rain"),
           identical(srer_lead$lag, 1L), identical(srer_lead$expected, "+"),
           !any(grepl("^temp", srer$driver)),
+          identical(srer_lead$n, 8L), identical(srer_lead$tier, "suggestive"),
+          isTRUE(all.equal(round(srer_lead$r, 2), 0.73)),
+          # The yearly series is the Small Mammal app's own feed, so this sentence
+          # is the one that app prints for the same link.
           identical(card_row("SRER", "mammal_cpue")$driver_line,
-                    "Expected main driver: July to September rain, the year before."))
+                    paste("Expected main driver: July to September rain, the year before.",
+                          "Catch rate was higher the year after a wetter July to September,",
+                          "r = +0.73 over 8 year-pairs, 2016 to 2024.")))
 
 # Harvard Forest is a temperate forest. The table states no weather driver for
 # its small mammals, and the card says so and says what it waits for.
