@@ -1,224 +1,244 @@
-# NEON Response Atlas
+# NEON Cross-Product Response Atlas
 
-> **Explore:** [Launch the hosted atlas](https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/) · [Project home](https://tgilbert14.github.io/NEON-Driver-Cascade/) · [Repository](https://github.com/tgilbert14/NEON-Driver-Cascade)
+A Shiny app that puts annual weather, plant timing and animal counts from seven
+[National Ecological Observatory Network (NEON)](https://www.neonscience.org/) data products on
+one calendar, site by site, for 46 NEON field sites. Pick a site to see how its records rose and
+fell year by year, then read twelve fixed pairings (weather to plants, weather or plants to
+animals) at that site and across NEON. Two pairings, temperature and the timing of spring
+green-up, are judged across sites; the other ten are shown for context. It is an exploratory
+screen built from the suite's own data bundles: it cannot show that weather drives plants or that
+plants drive animals, and no page is a tested chain.
 
-The **capstone** of the NEONize family — an exploratory cross-product atlas of direct weather–response associations.
-The suite has nine product apps. This current baseline consumes seven of them
-(small mammals, breeding birds, plant diversity, vegetation structure, plant
-phenology, mosquitoes, and ground beetles); water chemistry and aquatic
-invertebrates are released companion products but are not integrated. The atlas
-**lines those seven older pinned inputs up** at shared terrestrial field sites on a
-common annual calendar.
+[![Shiny](https://img.shields.io/badge/built%20with-Shiny-1f9bcf?logo=rstudio)](https://shiny.posit.co/)
+[![R](https://img.shields.io/badge/R-4.5.2-276DC3?logo=r)](https://www.r-project.org/)
+[![Data](https://img.shields.io/badge/data-7%20NEON%20products-1a7f37)](#data)
 
-> **2026-08-05 suite synthesis:** all nine companion passes are complete. The
-> measured [Driver v2 synthesis](docs/DRIVER-V2-SYNTHESIS.md) rejects a blind pin
-> refresh, authorizes no new ecological vote or canonical artifact change, and
-> defers every complementary-app build pending exact feasibility support. The
-> current atlas remains the frozen, exploratory v1 snapshot described below.
+**Live:** the [Posit Connect Cloud app](https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/)
+and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
 
-> **Phenology v2:** the effect-blind
-> [adapter and primary-model registry](docs/PHENOLOGY-V2-ADAPTER-SPEC.md) and
-> synthetic Seal 1 are published. Seal 2 stopped at its frozen legacy schema gate:
-> one of 46 bundles has a typed required-column `trend` table with zero rows, so
-> formal parity was not attempted. Current response support and every effect path
-> remain sealed; the v1 artifact is unchanged.
+![The Atlas opened on SRER, Santa Rita Experimental Range: the site name and its years, a one-paragraph summary, the counts of years on record, measurement layers and years with complete weather, then the four tabs](assets/readme-hero.jpg)
 
-> **Discharge F0 passed / F1 implementation published / acquisition pending token:** the
-> [pre-payload specification](docs/DISCHARGE-FEASIBILITY-SPEC.md), pure reducer,
-> synthetic fixtures, and
-> [values-free response ledger](docs/receipts/discharge-inverts-response-site-years.tsv)
-> freeze exact `RELEASE-2026`, response-key, two-table/QC, UTC-clock, zero/missing,
-> and special-site rules before any discharge payload is accessed. The ledger
-> freezes the prior pass-10/manual projection at Git blob
-> `c2aefd1aa7db8b1d7de4bf0551b1c95cba73f7a8` / SHA-256
-> `79bb45911ab734ffc64444f248ac17ca42a78005707657fbe16effaef25e5296`;
-> F0 CI checks only its bytes and exact Inverts commit/tree metadata, never an RDS
-> blob. PR #59 exact head `0a8b71ccb3c5f47c13a1f7f59d73dd2a297e6d5e`
-> passed run `31024370208` and merged as
-> `28f00ecef8091a41af58db3f82ef9519ce940ceb`; merged-master run
-> `31024947729`, Pages run `31024946671`, and the public HTTP 200 check passed on
-> that exact merge. Receipt PR #60 exact head
-> `8954c1f8934356c1c1c41706c35cc42680a8b027` passed run `31026452964` and
-> merged as `b75996a85809ed0cd8ba89121e0de18e22063cc7`; merged-master run
-> `31027151110` and Pages run `31027144433` passed, and the public root returned
-> HTTP 200 with bytes matching that exact merge. F1 implementation PR #61 exact
-> head `bacb1ea4def8dc70b4a1304fc75f4c9dc406bbd2` passed run `31034934400`
-> and merged as `c8ebe39f2ff6a45a523a64666caf5e15ce93b278`. A GitHub-only
-> runner-context validation defect was repaired by PR #62 exact head
-> `ce85c7c8bdaae490f99a38621dcafeb25ff05c1a`, which passed run
-> `31035951191` and merged as `f16ab3ec06659c82a50c32276d0538365e20ef02`.
-> Final merged-master run `31036991024` and Pages run `31036988796` passed all
-> seven jobs and deploy stages; the public root bytes match that exact merge.
-> The protected `discharge-f1` environment now requires reviewer `tgilbert14`,
-> disables administrator bypass, and permits only literal `master`; its
-> Driver-owned `NEON_TOKEN` is not yet configured, so no authenticated F1 run
-> has occurred. F0 is passed. F1 is authorized only for the
-> values-free availability/file inventory and reviewed non-observation schema
-> metadata; F2 and observation-table bytes remain unauthorized, and discharge
-> support remains `UNMEASURED`. The eventual gate can measure only
-> response-anchored discharge-site-year and QC-pass record
-> presence and may reopen review—not a build, metric, effect, prior, vote, Driver
-> rebuild, or Driver byte change.
+---
 
-> **Construct warning:** the current measurements do not supply a defensible annual production/seed-resource rung or
-> a mediated-path test. The layered display is a co-display of candidate bottom-up pathways, **not a tested trophic cascade**.
+## Use it in a minute
 
-> **Design history and future requirements:** [`docs/CASCADE-ROADMAP.md`](docs/CASCADE-ROADMAP.md) is
-> a historical expansion roadmap, not current product documentation. Its older chain proposals are
-> retained to show what would have to be remeasured and prospectively registered before any future
-> sequential or mediation analysis could be defended.
+1. **Pick a site.** The app opens on SRER (Santa Rita Experimental Range, Arizona). Change it from
+   the Site menu at the top of **This site**, or open **Browse all 46 sites by name**. The line
+   under the menu says how far each product's data run.
 
-## Why it's careful (and what it refuses to do)
+   ![The Site menu set to SRER, the site's one-line description, the data-through line, and the list of all 46 sites opened by name](assets/walkthrough-01-pick-a-site.jpg)
 
-Each NEON site currently has only 8–13 annual rows, while link-specific usable overlap can fall to 3–11 years. At that length a lag-aware correlation scan
-finds spurious signals everywhere. So the design is deliberately conservative — grounded in a
-literature review of bottom-up driver ecology and short-time-series statistics:
+2. **Read the timeline.** *Weather and living records, year by year* draws every measurement at the
+   site as one line, scaled to its own average year, so 0 is a usual year. Compare when lines rise
+   and fall, not how high they sit.
 
-- **Literature-motivated, build-locked, and explicitly exploratory.** Every scorecard link has a
-  literature-motivated **sign + lag**, and the current interface locks those settings while it runs.
-  Repository history shows, however, that the family evolved while these same data were being inspected;
-  it was not preregistered. The estimates and p-values are therefore exploratory association screens,
-  not confirmatory tests. The app shows literature-motivated pairings only where their measurement limits
-  can be stated honestly; for example, it posts no green-up→bird-abundance direction because trophic-mismatch
-  studies do not supply one for this detection index. The Lag Explorer's max-statistic adjustment limits
-  the additional lag/season search in the current interface, but cannot undo that historical selection.
-- **n-gated.** Below **6 overlapping years** no verdict is given — just the aligned series.
-  At n≥6 a **circular moving-block bootstrap CI** sets the per-site direction verdict; an exact
-  calendar-gap-aware circular-shift p is reported for transparency but does not set the tier. Its
-  link-specific finite-randomization floor is **1 / (`n_null` + 1)**; the app exports `n_null`, `p_floor`,
-  and full calendar span so missing years cannot masquerade as adjacent observations.
-- **Direction over magnitude.** The cross-site association summary gives one raw-level vote per testable
-  site for each of the two vote-eligible temperature–green-up rows, under an explicit (and imperfect)
-  site-independence assumption. Its exact-binomial p is one-sided against 0.5 sign symmetry; the table also
-  reports Holm familywise and Benjamini-Hochberg FDR adjustments. A within-site multi-link tally is descriptive
-  only because links at one site reuse drivers and responses. A spatial sensitivity collapses the identical
-  raw vote population to one majority per NEON domain (50/50 domains abstain), without adding another p-value.
-- **Machine-readable selection disclosure.** Every bundle records a versioned prior-family status:
-  literature-motivated and locked for that build, but historically co-developed with the analyzed data.
-  A future confirmatory analysis would need an immutable registry and genuinely held-out observations.
-- **Snapshot-aware phenology.** Both green-up constructions are retrospective full-panel standardizations:
-  recurrence/connectivity gates, species centers, and additive year effects are refit when the eligible panel
-  changes. A refresh can therefore revise historical index values rather than only append a year. Source and
-  bundle hashes make each published snapshot exactly auditable; neither index is a prospectively fixed annual reading.
-- **Never "drives," "causes," or "the cascade holds."** A handful of annual points cannot establish
-  causation or mediation. No SEM/path model, no naive year-pooling, and no inference from visual arrow order.
+   ![SRER's timeline: weather, plant and animal lines from 2016 to 2025, each scaled to its own average, with notes on what the chart shows and cannot show](assets/walkthrough-02-timeline.jpg)
 
-## Conditional grouping rule (an explicit sensitivity, not a measured biome class)
+3. **Scan the pairings.** *Pairings at this site* lists the twelve pairings with the years they
+   share (n), their correlation (r) and a plain reading such as "Fits the expected direction" or
+   "Too few years to judge". The two judged pairings come first.
 
-Sites retain a deliberately visible descriptive grouping based on a **keyword heuristic over the one-line
-site description**: descriptions containing `desert`, `sagebrush`,
-or `semi-desert` enter the dryland-keyword group; every other site enters the default other-site group.
-The legacy internal keys remain `water-limited` and `temperature-limited`, but they must not be read as
-measured aridity, resource limitation, or a validated biome classifier. Dry forests, semiarid grasslands,
-Mediterranean sites, and mixed sagebrush–conifer sites can be misgrouped. The bundle stores both the
-assignment basis and the exact rule. The current vote-eligible temperature–green-up associations include all
-sites rather than conditioning their p-values on this heuristic; non-green-up links are contextual only.
+   ![The pairings table at SRER: the two judged temperature and green-up pairings are not testable there, and ten context pairings follow with n, r and a reading](assets/walkthrough-03-pairings.jpg)
 
-Seasonal climate windows (winter Oct–Mar, monsoon Jul–Sep, spring temperature Mar–May) are reconstructed
-from complete monthly overlays because annual aggregation can blend distinct periods. A named window is
-still only a proxy: unless a response is calculated over the same dates, the app does not call it a
-same-season or mechanistically direct test.
+4. **Open one pairing.** Click a row (here, monsoon rain then next year's small-mammal catch) to open
+   it on **One pairing**: one dot per year, with a line drawn only at six or more years. **More
+   numbers** below the chart holds the p-value, the 95% range and the sensitivity checks.
 
-## Tabs
-- **Overview** — what is measured, which direct associations are actually vote-eligible, and the construct warning.
-- **Layered Timeline** — standardised (z-scored) annual signals co-displayed by measurement layer; direct-link
-  cards keep visual patterns separate from tested pairings. At dryland-keyword sites, a **Seasonal Climate**
-  panel compares annual, winter, and monsoon associations that an annual total can blur.
-- **Driver Lab** — pick a response; every current build-locked literature-motivated pairing is screened, with the
-  aligned-pairs scatter (now carrying its **r / n / p / 95% CI on the figure**) and a tier-honest fit line.
-- **Across NEON** — the scoreboard: each vote-eligible link **pooled across sites** (one vote per
-  testable site) + a site × link grid encoded by glyph and colour, with context-only and under-supported
-  rows shown rather than hidden.
-- **About** — the full current pairing table + the honesty manifesto + selected references.
+   ![One pairing at SRER: monsoon rain against next year's small-mammal catch rate, seven dots from 2017 to 2023 with r = +0.72](assets/walkthrough-04-one-pairing.jpg)
 
-### What it surfaces
-Exact counts and p-values are generated from the committed bundle and shown in the app rather than copied
-into hand-maintained prose. This matters because coverage gates and monthly source refreshes change the
-denominators. The pooled table separates vote-eligible rows from pairings that are context-only by design;
-the latter are not merely under-supported and cannot become inferential through more years alone. It reports
-raw, Holm-adjusted, and FDR-adjusted values plus detrended, consecutive-year-change, and alternate
-composition-standardization direction sensitivities. The annual-temperature and March–May-temperature green-up screens are presented together;
-neither climate proxy is guaranteed to precede the onset observations.
+5. **Compare across NEON.** **All sites** counts the sites where each judged pairing fits the
+   expected direction (warmer years, earlier green-up), then shows every site against every
+   pairing. Tick **Show the ten context pairings** to add the rest.
 
-#### Seasonal aggregation comparison (single-site, non-pooled diagnostic)
-The seasonal desert comparison is an illustration, not a pooled result. Its current r/n/p values are read
-from the same cached link rows as the plots; they are never hard-coded in prose. Raw plant richness is now
-explicitly effort-confounded context (`expected_class='none'`), not a vote: the bundle persists sampled plot
-and plot/subplot/scale counts until a defensible coverage-standardized richness series is available.
+   ![All sites: the two judged temperature and green-up pairings with the number of sites that fit, and the start of the site-by-pairing table](assets/walkthrough-05-all-sites.jpg)
 
-## Run it
+6. **Check the data.** **About** opens with the data checks for the selected site. Each flag marks
+   a value worth a second look, not an error; open one to list the rows behind it. Further down:
+   what the Atlas can and cannot say, the twelve pairings and their sources, and the codebook.
 
-R 4.5.x: `shiny::runApp(".", port = 8194)`. The default site is **SRER** (Santa Rita, a
-Sonoran-desert case used to compare annual and seasonal driver summaries).
+   ![About at SRER: five data-check flags, such as climate missing where biology is present and no usable green-up years, and a QC report download](assets/walkthrough-06-about-checks.jpg)
 
-The required deployable data family is:
+7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
+   export the selected site. The codebook and the site's annual data are on **About**; the pooled
+   and every-site tables are on **All sites**.
 
-- `data/cascade.rds` — annual signals, pairwise screens, pooled direction summaries, site context, and provenance;
-- `data/search_index.rds` — a fingerprinted search derivative of that bundle;
-- `data/cascade_meta.rds` — the fingerprinted companion meta-analysis; and
-- `data/neon-cascade-codebook.csv` — the generated field contract.
+## Highlights
 
-App boot verifies the manifest's exact 12-file checksum map before sourcing local code or deserializing
-any RDS, then cross-checks the three RDS lineage stamps; inconsistent generations refuse to start.
+**One calendar for seven products.** Small mammals, plant diversity, vegetation structure, plant
+phenology, breeding birds, mosquitoes and ground beetles, plus NEON tower weather, lined up by year
+at each site. Each product keeps its own explorer in the suite; this app only aligns them.
 
-## Data and measurement limits
+**Twelve fixed pairings, two judged.** Each pairing has a literature-motivated direction and lag,
+fixed for the build; a reader cannot slide them. The pairings were chosen and revised while these
+data were explored. They are not preregistered, and every result is exploratory.
 
-`data/cascade.rds` is `list(annual, signals, priors, codebook, suite_links, pooled, site_meta, meta)`.
-The annual per-site table—including `precip_winter`, `precip_monsoon`, and `temp_spring`—is assembled
-from seven sibling apps’ committed bundles plus the small-mammal app’s NEON-tower climate overlays.
-The builder does not refetch NEON data or execute sibling application code.
+**Statistics sized for short records.** No verdict below six shared years; a circular-shift p-value
+that reports its own floor; a block-bootstrap 95% range that is often very wide; and across sites,
+one vote per site with Holm adjustment. Each number carries its caveat on screen.
 
-Annual temperature and precipitation require all **12 distinct months**; winter requires 6/6 months,
-monsoon 3/3, and spring temperature 3/3. Every month count is retained. Biological support fields
-(individuals, sampled plant units, trap-nights/catches, and observed bird point-count occasions) travel
-beside the signals. Bird flyovers are excluded, but annual zero-detection visits can be absent. Beetle
-effort contains catch-bearing events only, so that denominator is outcome-conditioned rather than a valid
-all-event CPUE denominator. Mosquito effort-only years remain real zero-catch observations.
+**Winter and monsoon rain at dryland sites.** At desert and semi-desert sites, **This site** splits
+rain into winter (October to March) and monsoon (July to September) and sets each against next
+year's small-mammal catch. It is a single-site illustration, not a pooled result.
 
-Phenology excludes left-censored first visits and uses a species-centered, equal-species, DOY-anchored
-timing index with explicit contributor, species, exclusion, and onset-interval-width support. The additive
-species+year construction is a full-precision sensitivity estimate. Both are retrospective full-panel
-standardizations: a refresh can revise earlier values when the eligible species×year panel changes.
+![SRER: winter and monsoon rain totals by year, and the rain-to-catch correlations for annual and monsoon rain with their year counts](assets/highlight-seasonal-rain.jpg)
 
-`fruiting_pct` is an opportunistic maximum over observed eligible months, not a fixed-season annual
-estimate; `fruiting_n_eligible_months` and `fruiting_peak_n_individuals` expose unequal opportunity.
-The vegetation context is a mean live basal area per hectare **conditional on plots with qualifying stem
-records**. `veg_n_plots`, `veg_area_eligible_plots`, and `veg_record_plots` expose the denominator. The
-source cannot distinguish sampled-zero from unsampled plots, so zero-stem and unobserved plots are not
-imputed and this value must not be read as universal site-wide standing stock or productivity.
+**Data checks you can open.** Flags for climate gaps, excluded green-up records and other values
+worth a second look, each with its rows, a per-flag CSV and a full QC report.
 
-For the two five-site-eligible temperature–green-up rows, the companion uses REML random effects with
-Knapp–Hartung inference, reports a 95% prediction interval and heterogeneity before directional p-values,
-and applies Holm adjustment over the two-row family. It remains an exploratory sensitivity analysis.
+**Exports with provenance.** Every CSV export carries the bundle's build stamp and the seven source
+commits in its header, so a number can be traced to the sibling data it came from.
 
-## Reproducible rebuilds
+**Works on a phone.** The pairings and codebook tables restack into one block per row, the
+every-site table scrolls sideways inside its card, and the main controls are 44 px tap targets.
 
-Run only `Rscript scripts/rebuild_all.R`. Set `CASCADE_ROOT` to the directory
-containing all seven current input repositories.
+<img src="assets/phone-first-screen.jpg" width="300" alt="The Atlas on a 375 px phone: the app name on its own line, the SRER summary and counts, and the tab bar">
 
-Ubuntu 24.04 with R 4.5.2 and the dated Posit snapshot is the canonical
-release-byte environment, and CI requires its scientific artifacts to reproduce
-exactly. Windows keeps strict schema, class, attribute, key, text, support, and
-scientific-decision checks plus only explicitly named bounded full-precision
-diagnostics; artifacts are never rounded to manufacture cross-platform identity. Each repository must be at its canonical origin; the archived `data/sites` scope (plus mammal `data/env`) must be clean and all consumed inputs tracked. Unrelated editor metadata outside those inert data roots cannot affect the build. The builder
-records the exact commits and input hashes, creates an immutable `git archive` snapshot of each recorded
-commit, verifies the extracted inputs against that inventory, and reads only those snapshots. A final live-source
-check detects ordinary source changes during the run.
+## How the numbers work
 
-Unless overridden, the analysis cutoff is deterministic: **UTC year of the newest source commit minus one**.
-`CASCADE_LAST_COMPLETE_YEAR` is accepted only as an exact four-digit historical year no later than the source-derived ceiling.
+Definitions are taken from the app's About tab, its codebook and the code
+(`R/cascade_helpers.R`, `server.R`).
 
-The single-writer rebuild lock prevents concurrent publishers. An empty isolated generation is populated from
-an in-memory snapshot of the build/deploy code, then runs cascade → search → companion meta-analysis →
-raw-source/artifact contracts → manifest write and verification → malformed/mixed-generation rejection tests →
-UI/server serialization and initial reactive smoke → final manifest verification. Only then are the five generated
-files checksum-verified and promoted; ordinary failures restore the previous byte-exact family, and the live
-manifest is verified again before the lock is released. The manifest is promoted last, and app boot checks its
-exact 12-file checksum map before sourcing repository code or deserializing RDS, so an interrupted promotion
-refuses to serve a mixed generation.
+| Number | Definition and caveat |
+| --- | --- |
+| Years on record | Years in which at least one signal has a value at the site. |
+| Measurement layers | How many of the four layers (weather, plant timing, plants, animals) have any value at the site. |
+| Years with complete weather | Years with an annual temperature or an annual rain total; each needs all 12 distinct months. |
+| Timeline lines | Each signal is z-scored within the site, so 0 is that signal's average year. Heights are not comparable across lines, and stacking the strips does not test a chain. |
+| n | Years in which both the driver and the response (shifted by the pairing's lag) have a value. |
+| r | The Pearson correlation of those aligned years. Below 3 years there is no comparison ("Not testable here"); 3 to 5 years are shown but not judged ("Too few years to judge"); 6 or more get a direction verdict. |
+| Reads as | "Fits the expected direction": the stated direction and a 95% range that excludes zero (a clean per-site direction, not significance). "Fits, but the range includes zero": the same direction, with a range that crosses zero. "Runs the other way": the opposite direction. "No direction": an effectively zero or undefined correlation, which casts no vote. |
+| p (circular shift) | The response is rotated over its full calendar grid, keeping missing years, to ask whether the alignment could be luck. Its exact floor, 1 / (valid null shifts + 1), is reported with it. It is transparency, not a per-site significance claim. |
+| 95% range | A circular moving-block bootstrap that resamples wrapped blocks of years. With about six years it is often very wide; it diagnoses instability rather than promising precision. |
+| Sites that fit (All sites) | One vote per site with six or more years for each judged temperature to green-up pairing. The exact-binomial p is one-sided against 0.5 sign symmetry, shown raw and Holm-adjusted. Exploratory, because the family was not preregistered. |
+| Companion meta-analysis | For judged rows with at least five eligible sites: a REML random-effects summary with truncated Knapp-Hartung inference, a 95% prediction interval and I². The prediction interval and heterogeneity lead; it does not upgrade any per-site verdict. |
 
-The manifest's exact allowlist is the verified **runtime contract**. A git-backed Connect deployment may still
-archive support files from the repository target directory, so the allowlist is not an assertion that scripts,
-reviews, `README.md`, or `docs/` are physically absent. The app never sources or reads those support files;
-`docs/index.html` remains the separate GitHub Pages landing page.
-Built by Desert Data Labs · desertdatalabs@gmail.com. Not affiliated with NEON/Battelle/NSF.
+What the main signals measure:
+
+| Signal | Definition and caveat |
+| --- | --- |
+| Annual rain and temperature | The annual total (mm) and the annual mean (°C); both need all 12 distinct months. A within-site filter can blank an implausible temperature year. |
+| Seasonal weather | Winter rain: the October to March total, keyed to the year it ends (6 of 6 months). Monsoon rain: July to September (3 of 3). March to May temperature: the mean of 3 of 3 months. Rebuilt from the monthly NEON tower overlays. |
+| Green-up timing index | A yearly index of when plants leafed out at a site, from NEON phenology visits. Each species is centred on its own usual timing before species are averaged, so a smaller value means earlier than usual, not a calendar date. A refresh can revise past values, and NEON's changes in visit frequency (2020 to 2021, August 2024, January 2026) can move it on their own. |
+| Small-mammal catch rate | 100 × captures / deployed trap-nights (sprung or disturbed traps count as half a trap-night; captures counted by tag). A relative index within one site, not a headcount and not comparable across sites. The first refresh after the Small Mammal schema-2 bundles switches it to a month-adjusted index (`docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`). |
+| Bird detection index | Detected cluster size per observed point-count visit, flyovers excluded; visits with no detections may be absent. Descriptive only. |
+| Mosquito and ground-beetle activity | Mosquito activity is catch per trap-night with a complete effort calendar, annual rather than matched to a season. Ground-beetle activity is catch per 100 trap-nights, but its effort covers only events with a catch: it is not a valid catch-per-effort series. Both are descriptive. |
+| Plant richness | The observed species count: an effort-sensitive measure of composition, not productivity. |
+| Fruiting peak | The highest observed-month share of plants fruiting (months with at least 5 individuals): an opportunistic maximum, not a fixed-season estimate. Context only. |
+| Woody structure | Mean live basal area (m²/ha) among plots with qualifying records, one value per site, not annual. Zero-stem and unobserved plots are not imputed; it is not a site-wide stock or productivity rate. |
+| Site group | A keyword rule on the site's one-line description (desert, sagebrush or semi-desert), not a measured climate class. It can misgroup dry forests, semiarid grasslands and mixed sites. |
+
+A blank cell is never a zero: it means the signal failed its coverage or composition rule that
+year. The downloadable codebook (About tab) documents every rule, and
+[`docs/METHODS.md`](docs/METHODS.md) holds the long-form methods and measurement limits.
+
+## Data
+
+| Product | NEON data product | Explorer |
+| --- | --- | --- |
+| Small mammals | [DP1.10072.001](https://data.neonscience.org/data-products/DP1.10072.001) Small mammal box trapping | [Small Mammal Tracker](https://tgilbert14.github.io/NEON-Small-Mammal-Tracker-App/) |
+| Plant diversity | [DP1.10058.001](https://data.neonscience.org/data-products/DP1.10058.001) Plant presence and percent cover | [Plant Diversity Explorer](https://tgilbert14.github.io/NEON-Plant-Diversity/) |
+| Vegetation structure | [DP1.10098.001](https://data.neonscience.org/data-products/DP1.10098.001) Vegetation structure | [Vegetation Structure Explorer](https://tgilbert14.github.io/NEON-Vegetation-Structure-Explorer/) |
+| Breeding birds | [DP1.10003.001](https://data.neonscience.org/data-products/DP1.10003.001) Breeding landbird point counts | [Breeding Bird Explorer](https://tgilbert14.github.io/NEON-Breeding-Birds/) |
+| Plant phenology | [DP1.10055.001](https://data.neonscience.org/data-products/DP1.10055.001) Plant phenology observations | [Plant Phenology Explorer](https://tgilbert14.github.io/NEON-Plant-Phenology-Explorer/) |
+| Mosquitoes | [DP1.10043.001](https://data.neonscience.org/data-products/DP1.10043.001) Mosquitoes sampled from CO2 traps | [Mosquito Pulse](https://tgilbert14.github.io/NEON-Mosquito-Pulse/) |
+| Ground beetles | [DP1.10022.001](https://data.neonscience.org/data-products/DP1.10022.001) Ground beetles sampled from pitfall traps | [Ground Beetle Tracker](https://tgilbert14.github.io/NEON-Ground-Beetle-Tracker/) |
+| Weather | [DP1.00002.001](https://data.neonscience.org/data-products/DP1.00002.001) Single aspirated air temperature and [DP1.00044.001](https://data.neonscience.org/data-products/DP1.00044.001) Precipitation, weighing gauge | monthly overlays in the Small Mammal Tracker's bundle |
+
+- **How it is built.** `scripts/rebuild_all.R` reads the siblings' committed bundles at recorded
+  commits; it does not download from NEON or run sibling code. The app runs entirely from the four
+  files in `data/` (`cascade.rds`, `search_index.rds`, `cascade_meta.rds` and
+  `neon-cascade-codebook.csv`).
+- **Last refresh.** The committed family was built from the siblings' source state of 2026-07-03
+  17:52:46 UTC, and its annual snapshot ends at 2025. The About tab's *Snapshot and provenance* fold
+  shows the values for the deployed build, with the seven source commits.
+- **Release.** The committed family records no NEON release for any product; the app says
+  "release not recorded". A refresh records the release tag and DOI that each sibling bundle declares.
+- **How to cite NEON.** Cite each product you use with its release, following
+  [NEON's citation guidelines](https://www.neonscience.org/data-samples/guidelines-policies/citing):
+  "NEON (National Ecological Observatory Network). *Product name* (*DPID*), *RELEASE-YYYY*.
+  https://doi.org/*release DOI*. Dataset accessed from
+  https://data.neonscience.org/data-products/*DPID*/*RELEASE-YYYY* on *date*." NEON data are provided
+  under CC BY 4.0. This is an independent tool, not endorsed by NEON, Battelle or the NSF.
+
+## Run it locally
+
+Tested on R 4.5.2 (macOS, Apple silicon) on 2026-12-04; Connect Cloud runs R 4.5.2 from
+`manifest.json`.
+
+```sh
+git clone https://github.com/tgilbert14/NEON-Driver-Cascade.git
+cd NEON-Driver-Cascade
+Rscript -e 'pkgs <- c("shiny", "bslib", "bsicons", "dplyr", "plotly", "htmltools", "shinyjs", "shinycssloaders", "DT", "jsonlite"); install.packages(setdiff(pkgs, rownames(installed.packages())), repos = "https://cloud.r-project.org")'
+Rscript -e 'shiny::runApp(".", port = 7415)'
+```
+
+Then open http://127.0.0.1:7415. The app opens on SRER.
+
+Before it starts, the app checks `global.R`, `ui.R`, `server.R`, `R/`, `www/` and `data/` against
+the checksums in `manifest.json` and refuses to boot on a mismatch. After editing any of those files,
+refresh the checksums with:
+
+```sh
+python3 scripts/trusted_publish.py update-manifest manifest.json
+```
+
+The contract tests that CI runs on every pull request include `Rscript --vanilla scripts/test_helpers.R`,
+`Rscript --vanilla scripts/smoke_app.R` and `Rscript --vanilla scripts/test_coverage_regression.R`.
+
+## How it refreshes and deploys
+
+- `.github/workflows/refresh-data.yml` fires every Saturday at 13:17 UTC (06:17 in Arizona). Its gate
+  proceeds on the second Saturday of the month, one week after the siblings refresh; a manual run
+  always proceeds.
+- The rebuild job has no write token. It fetches the seven sibling repositories at their
+  default-branch heads, runs `scripts/rebuild_all.R`, and compares the candidate with the committed
+  bundle (`scripts/check_coverage_regression.R`). A drop in sites or site-years beyond the gate's limits
+  stops the run unless a reviewed row in `data/coverage-overrides.tsv` approves that exact change.
+- A fresh read-only job rechecks the four data files. Only then does the publisher push the review
+  branch `automation/atlas-data-refresh`; it never pushes `master`. A manual run publishes only when its
+  `publish` input is set to true.
+- A person opens and merges the pull request. Posit Connect Cloud watches `master`: the merge is the
+  deploy, and `.github/workflows/post-deploy.yml` then checks that the live app serves the merged data
+  and assets.
+- A failed scheduled run opens the issue "Atlas refresh failed". [DEPLOY.md](DEPLOY.md) has the full
+  runbook.
+
+## Repo layout
+
+```
+global.R                 packages, the boot integrity check, bundle loading, shared helpers, suite registry
+ui.R                     page layout: top bar, summary band and the four tabs
+server.R                 every output and download, the About tab and the PDF site report
+R/cascade_helpers.R      alignment, correlations, circular-shift p, block bootstrap and the data checks
+R/site_metadata.R        NEON site codes to names, domains and one-line descriptions
+R/source_adapters.R      readers for each sibling bundle (build time only, not deployed)
+www/                     styles.css (suite chrome), cascade.css and cascade.js (this app)
+data/                    the deployed family plus coverage-overrides.tsv for the refresh gate
+manifest.json            Connect Cloud runtime manifest and the 12-file checksum map
+scripts/                 rebuild_all.R (the only rebuild entry), contract tests, manifest and workflow guards
+.github/workflows/       ci.yml, refresh-data.yml, post-deploy.yml, regenerate-artifacts.yml, discharge-f1-inventory.yml
+docs/                    the cover page (index.html), METHODS.md, project-status.md, BUILD-TEST-HANDOFF.md, specs
+assets/                  README screenshots (not deployed)
+prototypes/              design prototypes outside the deploy surface
+DEPLOY.md                deploy and refresh runbook
+```
+
+## The rest of the suite
+
+Each explorer covers one NEON data product; this Atlas reads the first seven.
+
+| Explorer | NEON data product | Live app |
+| --- | --- | --- |
+| [Small Mammal Tracker](https://tgilbert14.github.io/NEON-Small-Mammal-Tracker-App/) | DP1.10072.001 | [open](https://019ec337-7100-317e-5052-c3bf32ffcb79.share.connect.posit.cloud/) |
+| [Plant Diversity Explorer](https://tgilbert14.github.io/NEON-Plant-Diversity/) | DP1.10058.001 | [open](https://019ee109-30ae-006e-cb3b-143afeac57e3.share.connect.posit.cloud/) |
+| [Breeding Bird Explorer](https://tgilbert14.github.io/NEON-Breeding-Birds/) | DP1.10003.001 | [open](https://019ee116-75d9-5940-8ccd-9b8c7afabce4.share.connect.posit.cloud/) |
+| [Plant Phenology Explorer](https://tgilbert14.github.io/NEON-Plant-Phenology-Explorer/) | DP1.10055.001 | [open](https://019ee118-bf17-1622-bd5d-e59cab3b36a7.share.connect.posit.cloud/) |
+| [Vegetation Structure Explorer](https://tgilbert14.github.io/NEON-Vegetation-Structure-Explorer/) | DP1.10098.001 | [open](https://019ee110-8fd3-abae-aee3-02ea8e4274c8.share.connect.posit.cloud/) |
+| [Ground Beetle Tracker](https://tgilbert14.github.io/NEON-Ground-Beetle-Tracker/) | DP1.10022.001 | [open](https://019ec8ff-2a4b-e0e9-871d-07a047a571d3.share.connect.posit.cloud/) |
+| [Mosquito Pulse](https://tgilbert14.github.io/NEON-Mosquito-Pulse/) | DP1.10043.001 | [open](https://019ef0b1-0099-c999-1edc-4d47826044cc.share.connect.posit.cloud/) |
+| [Water Chemistry Analyte Viewer](https://tgilbert14.github.io/NEON-WaterChemistry-Analyte-Viewer-App/) | DP1.20093.001 | [open](https://019ebf59-b2ff-a20a-cb35-6d227ca6261a.share.connect.posit.cloud/) |
+| [My Little Inverts](https://tgilbert14.github.io/NEON-My-Little-Inverts/) | DP1.20120.001 | [open](https://019ef4fb-c6c4-7ddf-2667-7e1021b2ef10.share.connect.posit.cloud/) |
+
+## Built by Desert Data Labs
+
+desertdatalabs@gmail.com. Not affiliated with NEON, Battelle or the NSF.

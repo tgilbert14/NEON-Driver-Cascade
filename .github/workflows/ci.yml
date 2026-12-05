@@ -50,14 +50,23 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Install build and runtime dependencies
         uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
         with:
-          packages: shiny, bslib@0.11.0, bsicons, dplyr, plotly@4.12.0, htmltools, htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, metafor@5.0-1, rsconnect, jsonlite, cpp11
+          # No version pins on manifest packages: with cran: on the dated snapshot
+          # each resolves to the version manifest.json records. A pin on a version
+          # the snapshot serves as current can leave "pkg@version" in RemotePkgRef
+          # (DT@0.34.0, run 47455002229), and the manifest policy rejects that at
+          # rebuild stage 5. metafor is build-only and outside the manifest.
+          packages: shiny, bslib, bsicons, dplyr, plotly, htmltools, htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, metafor@5.0-1, rsconnect, jsonlite, cpp11
           pak-version: stable
           dependencies: '"hard"'
-          cache-version: cascade-ppm-2026-07-15-v2
+          cache-version: cascade-ppm-2026-07-15-v4
           install-pandoc: 'false'
           install-quarto: 'false'
 
@@ -89,12 +98,14 @@ jobs:
           set -euo pipefail
           Rscript --vanilla -e 'for (f in c("global.R","ui.R","server.R","R/cascade_helpers.R","R/site_metadata.R")) parse(f); source("global.R"); source("ui.R"); source("server.R")'
           node --check www/cascade.js
+          bash scripts/check_cover.sh docs/index.html
           PYTHONDONTWRITEBYTECODE=1 python scripts/test_trusted_publish.py
           Rscript --vanilla scripts/workflow_guard.R self-test
           Rscript --vanilla scripts/test_helpers.R
           Rscript --vanilla scripts/test_suite_synthesis.R
           Rscript --vanilla scripts/verify_manifest.R
           Rscript --vanilla scripts/test_manifest_compare.R
+          Rscript --vanilla scripts/test_coverage_regression.R
           Rscript --vanilla scripts/workflow_guard.R source-lock data/cascade.rds "$RUNNER_TEMP/source-lock.tsv"
           test "$(wc -l < "$RUNNER_TEMP/source-lock.tsv")" -eq 7
 
@@ -174,6 +185,10 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Freeze the synthetic execution surface
         run: |
@@ -586,6 +601,10 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Fetch only commit and tree metadata for the Inverts authority
         run: |
@@ -940,6 +959,10 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Install the exact sealed response and future-effect packages
         uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
@@ -947,7 +970,7 @@ jobs:
           packages: survival@3.8-9, metafor@5.0-1
           pak-version: stable
           dependencies: '"hard"'
-          cache-version: phenology-v2-seal1-ppm-2026-07-15-v1
+          cache-version: phenology-v2-seal1-ppm-2026-07-15-v2
           install-pandoc: 'false'
           install-quarto: 'false'
 
@@ -1413,6 +1436,10 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Install the exact sealed response and future-effect packages
         uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
@@ -1420,7 +1447,7 @@ jobs:
           packages: survival@3.8-9, metafor@5.0-1
           pak-version: stable
           dependencies: '"hard"'
-          cache-version: phenology-v2-seal1-ppm-2026-07-15-v1
+          cache-version: phenology-v2-seal1-ppm-2026-07-15-v2
           install-pandoc: 'false'
           install-quarto: 'false'
 

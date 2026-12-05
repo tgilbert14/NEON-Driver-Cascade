@@ -1,10 +1,246 @@
 # Build, test, and handoff record
 
-Last updated: 2026-10-21
+Last updated: 2026-12-04
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-04 [Claude]: December polish, the refresh diagnosis and a quick-start README (branch `polish/2026-12-cleanup`, stacked on PR #80)
+
+Stacked on PR #80's head `67a78a3`: merge #80 first. No statistic, estimator, QC rule, schema, data
+file or lineage input changed; `manifest.json` moves only the checksums of the edited deploy files
+(refreshed with `scripts/trusted_publish.py update-manifest`).
+
+- **Refresh failures (2026-09-13, 2026-10-11, 2026-11-14).** Reproduced locally: `master` stops at
+  rebuild stage 1 on the Vegetation sibling's duplicate plot IDs, which PR #80's event-aware adapter
+  handles. On this branch stages 1 to 4 pass against the sibling heads of 2026-12-04 evening (Small
+  Mammal `435a6cf`, Plant Diversity `d6a6d74`, Vegetation `3d1da35`, Breeding Birds `37c01ee` after its
+  PR 11, Phenology `e88be35`, Mosquito `c49417c`, Ground Beetle `11eee98`; Apple silicon needs a
+  scratch-only tolerance on the exact-zero fixture). The coverage gate with #81's rows refuses seven
+  rules, and none of #81's three rows applies: each is keyed to a sibling commit that is no longer the
+  head (Breeding Birds `67b3b39`, Vegetation `ac3a2b1`), though all three transitions are unchanged.
+  The four new rules all key to Small Mammal:
+  - `mammal_cpue` site-years 410 to 364 is the switch to the month-adjusted index (bundle schema 2, PR
+    #101), not the release pin. All 46 lost site-years (26 sites, 2015 to 2024, 17 of them in 2020)
+    were trapped in 1 or 2 calendar months (BARR 2024 also had 260 trap-nights). Trap-nights and
+    captures are identical for all 427 site-years, and the baseline already ended in 2024.
+    `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md` lists the same 46 site-years.
+  - climate `precip` site-years 108 to 48, sites 18 to 16 (ORNL and TOOL lose every year) and last year
+    2025 to 2024 come from Small Mammal's one-time precipitation rebuild (run 40346798927, merged in PR
+    #101), which blanks 442 site-months in 19 env files. 254 are released months with 1 to 89% of their
+    days (its new 90%-of-days rule, audit finding SM-21). 188 are 2025-07 to 2026-05, which NEON still
+    lists as PROVISIONAL and the rebuild did not pull (neonUtilities' default `include.provisional =
+    FALSE`). Of the 60 lost site-years, 46 (2018 to 2024) fall to the 90% rule and 14 (every 2025 value)
+    to the release cutoff. No kept month changed value and temperature is unchanged, so these env files
+    now hold released-only precipitation beside provisional temperature for 2025-07 to 2026-05.
+
+  Small Mammal's `data/` tree is identical at `08dc782`, `1dea916`, `28cbeb6` and `435a6cf`, and
+  Breeding Birds PR 11 moves no Atlas annual value. The merge order is the last bullet of this entry.
+- **CI and the refresh install from the dated snapshot only (commit `f4ad34b`, the suite ruling of
+  2026-12-04).** shiny 1.15.0 reached CRAN on 2026-11-20. `setup-r` adds a moving CRAN mirror beside
+  the dated RSPM, so pak took it for the bare `shiny` ref and `scripts/verify_manifest.R` stopped on
+  "runtime package version drift: shiny=1.15.0 (manifest 1.14.0)" (run 47453414380). Every `setup-r`
+  step (five in `ci.yml`, two in `refresh-data.yml`, one each in `regenerate-artifacts.yml` and
+  `post-deploy.yml`) now sets `cran:` to the noble 2026-07-15 snapshot; no manifest package carries a
+  version pin (metafor@5.0-1 stays, build only); the caches moved to `cascade-ppm-2026-07-15-v4` and
+  `phenology-v2-seal1-ppm-2026-07-15-v2`. The earlier pins (`1ef9ab4`, `dc7c21c`) are gone: a pin on a
+  version the repos serve as current leaves `DT@0.34.0` in `RemotePkgRef`, and rebuild stage 5
+  (`scripts/write_manifest.R`, then `validate_manifest_policy()`, which needs `RemotePkgRef` to equal
+  the package name) rejected it (run 47455002229). Run 47468646558 is green: shiny 1.14.0, bslib 0.11.0,
+  plotly 4.12.0, DT 0.34.0 and rsconnect 1.10.1 all come from the snapshot, stage 5 reports 73 packages
+  and 12 files, the artifacts reproduce byte for byte and the manifest semantically, so no CI file
+  needed promoting. Not yet run with the new input: `refresh-data.yml` and `regenerate-artifacts.yml`
+  (master or dispatch only). `post-deploy.yml` has no RSPM and installs nothing, so its `cran:` line is
+  inert. No lane runs an older R or an older snapshot.
+- **`scripts/build_cascade.R` summarise reassigning `precip`:** real, but it only changed a log line
+  (BARR printed with 4 layers instead of 3; TOOL on the candidate). Nothing displayed or saved moves.
+  PR #80 already fixes it (`precip_n`, commit `d0708cfb`).
+- **App fixes (phone and copy, display only):** the pairings, twelve-pairings and codebook tables
+  restack on phones; the About grid uses `minmax(0, 1fr)` (cards were 627 px wide on a 375 px phone);
+  each pairing's note moves to its own row (the desktop table went from about 3,800 px to 1,000 px
+  tall); missing numbers read as an en dash; the rendered em dashes in the pairing notes read as commas;
+  the phone top bar, page padding, tab icon spacing and hero separator; long picker labels clear the
+  dropdown arrow; 44 px tap targets for the phone CSV buttons, sort menu and checkbox; "Data through"
+  dates read as months per product (`through_label()` in `global.R`).
+- **Repo:** a quick-start README with a seven-step walkthrough and screenshots in `assets/` (outside the
+  manifest, listed in `.rscignore`); the long-form methods moved verbatim to `docs/METHODS.md`;
+  `DEPLOY.md` activation notes and `docs/project-status.md` brought up to date; `.gitignore` covers
+  `rsconnect/` and `/scratch/`.
+- **Tests:** a headless walk of all four tabs at 1440 and 375 px for SRER, HARV, STER (sparse: 3 of 12
+  pairings have three or more shared years) and WOOD found no console errors, no page overflow and no
+  zero-width widgets; the CSV and PDF downloads produce files. Local gates pass except two
+  environment-only failures: `scripts/verify_manifest.R` (this Mac's package versions differ from the
+  manifest; the policy and checksum checks pass) and `scripts/test_helpers.R` (the arm64 exact-zero
+  fixture; all 237 checks pass with the scratch tolerance).
+- **Not done (lead's call):** the plural agreement in two QC flag sentences ("1 year that have", in
+  `R/cascade_helpers.R`, a lineage input); removing `prototypes/site-explorer` (5 MB, now its own repo);
+  PR #82, which replaces master's 637-line `docs/neonize-playbook.md` with the merged canonical
+  playbook (the hub roster has named this repo's copy the playbook home, and the Atlas review branch
+  `automation/atlas-data-refresh`, since TG-Data-Apps #144 on 2026-10-27). Two gate and provenance
+  questions: overrides key to sibling commits, so a docs-only sibling merge stales them although the
+  data did not move (keying to the `meta$source_inputs` hashes would not); and 2025 annual temperature
+  at 36 sites rests partly on PROVISIONAL months (NEON's RELEASE-2026 IS data end 2025-06), while
+  `source_products` labels no climate release and reads Small Mammal's release as "unrecorded" although
+  it now writes `data/bundle_meta.json`.
+- **Merge order (recommended, 2026-12-04):** (1) #80, then this PR at once (#80 alone fails CI and the
+  refresh install on shiny 1.15.0). (2) Dispatch `refresh-data.yml` with `publish` false: a read-only
+  run of every gate against that hour's sibling heads, whose summary prints the override template. (3)
+  The owner approves the seven rows; #81 is rebased on `master` (it and #80 both add
+  `data/coverage-overrides.tsv`) and its rows replaced by that template. (4) Merge #81, then dispatch
+  `refresh-data.yml` with `publish` true straight away; a sibling merge in between stales the keys, so
+  hold sibling merges for that hour. (5) A person opens and merges the `automation/atlas-data-refresh`
+  PR, and `post-deploy.yml` checks the live `built_when`. The 2026-12-12 run then starts from the
+  approved baseline, and any merge to `master` before 2026-12-21 keeps the schedule alive. PR #82 stays
+  held.
+
+## 2026-10-26 [Claude]: Vegetation contract v3 and Small Mammal schema 2 support (on PR #80)
+
+Lead on Claude Fable 5.1 at max; both coding workers on Opus 5.5 at medium. Both adapters
+key on what the sibling bundles carry, so the Atlas works before and after the sibling PRs
+merge, and the family built from today's siblings keeps every value and string: only the
+build-input lineage moves, re-registered from `regenerate-artifacts.yml` run 40426856407
+(pinned siblings, code head `17f9e57`) and promoted in the data commit that follows: every
+table of `cascade.rds` identical, `cascade_meta.rds` identical except its lineage attributes,
+`search_index.rds` identical except the bundle md5 it records, the codebook byte-identical,
+and the manifest's packages identical (only the checksums of the changed files move).
+
+- **Vegetation contract `NEON-VST-DP1.10098.001-v3`** (sibling PR #19, head `9340869`) is read
+  on the plot-event path beside v2 (rulings V3-1 to V3-6, `R/source_adapters.R`):
+  `supported_legacy_schema` takes the v2 vintage outcome, `held_snapshot_event_mismatch` is
+  excluded, a `dataCollected=partial` event stays held under R7 whatever its support state (the
+  sibling's channel-complete reading is counted in the hold token
+  `excl_partial_hold_sibling_complete`), and the sibling's `superseded_in_event` and
+  `duplicate_of_uid` row flags are counted, not applied (R2 stands). Dry run:
+  `scripts/dryrun_vegetation_v3_adapter.R`, report `docs/VEGETATION-V3-DRYRUN-2026-10-26.md`.
+  On PR #19's 42 bundles no site moves against v2 (3892 admitted, 493 absence and 1729
+  excluded events, identical). Evidence for cass and hk: 53 sibling-complete partial holds
+  (JERC 25, OSBS 25, YELL 3) and 342 duplicate-flagged rows inside the stand (BONA 315, TEAK
+  26, UKFS 1). The committed family's Vegetation pin `5e73e0d` is the legacy shape, so the first
+  refresh adopts the plot-event estimand and v3 at once (the deltas are the ones sized for v2).
+- **Small Mammal bundle schema 2** (sibling PR #101, head `08dc782`: `gridCompletion`,
+  `samplingImpractical`, `eventID` on every row) switches `mammal_cpue` to the sibling's
+  month-adjusted index on the Atlas's own captures and effort: per plot-month, captures per 100
+  trap-nights minus the site's calendar-month mean, averaged within the year; NA under 3 sampled
+  months or 300 trap-nights. Every other mammal column stays pooled. The label, unit, coverage
+  rule, caveat and codebook follow the shape, and the UI reads the basis from the committed
+  signal unit (`per 100 TN` or `CPUE anomaly`). Dry run: `scripts/dryrun_mammal_index.R`, report
+  `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`: the pinned bundles reproduce all seven committed
+  mammal columns; SRER matches the sibling's values within 0.05; finite mammal site-years go
+  410 to 364 under schema 2 (26 sites, mostly 2020 and 2021 years trapped in 1 or 2 months), a
+  drop the coverage gate will refuse at the first schema-2 refresh until an override approves it.
+- Tests: `scripts/test_helpers.R` adds 5 vegetation and 5 mammal checks (the v3 ABBY fixture
+  against an independently extended oracle; hand-computed plot-month anomalies). CI finding: the
+  `discharge-feasibility-f0-synthetic` job takes 34 to 52 s; its one 15-minute cancellation
+  (run 40403033258, attempt 1) was `setup-r` hanging on the R download, so the timeout stays.
+- Next action: Tim merges #80, then the sibling PRs (Vegetation #19 after this lands), then the
+  first refresh with #81's rows re-keyed and the mammal coverage override added.
+
+## 2026-10-21 [Claude]: audit item 9 (review-branch refresh, coverage gate, one name, Vegetation plot-event adapter)
+
+Update 2026-10-22: #75 merged to master. #76, #77 and #79 merged into each other's
+stacked branches, not master, so PR #80 (`claude/atlas-veg-event-adapter` -> master)
+lands all three; the three gate overrides are in their own PR, so Tim's merge is the
+approval. Original plan: four stacked PRs, merged in the order #75, #76, #77, #79.
+Model note: Fable hit its usage limit mid-session, so the plan was reviewed and the
+work accepted on Opus 5.5 at max, as Tim approved. Every coding worker ran on Opus
+5.5 at medium.
+
+- **#75 `claude/atlas-refresh-review-branch`.**
+  - `refresh-data.yml` now pushes the validated family to the fixed review branch
+    `automation/atlas-data-refresh`, never `HEAD:master`. It force-pushes with a lease,
+    preserves human review edits, requires a direct child of `BUILD_SHA`, and
+    comments on an existing PR.
+  - The `publish` input defaults to false.
+  - Every artifact-hash seal now reads `SEAL_FAMILY_SHA` (`543fee44`) through
+    `git cat-file`, so a refresh or a deploy-file edit no longer needs
+    re-registration. The registries are `ci.yml` Seal-2,
+    `test_phenology_adapter_v2.R` static-lock, the Discharge F1 scripts and
+    `discharge-f1-inventory.yml`.
+  - The Seal-2 legacy parity baseline is the frozen `cascade.rds` blob, checked
+    against its registered digest. The CI F1 job materializes the frozen family
+    read-only, and its mutation fixture now copies content only.
+  - New `post-deploy.yml` requires the live About tab to show the committed
+    `meta$built_when`.
+- **#76 `claude/atlas-coverage-gate`.**
+  - `scripts/check_coverage_regression.R` runs before staging in the refresh and
+    regenerate workflows.
+  - It refuses per-product drops of more than 10% in finite site-years or sites, a
+    backward max year, and a lost product. Per vegetation site it refuses a basal
+    area move over 15%, fewer than 80% of plots, a type flip, or finite to NA.
+  - The only bypass is a row in `data/coverage-overrides.tsv` that names the exact
+    baseline and candidate values and the candidate's sibling commit. Rows are
+    single-use.
+  - Measured on local current-sibling candidates: the bird max year (2025 to 2024)
+    refuses, and Mosquito at the pre-fix `550f0bc` refuses (413 to 200 site-years).
+    Current Mosquito holds at 413 site-years in the Atlas.
+- **#77 `claude/atlas-naming-default-site`.** "NEON Cross-Product Response Atlas"
+  everywhere it is displayed. The three lineage-locked headers keep the old name
+  until a sanctioned rebuild. DEFAULT_SITE is SRER, with an announced
+  JORN/ONAQ/SJER/MOAB fallback tested in `smoke_app.R`. The cover footer reads
+  "seven of the nine explorer apps".
+- **#79 `claude/atlas-veg-event-adapter`.** The event-aware Vegetation adapter
+  (contract `NEON-VST-DP1.10098.001-v2`). Rules are in the PR body: per-channel
+  admission by support state and reason, one latest admissible survey per plot,
+  each stem over its own survey's area, partial surveys held. The legacy path is
+  unchanged. The CI-regenerated pinned family is committed (run 39693565580), with
+  every value identical to the frozen family plus 15 audit columns, schema v7.
+  - Independent referee cedar (Opus 5.5 at max) gave ACCEPT WITH NOTES. Every
+    headline value rests on the survey a VST specialist would pick, checked by hand
+    on SOAP_059, KONZ_059, ABBY_007, BONA_088, JERC_001 and others.
+  - Fixed from the referee: the later-hold count is now
+    `veg_later_nonlogistical_hold_plots`, with a caveat saying it is a screen, not a
+    disturbance count (2 of its 10 plots are established fires).
+  - Follow-ups from the referee: D1 (the shrub-channel presence-conflict test
+    should use joint shrub and tree presence) and D2 (the no-records branch should
+    count spec-form rows only). Both move only `veg_class_shrub_ba_ha` (HARV -6.3%,
+    GRSM -4.5%), with no headline value and no type flip.
+- **First refresh with current Vegetation data.** The gate will refuse SOAP's basal
+  area (23.41 to 19.01, the 2023 post-fire survey), JERC's plot count (29 to 20,
+  partial surveys held) and the bird max year (2025 to 2024). Each passes only with
+  reviewed override rows.
+  - Exercised in CI: `regenerate-artifacts.yml` run 39695521433 (current siblings, head
+    7edcf38) passed every contract and the app smoke on the v2 family, then printed
+    `COVERAGE GATE: REFUSE (3 rule(s))` with paste-ready override rows.
+  - Two earlier runs found and fixed a fourth drift: Breeding Birds now ships PUUM,
+    and the test-owned parity read every sibling file without the reviewed 46-site
+    scope. They also found a WOOD smoke assertion pinned to the legacy wording.
+- **Conflict, for Tim: #78** (`claude/unruffled-rosalind-b13de9`, docs only, opened by
+  another session) specifies a published-support gate.
+  - Its receipt's v2 values are the supported-only outcome the audit forbids: STEI
+    8.18 from 5 plots, and CPER, DCFS, NOGP and LAJA go to NA.
+  - #79 keeps STEI at 18.01 from 37 and those four sites at their published values.
+  - Recommendation: adopt #79's rule and keep #78's record corrections, for example
+    areas differ at 35 of 41 in-scope sites, not 45 of 46.
+- **Tim, dashboard and decisions:**
+  - Merge the four PRs in order.
+  - After #75 merges, apply a master ruleset: require a PR and the seven ci.yml
+    checks, and block force-push and deletion.
+  - Enable Issues for the post-deploy outage issue.
+  - Approve or decline the override rows (bird, SOAP, JERC) when the first refresh
+    proposes them.
+  - Approve workflow runs on each automation PR update, because bot pushes do not
+    start CI.
+- **Held, for later:**
+  - partial surveys (needs a per-channel completeness field from the Vegetation app);
+  - stem matching by `tempStemID`;
+  - "small tree" in both size specs;
+  - the classifier's occupied-plot denominators;
+  - an upper diameter screen (BONA has a 172 cm aspen).
+  - Sibling-side items for cedar: the samplingImpractical-first short-circuit,
+    `tree_records` ignoring status-only rows, and the snapshot keeping every row of
+    an event.
+
+Next action:
+1. Tim merges #75, #76, #77 and #79 in order.
+2. The next refresh (second Saturday, or a dispatch) stops at the coverage gate.
+   Nothing is published, and its step summary prints the refusals and paste-ready
+   override rows.
+3. A person reviews those rows and commits them to `data/coverage-overrides.tsv`
+   by PR.
+4. Dispatch `refresh-data.yml` with `publish=true`. The gate passes, the
+   `automation/atlas-data-refresh` review branch is proposed, and its merge is the
+   deploy.
 
 ## 2026-10-21 16:05 MST [Claude] — Vegetation plot × event adapter specified; dry run sized the Driver value change; owner disposition pending (PR to `master`)
 
