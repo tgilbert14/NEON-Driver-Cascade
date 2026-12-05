@@ -79,7 +79,8 @@ stacked on it.
 - [ ] Dispatch `refresh-data.yml` with `publish` false; rebase PR #81 on `master` and replace its rows
   with the seven-row template that run prints, after owner, cass and hk approval; merge #81, dispatch
   `refresh-data.yml` with `publish` true at once (no sibling merges in between), and merge the review
-  branch. Do it before the 2026-12-12 run, which otherwise refuses on stale keys.
+  branch. Do it before 2026-12-12: that scheduled run refuses unless the rows match the sibling commits
+  it fetches.
 - [ ] Climate provenance (cass, mara and the lead): Small Mammal's env files now hold released-only
   precipitation beside provisional temperature for 2025-07 to 2026-05, so the Atlas's 2025 annual
   temperature at 36 sites rests partly on PROVISIONAL months, and `source_products` gives the climate
