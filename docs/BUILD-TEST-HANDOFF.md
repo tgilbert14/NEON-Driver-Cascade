@@ -21,9 +21,25 @@ file or lineage input changed; `manifest.json` moves only the checksums of the e
   site-years 410 to 364, and climate `precip` site-years 108 to 48, sites 18 to 16 and last year 2025
   to 2024. Small Mammal now blanks months with incomplete daily rain (19 env files lose months; no value
   changes where both exist; temperature unchanged). Next: owner, cass and hk approve those four rows on
-  #81; merge #80, this branch, then #81; dispatch `refresh-data.yml` with `publish` true or let the
-  2026-12-12 run fire; merge the review branch. Any merge to `master` resets the 60-day clock
+  #81; merge #80, this branch right after it, then #81; dispatch `refresh-data.yml` with `publish` true
+  or let the 2026-12-12 run fire; merge the review branch. Any merge to `master` resets the 60-day clock
   (cutoff 2026-12-21).
+- **A second refresh blocker since 2026-11-20 (fixed on this branch, commits `1ef9ab4` and
+  `dc7c21c`).** shiny 1.15.0 reached CRAN that day. The install sees current CRAN (`cran.rstudio.com`)
+  beside the dated 2026-07-15 snapshot, and pak resolves a bare direct ref to the newest version
+  (transitive packages stay on the snapshot: sass 0.4.10 although CRAN has 0.5.0), so every install
+  since then gets shiny 1.15.0 and `scripts/verify_manifest.R` stops with "runtime package version
+  drift: shiny=1.15.0 (manifest 1.14.0)" (this branch's run 47453414380). The refresh producer runs the
+  same check, so December would fail there even with #80 merged, and #80's green checks (2026-10-27)
+  predate the release. The fix pins `shiny@1.14.0` beside the bslib and plotly pins in `ci.yml`, both
+  `refresh-data.yml` install lists and `regenerate-artifacts.yml`, and rolls the cache to
+  `cascade-ppm-2026-07-15-v3`; the drift check stays strict. Pinning the other direct packages ahead of
+  time does not work (`1ef9ab4` tried it): a pin on a version CRAN still serves keeps `DT@0.34.0` in
+  `RemotePkgRef`, and stage 5's manifest policy rejects it (run 47455002229); `dc7c21c` keeps only the
+  shiny pin. So the next CRAN release of an unpinned direct package (bsicons, dplyr, htmltools,
+  htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, jsonlite, cpp11) will fail CI and
+  the refresh the same way until it is pinned. rsconnect (not in the manifest; 1.12.0 since 2026-11-19)
+  still floats and writes the manifest.
 - **`scripts/build_cascade.R` summarise reassigning `precip`:** real, but it only changed a log line
   (BARR printed with 4 layers instead of 3; TOOL on the candidate). Nothing displayed or saved moves.
   PR #80 already fixes it (`precip_n`, commit `d0708cfb`).

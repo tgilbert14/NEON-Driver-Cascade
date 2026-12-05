@@ -39,6 +39,11 @@ stacked on it.
   on the Vegetation sibling's duplicate plot IDs, which the event-aware adapter in PR #80 handles. `master`
   has no failure-issue job yet (#80 adds it), so no issue was opened. Any merge to `master` resets the
   60-day schedule clock (cutoff 2026-12-21).
+- **Since 2026-11-20 every CI and refresh install also fails `scripts/verify_manifest.R`:** shiny 1.15.0
+  on CRAN resolves past the manifest's 1.14.0. The polish PR pins `shiny@1.14.0` (commits `1ef9ab4` and
+  `dc7c21c`); #80 alone still fails this check. The next CRAN release of any other unpinned direct
+  package fails it the same way until that package is pinned too (a pin ahead of the release breaks the
+  manifest policy).
 
 ## How a refresh works
 
@@ -63,8 +68,9 @@ stacked on it.
 
 ## Now
 
-- [ ] Land PR #80 (owner merges), then the 2026-12 polish PR. The first post-deploy run after #80 is the
-  first live test of the title and asset-revision checks.
+- [ ] Land PR #80 (owner merges), then the 2026-12 polish PR right after it: the polish PR carries the
+  package pin that CI and the refresh need. The first post-deploy run after #80 is the first live test
+  of the title and asset-revision checks.
 - [ ] Add the four rows above to PR #81 after owner, cass and hk approval, merge it, then dispatch
   `refresh-data.yml` with `publish` true (or let the 2026-12-12 run fire) and merge the review branch.
 
