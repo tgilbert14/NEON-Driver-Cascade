@@ -1,8 +1,8 @@
 # Project Status: NEON Cross-Product Response Atlas (NEON-Driver-Cascade)
 
-As of: 2026-12-04 · Version: `master` @ `5316a3f` (PR #78 merge) · Stage: live, frozen exploratory v1
-snapshot; the Wave 2 stack waits in PR #80, and the 2026-12 polish PR (`polish/2026-12-cleanup`) is
-stacked on it.
+As of: 2026-12-04 · Version: `master` @ `a7775da` (PR #82 merge) · Stage: live, frozen exploratory v1
+snapshot; the Wave 2 stack (PR #80) and the 2026-12 polish (PR #83) merged on 2026-12-05 UTC, and the
+coverage-gate change (`gate/override-keys-and-seasonal-rain`) is in review.
 
 > Shape follows the TG-Data-Apps hub's `docs/project-status.md` (Now / Next / Deliberately deferred).
 > Cold-boot agents: read this before flagging. The **Deliberately deferred** section is binding: do not
@@ -12,43 +12,50 @@ stacked on it.
 ## What is live
 
 - **App:** Posit Connect Cloud, git-backed on `master`
-  (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/). As of 2026-12-04 it still
-  serves the pre-#80 code: page title "NEON Response Atlas" (checked in headless Chromium, no console
-  errors).
+  (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/). `post-deploy.yml` passed
+  on `7d5ed49` and `a7775da` (runs 47471978901 and 47472701062, 2026-12-05 UTC): "NEON Cross-Product
+  Response Atlas" in the app and cover titles, the About tab's `built_when`, and served asset md5s equal
+  to `master`.
 - **Cover:** GitHub Pages from `docs/index.html` (https://tgilbert14.github.io/NEON-Driver-Cascade/),
-  title still "NEON Response Atlas · Desert Data Labs".
+  checked by the same runs.
 - **Data:** the committed family (`data/cascade.rds`, `search_index.rds`, `cascade_meta.rds`,
   `neon-cascade-codebook.csv`, plus `manifest.json`), source-state timestamp 2026-07-03 17:52:46 UTC.
 
 ## In flight
 
-- **PR #80** (`claude/atlas-veg-event-adapter`, open): lands the Wave 2 stack on `master` (#76, #77,
-  #79): the name "NEON Cross-Product Response Atlas", the four-tab app (This site, One pairing, All sites,
-  About), and the event-aware Vegetation adapter that supersedes the PR #78 spec. Its rulings are in
-  `docs/BUILD-TEST-HANDOFF.md`, entry 2026-10-21. The 2026-10-22 finish work is on the same branch: the
-  suite registry, PDF report, pin cards, QC flags, truncated Knapp-Hartung, per-product release labels,
-  the refresh failure issue, and the revision-proving post-deploy check. Merging it is a deploy.
-- **PR #81** (`claude/atlas-coverage-overrides-first-refresh` -> `master`, open): three override rows
-  for the first Atlas refresh in `data/coverage-overrides.tsv`. A local dry run on 2026-12-04 against
-  that evening's sibling heads refuses seven rules and applies none of #81's rows: the bird row is keyed
-  to Breeding Birds `67b3b39` (now `37c01ee`, after its PR 11) and the JERC and SOAP rows to Vegetation
-  `ac3a2b1` (now `3d1da35`); their transitions are unchanged. Four rules are new, keyed to Small Mammal
-  (`435a6cf`; its data are the PR #101 data): `mammal_cpue` site-years 410 to 364 (the month-adjusted
-  index's 3-month gate on 46 site-years trapped in 1 or 2 months, foreseen in
-  `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`), and climate `precip` site-years 108 to 48, sites 18 to 16
-  and last year 2025 to 2024 (Small Mammal's 90%-of-days rule blanks 254 partial months, and its
-  precipitation rebuild holds released data only, so 2025-07 onward is empty). Every row needs the
-  owner's approval and the sibling commits of the run it unblocks; #81 also needs a rebase, because #80
-  adds the same file. Evidence and the merge order: `docs/BUILD-TEST-HANDOFF.md`, entry 2026-12-04.
+- **PRs #80 and #83 merged** on 2026-12-05 03:12 UTC (`7d5ed49`): the Wave 2 stack (#76, #77, #79: the
+  name, the four-tab app, the event-aware Vegetation adapter; rulings in `docs/BUILD-TEST-HANDOFF.md`,
+  entry 2026-10-21) and the 2026-12 polish (dated-snapshot installs, phone fixes, the refresh diagnosis).
+  PR #82 (the playbook as a single source) followed (`a7775da`).
+- **Coverage-gate change** (`gate/override-keys-and-seasonal-rain` -> `master`, draft PR): override rows
+  key to the identity of the sibling data the candidate read (`data_identity`, an md5 over the input
+  hashes in `meta$source_inputs`), not the sibling commit, and name the refused signal; a row with an
+  empty `approved_by` or `approved_on` awaits approval and bypasses nothing; the gate watches
+  `precip_winter` and `precip_monsoon`; the summary lists what the candidate moves in results. Entry
+  2026-12-04 (coverage gate) in `docs/BUILD-TEST-HANDOFF.md`.
+- **PR #81** (`claude/atlas-coverage-overrides-first-refresh` -> `master`, open): three override rows in
+  the retired commit-keyed format. Once the gate change merges, the gate rejects that header (exit 2,
+  with the re-key instruction), so #81 must not merge as it stands; its rows are rebuilt from a fresh
+  template. A local dry run with the new gate on 2026-12-04 evening (sibling heads Small Mammal
+  `bc328ce`, Plant Diversity `c8752eb`, Vegetation `cd92c4d`, Breeding Birds `37c01ee`, Phenology
+  `4be65b8`, Mosquito `623a4f6`, Ground Beetle `5cfcb1f`) refuses ten rules. #81's three transitions
+  are unchanged (bird last year 2025 to 2024, JERC plots 29 to 20, SOAP basal area 23.41 to 19.01).
+  `mammal_cpue` site-years 410 to 364 is the month-adjusted index's 3-month gate on 46 site-years
+  trapped in 1 or 2 months (foreseen in `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`). The other six are
+  Small Mammal's precipitation rebuild (its 90%-of-days rule, and released data only, so 2025-07 onward
+  is empty): `precip` site-years 108 to 48, sites 18 to 16 and last year 2025 to 2024; `precip_winter`
+  site-years 119 to 74 (all 45 lost to the 90% rule; ORNL loses every year); `precip_monsoon`
+  site-years 148 to 92 (38 to the 90% rule, the 18 of 2025 to the release cutoff) and last year 2025 to
+  2024. Every row needs the owner's approval. Evidence: `docs/BUILD-TEST-HANDOFF.md`, entries
+  2026-12-04.
 - **The scheduled refresh** failed on 2026-09-13, 2026-10-11 and 2026-11-14: `master` stops at stage 1
   on the Vegetation sibling's duplicate plot IDs, which the event-aware adapter in PR #80 handles. `master`
-  has no failure-issue job yet (#80 adds it), so no issue was opened. Any merge to `master` resets the
-  60-day schedule clock (cutoff 2026-12-21).
-- **Since 2026-11-20 every CI and refresh install on #80 alone fails `scripts/verify_manifest.R`:**
-  `setup-r` adds a moving CRAN mirror, so pak took shiny 1.15.0 past the manifest's 1.14.0. The polish PR
-  sets `cran:` on every `setup-r` step to the dated 2026-07-15 snapshot and drops the version pins on
-  manifest packages (commit `f4ad34b`, run 47468646558 green), so a new CRAN release can no longer move an
-  install.
+  had no failure-issue job then (#80 added it), so no issue was opened. The merges of 2026-12-05 reset
+  the 60-day schedule clock (next cutoff about 2027-02-03).
+- **Installs come from the dated snapshot only (merged with #83):** since 2026-11-20 `setup-r` had added a
+  moving CRAN mirror, so pak took shiny 1.15.0 past the manifest's 1.14.0. Every `setup-r` step now sets
+  `cran:` to the dated 2026-07-15 snapshot and no manifest package carries a version pin (commit
+  `f4ad34b`, run 47468646558 green), so a new CRAN release can no longer move an install.
 
 ## How a refresh works
 
@@ -58,8 +65,9 @@ stacked on it.
    sibling repos.
 2. `rebuild` (no write token) fetches the seven SOURCE_LOCK origins at their default-branch heads,
    runs `scripts/rebuild_all.R`, then the coverage gate (`scripts/check_coverage_regression.R` against
-   the committed baseline, with reviewed overrides keyed to the exact candidate sibling commit). A
-   refusal stops the run before anything is staged.
+   the committed baseline, with owner-approved overrides keyed to the exact transition and to the
+   identity of the sibling data the candidate read). A refusal stops the run before anything is
+   staged; the step summary also lists what the candidate moves in results (report only).
 3. Four data files and a SHA-256 receipt pass to `validate-artifacts`, a fresh read-only job that
    reruns the contracts.
 4. `publish` verifies the receipt without deserializing RDS, refreshes manifest checksums (the
@@ -73,14 +81,13 @@ stacked on it.
 
 ## Now
 
-- [ ] Land PR #80 (owner merges), then the 2026-12 polish PR right after it: the polish PR carries the
-  snapshot-only install that CI and the refresh need. The first post-deploy run after #80 is the first
-  live test of the title and asset-revision checks.
-- [ ] Dispatch `refresh-data.yml` with `publish` false; rebase PR #81 on `master` and replace its rows
-  with the seven-row template that run prints, after owner, cass and hk approval; merge #81, dispatch
-  `refresh-data.yml` with `publish` true at once (no sibling merges in between), and merge the review
-  branch. Do it before 2026-12-12: that scheduled run refuses unless the rows match the sibling commits
-  it fetches.
+- [ ] Merge the coverage-gate change (lead). Then dispatch `refresh-data.yml` with `publish` false;
+  rebuild PR #81 on `master` from the ten-row template that run prints, `reason` filled and the
+  approval columns empty; cass and hk review the transitions and the result changes, and the owner
+  fills `approved_by` and `approved_on`; merge #81, dispatch `refresh-data.yml` with `publish` true, and
+  merge the review branch. Do it before 2026-12-12: that scheduled run refuses unless approved rows
+  match the data it fetches. A sibling merge that leaves the recorded inputs byte-identical no longer
+  stales the rows; one that changes them does, and so does any shift in the values.
 - [ ] Climate provenance (cass, mara and the lead): Small Mammal's env files now hold released-only
   precipitation beside provisional temperature for 2025-07 to 2026-05, so the Atlas's 2025 annual
   temperature at 36 sites rests partly on PROVISIONAL months, and `source_products` gives the climate
@@ -125,7 +132,8 @@ Each item names its owner and the condition that reopens it.
   of 53 partial events (JERC 25, OSBS 25, YELL 3) and its `duplicate_of_uid` flags (342 stand rows at BONA,
   TEAK and UKFS), both counted and not applied (`docs/VEGETATION-V3-DRYRUN-2026-10-26.md`).
 - **The first data refresh:** held until the sibling PRs land (they had by 2026-12-04 evening), then a
-  dry run, PR #81 re-keyed to the sibling commits that run fetched, and a published refresh.
+  dry run, PR #81's rows rebuilt from that run's template and approved by the owner, and a published
+  refresh.
 - **SRER's all-NA green-up:** recorded as the honest left-censor outcome; cass and iris to confirm.
 - **The hero-card PNG export:** needs an html-to-image library this app does not ship.
 - **A keyboard path to timeline pin cards:** timeline points have no picker yet (scatter cards do).

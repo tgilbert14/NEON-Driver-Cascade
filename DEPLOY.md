@@ -34,14 +34,25 @@ time from the **Actions** tab (`workflow_dispatch`); the `publish` input default
 that still runs every gate, so set it to `true` to propose a review branch.
 
 Before staging, the rebuild job runs `scripts/check_coverage_regression.R` against the committed
-`data/cascade.rds`. It refuses the candidate when a product loses more than 10% of its finite
-site-years or sites, its last year moves back, or it disappears. It also refuses per vegetation site
+`data/cascade.rds`. It refuses the candidate when a product signal loses more than 10% of its finite
+site-years or sites, its last year moves back, or it disappears. Climate is checked per signal:
+annual temperature and rain, March to May temperature, winter rain (October to March) and monsoon
+rain (July to September). It also refuses per vegetation site
 when basal area moves more than 15%, plots fall below 80% of the committed count, the forest or
-shrubland label flips, or a value goes missing. A refusal stops the run before anything is staged,
-and the step summary prints each refusal with a paste-ready override row. To accept a reviewed change,
-commit that row to `data/coverage-overrides.tsv` by PR with a reason, approver and date, then dispatch
-the refresh with `publish` set to `true`. A row names the exact baseline and candidate values and the
-candidate's sibling commit, so it approves one transition only and goes stale on any later change.
+shrubland label flips, or a value goes missing. A refusal stops the run before anything is staged.
+The step summary prints each refusal, then what the candidate moves in results (per pairing, the
+site-pairings whose n, tier or verdict change, and every pooled row whose sites, k, p or poolable
+flag changes; report only), then a paste-ready override row for each open refusal.
+
+To accept a reviewed change, commit that row to `data/coverage-overrides.tsv` by PR with its reason
+filled in. The owner fills `approved_by` and `approved_on`; a row with either one empty is reported
+"awaiting approval" and bypasses nothing. Then dispatch the refresh with `publish` set to `true`. A
+row names the product, signal, rule, scope, the exact baseline and candidate values, and the
+`data_identity` of the sibling data the candidate read: an md5 over the input hashes the build records
+in `meta$source_inputs` (climate rows use the Small Mammal sibling's, since the climate overlays ride
+in its `data/env`). A sibling merge that leaves those inputs byte-identical (docs, CI, code) keeps the
+row valid; any change to the inputs or to the values makes it STALE. `source_commit` records where the
+row was written and is never matched.
 
 A scheduled refresh that fails anywhere opens one issue titled "Atlas refresh failed" (the
 `notify-failure` job; later failures comment on it) carrying the failed job, step and first error; the

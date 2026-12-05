@@ -193,7 +193,8 @@ The contract tests that CI runs on every pull request include `Rscript --vanilla
 - The rebuild job has no write token. It fetches the seven sibling repositories at their
   default-branch heads, runs `scripts/rebuild_all.R`, and compares the candidate with the committed
   bundle (`scripts/check_coverage_regression.R`). A drop in sites or site-years beyond the gate's limits
-  stops the run unless a reviewed row in `data/coverage-overrides.tsv` approves that exact change.
+  stops the run unless an owner-approved row in `data/coverage-overrides.tsv` names that exact change
+  and the sibling data it was seen on (`DEPLOY.md` has the row format).
 - A fresh read-only job rechecks the four data files. Only then does the publisher push the review
   branch `automation/atlas-data-refresh`; it never pushes `master`. A manual run publishes only when its
   `publish` input is set to true.
