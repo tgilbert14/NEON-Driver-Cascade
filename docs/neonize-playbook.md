@@ -636,19 +636,15 @@ one value per year and correlates at the prior's stated lag.
 
 ### Known defects in the reference apps (read before copying any helper)
 
-Recorded from the 2026-10-18 suite audit; the app sessions were fixing these on 2026-10-22. NEONize prunes
-a row when its fix merges; until then copy the contract text, not the code.
+The 2026-10-18 suite audit listed defects in eight apps here. Each row was checked against the app's
+watched branch on 2026-12-04: the Small Mammal, Mosquito Pulse, Ground Beetle, Plant Diversity,
+Vegetation, Water Chemistry and Breeding Birds rows are fixed and removed. One row remains. NEONize
+prunes a row when its fix merges and adds one when an audit confirms a defect; until then copy the
+contract text, not the code.
 
 | App | Do not copy until fixed |
 |---|---|
-| Small Mammal | `flag_repro()` substring matching (about 100% of adult females read as reproductive; P0); untagged-capture placeholder IDs counted as marked animals and deaths kept in M_t in the closed-capture estimator (P1); the leaderboard's `first_stage` reads the modal stage, never the stage at first capture; the QC card crash on an unknown life stage; no `.qc-flag-<level>` classes and no per-flag CSV; `keepInView = TRUE` in `server.R`; `seasonal_env.R` states verdicts at 3 to 5 years |
-| Mosquito Pulse | `mos_sampling_occurred()` reads samplingImpractical "OK" as not sampled (44% of effort; P0) and the uncertain-ID flag fires on every row (`nzchar(NA)`), both fixed on the open review-branch PR; contract B and the About button missing; "Save species card" dead (html-to-image never vendored); the Taxon Profile year chart is a raw sum under a per-24-trap-hours caption; the peak-week headline rests on one year; the SRER hero is 39% one expanded lot with no note |
-| Ground Beetle | `keepInView = TRUE` in `R/map_picker.R` and `server.R`; the `?site=` restore pre-selects but never loads; trinomials count as separate species; the same `seasonal_env.R` n-gate gap |
-| Plant Diversity | the per-plot `latest_snapshot()` picks 1 m²-only years since 2019, so 400 m² richness is computed from 1 m² quadrats (SRER 17.9 against 42.6; P0); `keepInView = TRUE` in `R/map_picker.R` |
-| Phenology | every `*_n_years` column is 0 or 1 (the summarise reassignment); `leaf_active` tracks visit effort; "Young leaves" missing from green-up |
-| Vegetation | `is_species` reads a reassigned `scientificName` in `scripts/bundle_veg_data.R`; no size-plausibility screen; `keepInView = TRUE` in `R/map_picker.R` |
-| Water Chemistry | a zero-argument custom-message handler (`kickMaps`) kills the app's JavaScript; the Fe/Mn 2012 to 2016 unit error passes a plausibility gate whose ceiling the bad rows set |
-| Breeding Birds | a blank `clusterSize` read as zero (it is one bird left unrecorded at source) |
+| Phenology | on `master`, every `*_n_years` column is 0 or 1: `individual_summary()` in `R/phe_helpers.R` reassigns each metric to its median before it counts the finite years (ABBY: 205 plants at 1 and 24 at 0, where `n_years` runs 1 to 9); `leaf_active` tracks visit effort (the codebook says so); green-up has no "Young leaves" fallback. The fixes sit in that repo's open pull request 14 (`fix/phenology-audit-12-13`) and are not merged |
 
 ---
 
