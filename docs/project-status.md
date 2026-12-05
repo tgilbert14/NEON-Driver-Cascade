@@ -27,19 +27,20 @@ coverage-gate change (`gate/override-keys-and-seasonal-rain`) is in review.
   name, the four-tab app, the event-aware Vegetation adapter; rulings in `docs/BUILD-TEST-HANDOFF.md`,
   entry 2026-10-21) and the 2026-12 polish (dated-snapshot installs, phone fixes, the refresh diagnosis).
   PR #82 (the playbook as a single source) followed (`a7775da`).
-- **Coverage-gate change** (`gate/override-keys-and-seasonal-rain` -> `master`, draft PR): override rows
+- **Coverage-gate change** (PR #84, merged 2026-12-05, `2e8ab71`): override rows
   key to the identity of the sibling data the candidate read (`data_identity`, an md5 over the input
   hashes in `meta$source_inputs`), not the sibling commit, and name the refused signal; a row with an
   empty `approved_by` or `approved_on` awaits approval and bypasses nothing; the gate watches
   `precip_winter` and `precip_monsoon`; the summary lists what the candidate moves in results. Entry
   2026-12-04 (coverage gate) in `docs/BUILD-TEST-HANDOFF.md`.
-- **PR #81** (`claude/atlas-coverage-overrides-first-refresh` -> `master`, open): three override rows in
-  the retired commit-keyed format. Once the gate change merges, the gate rejects that header (exit 2,
-  with the re-key instruction), so #81 must not merge as it stands; its rows are rebuilt from a fresh
-  template. A local dry run with the new gate on 2026-12-04 evening (sibling heads Small Mammal
-  `bc328ce`, Plant Diversity `c8752eb`, Vegetation `cd92c4d`, Breeding Birds `37c01ee`, Phenology
-  `4be65b8`, Mosquito `623a4f6`, Ground Beetle `5cfcb1f`) refuses ten rules. #81's three transitions
-  are unchanged (bird last year 2025 to 2024, JERC plots 29 to 20, SOAP basal area 23.41 to 19.01).
+- **PR #86** (`overrides/2026-12-first-refresh` -> `master`, draft): ten override rows, reasons filled,
+  `approved_by` and `approved_on` empty, so the gate reports each as awaiting approval and still
+  refuses. It replaces PR #81 (closed 2026-12-05: three rows in the retired commit-keyed format, which
+  the gate now rejects with exit 2). The rows come from the template of refresh dry run 47476417505
+  (`publish` off, `master` at `2e8ab71`, 2026-12-05 04:05 UTC), which refused ten rules; a local build
+  the evening before gave the same ten and the same data identities although every sibling's head had
+  moved. The three transitions #81 named are unchanged (bird last year 2025 to 2024, JERC plots 29 to
+  20, SOAP basal area 23.41 to 19.01).
   `mammal_cpue` site-years 410 to 364 is the month-adjusted index's 3-month gate on 46 site-years
   trapped in 1 or 2 months (foreseen in `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`). The other six are
   Small Mammal's precipitation rebuild (its 90%-of-days rule, and released data only, so 2025-07 onward
@@ -81,12 +82,10 @@ coverage-gate change (`gate/override-keys-and-seasonal-rain`) is in review.
 
 ## Now
 
-- [ ] Merge the coverage-gate change (lead). Then dispatch `refresh-data.yml` with `publish` false;
-  rebuild PR #81 on `master` from the ten-row template that run prints, `reason` filled and the
-  approval columns empty; cass and hk review the transitions and the result changes, and the owner
-  fills `approved_by` and `approved_on`; merge #81, dispatch `refresh-data.yml` with `publish` true, and
-  merge the review branch. Do it before 2026-12-12: that scheduled run refuses unless approved rows
-  match the data it fetches. A sibling merge that leaves the recorded inputs byte-identical no longer
+- [ ] Approve the override rows (owner). PR #86 holds the ten rows from dry run 47476417505 with the
+  approval columns empty. The owner fills `approved_by` and `approved_on` on each row accepted and
+  merges #86; then dispatch `refresh-data.yml` with `publish` true and merge the review branch. Do it
+  before 2026-12-12: that scheduled run refuses unless approved rows match the data it fetches. A sibling merge that leaves the recorded inputs byte-identical no longer
   stales the rows; one that changes them does, and so does any shift in the values.
 - [ ] Climate provenance (cass, mara and the lead): Small Mammal's env files now hold released-only
   precipitation beside provisional temperature for 2025-07 to 2026-05, so the Atlas's 2025 annual
@@ -132,8 +131,7 @@ Each item names its owner and the condition that reopens it.
   of 53 partial events (JERC 25, OSBS 25, YELL 3) and its `duplicate_of_uid` flags (342 stand rows at BONA,
   TEAK and UKFS), both counted and not applied (`docs/VEGETATION-V3-DRYRUN-2026-10-26.md`).
 - **The first data refresh:** held until the sibling PRs land (they had by 2026-12-04 evening), then a
-  dry run, PR #81's rows rebuilt from that run's template and approved by the owner, and a published
-  refresh.
+  dry run (done: 47476417505), PR #86's rows approved by the owner, and a published refresh.
 - **SRER's all-NA green-up:** recorded as the honest left-censor outcome; cass and iris to confirm.
 - **The hero-card PNG export:** needs an html-to-image library this app does not ship.
 - **A keyboard path to timeline pin cards:** timeline points have no picker yet (scatter cards do).
