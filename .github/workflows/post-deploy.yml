@@ -37,6 +37,10 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       # Base R only: readRDS needs no package to reach a character field.
       - name: Read the pushed bundle's built_when
