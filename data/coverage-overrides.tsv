@@ -1,1 +1,1 @@
-product	rule	scope	baseline_value	candidate_value	source_commit	reason	approved_by	approved_on
+product	signal	rule	scope	baseline_value	candidate_value	data_identity	source_commit	approved_by	approved_on	reason
