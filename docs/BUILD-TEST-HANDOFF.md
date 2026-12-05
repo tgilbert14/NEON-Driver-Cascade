@@ -6,6 +6,74 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-04 [Claude]: coverage gate keys overrides to sibling data, watches seasonal rain, lists result changes (branch `gate/override-keys-and-seasonal-rain`)
+
+On `master` `a7775da`. No data artifact, statistic, QC rule, adapter, threshold or manifest entry
+changed: `scripts/` and `data/coverage-overrides.tsv` are outside the manifest, and `.rscignore` keeps
+the override file out of the bundle.
+
+- **Seasonal rain is watched.** `GATE_SIGNALS` adds `precip_winter` and `precip_monsoon` as product
+  `climate`, under the same site-years, sites, max-year and absent rules.
+- **Override rows key to the sibling data, not the sibling commit.** The header is now `product signal
+  rule scope baseline_value candidate_value data_identity source_commit approved_by approved_on reason`.
+  - `data_identity` is the md5 of the lines `relative_path<TAB>md5<TAB>bytes`, one per input the build
+    recorded for the row's sibling in `meta$source_inputs`, sorted in C-locale byte order, each ending
+    in a newline. The build's git-archive snapshot holds only `data/sites/*.rds` (plus `data/env/*.rds`
+    for Small Mammal), so these are every file the build reads from a sibling, and one rule fits every
+    product. Climate rows key to the Small Mammal sibling, whose `data/env` carries the overlays, so
+    climate and mammal rows share one identity and a change to any Small Mammal input stales both
+    (coarser than climate needs; it fails closed).
+  - `source_commit` is informational: shown beside the candidate's commit, never matched. The exact
+    baseline and candidate values are still required, so a value shift (an adapter change, or
+    `LAST_COMPLETE_YEAR`, which follows the newest sibling commit date) still stales a row.
+  - `signal` is new. Climate has five gated signals, and against today's heads `precip` and
+    `precip_monsoon` both refuse `max_year` 2025 to 2024: a product-level key printed two identical
+    template rows (pasting both is a duplicate, exit 2; pasting one approves both). The product table's
+    "(overridden)" label now matches on the signal as well.
+  - A row with an empty `approved_by` or `approved_on` reads "awaiting approval": it bypasses nothing,
+    its refusal reads "REFUSE (row awaiting approval)", and the template does not repeat it. `reason`
+    must be filled in and not the `<reason>` placeholder. The template leaves both approval columns
+    empty; `reason` is the last column, which keeps the empty fields inside the row.
+  - The retired commit-keyed header is an input error (exit 2) that says how to re-key. PR #81's file
+    has that header and cannot merge as it stands once this lands.
+- **Result changes (report only).** After the rule hits, the summary counts per pairing the
+  site-pairings in `suite_links` whose n, tier or verdict changed (with added, removed and the tier
+  moves) and lists every pooled row whose sites, k, p, p_holm or poolable changed. The pooled table has
+  no verdict column; `poolable` (sites >= 3, the app's ranked versus not-poolable split) stands in. Each
+  part has its own error handler and never changes the exit status. The verdict text embeds n for the
+  exploratory and insufficient tiers; the verdict count includes wording that moves with n alone.
+- **Tests:** `scripts/test_coverage_regression.R` runs 88 checks (53 before): the seasonal rises and
+  drops, stale on changed data at the same commit, applies across a commit change with the same data,
+  input order ignored, a candidate with no recorded inputs, climate keyed to the Small Mammal identity,
+  two climate signals with one transition, the three awaiting-approval cases, the identity pinned to
+  digests computed outside R, the result-change counts, and a broken pooled table that leaves a pass a
+  pass and a refusal a refusal.
+- **Dry run against the sibling heads of 2026-12-04 20:30 MST** (Small Mammal `bc328ce`, Plant Diversity
+  `c8752eb`, Vegetation `cd92c4d`, Breeding Birds `37c01ee`, Phenology `4be65b8`, Mosquito `623a4f6`,
+  Ground Beetle `5cfcb1f`), built with `master`'s build code in a scratch tree (plus a candidate export
+  hook and the arm64 exact-zero tolerance noted in the polish entry): ten refusals. The three new ones are
+  `precip_winter` site-years 119 to 74 (all 45 lost to Small Mammal's 90%-of-days rule; ORNL loses every
+  year) and `precip_monsoon` site-years 148 to 92 (38 to the 90% rule, the 18 of 2025 to the release
+  cutoff; NIWO loses every year) and last year 2025 to 2024. No kept value changed. Result changes: of
+  552 site-pairings, n changed at 123, tier at 84 and verdict at 107; one pooled row moved, March to May
+  temperature to green-up, k 8 to 9 of 18 sites, p 0.760 to 0.593; temperature to green-up holds at 15 of
+  18.
+- **Rows survive docs-only sibling merges.** Ten rows written from the template of a candidate built 35
+  minutes earlier (siblings `435a6cf`, `d6a6d74`, `3d1da35`, `37c01ee`, `e88be35`, `c49417c`, `11eee98`),
+  approval columns empty, all read "awaiting approval (matches an open refusal)" against the later
+  candidate: six siblings had moved (playbook and CI-template merges) with byte-identical `data/sites`
+  and `data/env` trees, and every data identity was unchanged. Keyed to commits, nine of the ten would
+  have been STALE.
+- **Workflows:** comments only, in `refresh-data.yml` and `regenerate-artifacts.yml`; the gate call is
+  unchanged and the result section prints inside the gate's own summary. Nothing else reads the
+  override file (`scripts/trusted_publish.py`, the publisher and the `ci.yml` rebuild jobs do not).
+- **Merge order (replaces step 4 of the polish entry below):** (1) the lead merges this PR. (2) Dispatch
+  `refresh-data.yml` with `publish` false; its summary prints the ten-row template. (3) PR #81's file is
+  replaced by those rows with `reason` filled and the approval columns empty; cass and hk review the
+  transitions and the result changes; the owner fills `approved_by` and `approved_on`. (4) Merge #81 and
+  dispatch with `publish` true. Sibling merges need holding only if they change `data/sites` or
+  `data/env`.
+
 ## 2026-12-04 [Claude]: December polish, the refresh diagnosis and a quick-start README (branch `polish/2026-12-cleanup`, stacked on PR #80)
 
 Stacked on PR #80's head `67a78a3`: merge #80 first. No statistic, estimator, QC rule, schema, data
@@ -170,7 +238,8 @@ work accepted on Opus 5.5 at max, as Tim approved. Every coding worker ran on Op
     area move over 15%, fewer than 80% of plots, a type flip, or finite to NA.
   - The only bypass is a row in `data/coverage-overrides.tsv` that names the exact
     baseline and candidate values and the candidate's sibling commit. Rows are
-    single-use.
+    single-use. (Since 2026-12-04 rows key to the sibling data identity instead of
+    the commit; see the coverage-gate entry of that date.)
   - Measured on local current-sibling candidates: the bird max year (2025 to 2024)
     refuses, and Mosquito at the pre-fix `550f0bc` refuses (413 to 200 site-years).
     Current Mosquito holds at 413 site-years in the Atlas.
