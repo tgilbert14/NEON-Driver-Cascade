@@ -1,11 +1,9 @@
 # NEON Cross-Product Response Atlas: methods, limits and project notes
 
-The long-form methods and measurement limits, moved here from the README on 2026-12-04 so the
-README can be a quick start. The text is unchanged apart from heading levels and relative links.
-The counts under "Why it's careful" describe the committed bundle (source state 2026-07-03); the
-annual rows per site (8 to 13) and the overlap counts (552 rows, median 3, 227 with none, 195 at six
-or more years, 36 of the 92 vote-eligible rows) were recomputed from `data/cascade.rds` on 2026-12-04.
-The app and its downloads always show the current values.
+The long-form methods and measurement limits. The README is the quick start. The counts quoted
+here were measured on 2026-12-05 from a build of this branch against the sibling source state of
+2026-07-03, on macOS (Apple silicon) with R 4.5.2. That build is not the canonical family: the
+canonical bytes come from the CI runner. The app and its downloads always show the current values.
 
 ## Scope
 
@@ -27,74 +25,182 @@ common annual calendar.
 > retained to show what would have to be remeasured and prospectively registered before any future
 > sequential or mediation analysis could be defended.
 
-## Why it's careful (and what it refuses to do)
+## What changed in December 2026
 
-Each NEON site currently has only 8–13 annual rows, and a pairing's usable overlap is usually much shorter.
-In the committed bundle (source state 2026-07-03) the 552 site × pairing rows have 0 to 11 overlapping years,
-median 3; 227 have none, and only 195 reach the 6 years a verdict needs (36 of the 92 vote-eligible rows,
-whose overlap tops out at 9). A refresh changes these counts. At that length a lag-aware correlation scan
-finds spurious signals everywhere. So the design is deliberately conservative, grounded in a
-literature review of bottom-up driver ecology and short-time-series statistics:
+Until December 2026 the Atlas held twelve fixed pairings of its own, read weather from the monthly
+NEON tower and rain-gauge series in the Small Mammal bundle, and grouped sites by a keyword in their
+one-line description. Three things were wrong with that.
 
-- **Literature-motivated, build-locked, and explicitly exploratory.** Every scorecard link has a
-  literature-motivated **sign + lag**, and the current interface locks those settings while it runs.
-  Repository history shows, however, that the family evolved while these same data were being inspected;
-  it was not preregistered. The estimates and p-values are therefore exploratory association screens,
-  not confirmatory tests. The app shows literature-motivated pairings only where their measurement limits
-  can be stated honestly; for example, it posts no green-up→bird-abundance direction because trophic-mismatch
-  studies do not supply one for this detection index. The current interface fixes every lag and season, so a
-  reader cannot add a further search, but that cannot undo the historical selection.
-- **n-gated.** Below **6 overlapping years** no verdict is given, just the aligned series.
-  At n≥6 a **circular moving-block bootstrap CI** sets the per-site direction verdict; an exact
-  calendar-gap-aware circular-shift p is reported for transparency but does not set the tier. Its
-  link-specific finite-randomization floor is **1 / (`n_null` + 1)**; the app exports `n_null`, `p_floor`,
-  and full calendar span so missing years cannot masquerade as adjacent observations.
-- **Direction over magnitude.** The cross-site association summary gives one raw-level vote per testable
-  site for each of the two vote-eligible temperature–green-up rows, under an explicit (and imperfect)
-  site-independence assumption. Its exact-binomial p is one-sided against 0.5 sign symmetry; the table also
-  reports Holm familywise and Benjamini-Hochberg FDR adjustments. A within-site multi-link tally is descriptive
-  only because links at one site reuse drivers and responses. A spatial sensitivity collapses the identical
-  raw vote population to one majority per NEON domain (50/50 domains abstain), without adding another p-value.
-- **Machine-readable selection disclosure.** Every bundle records a versioned prior-family status:
-  literature-motivated and locked for that build, but historically co-developed with the analyzed data.
-  A future confirmatory analysis would need an immutable registry and genuinely held-out observations.
-- **Snapshot-aware phenology.** Both green-up constructions are retrospective full-panel standardizations:
-  recurrence/connectivity gates, species centers, and additive year effects are refit when the eligible panel
-  changes. A refresh can therefore revise historical index values rather than only append a year. Source and
-  bundle hashes make each published snapshot exactly auditable; neither index is a prospectively fixed annual reading.
-- **Never "drives," "causes," or "the cascade holds."** A handful of annual points cannot establish
-  causation or mediation. No SEM/path model, no naive year-pooling, and no inference from visual arrow order.
+- Weather was missing for most site-years. A season with a missing month cannot be totalled, so
+  annual rain existed for 108 site-years at 18 sites and July to September rain for 148 at 19.
+- The same twelve pairings were shown at every site, whatever its climate. Santa Rita is a monsoon
+  desert, and it was read against the same list as a boreal forest.
+- The list of pairings was the Atlas's own, and each product explorer had another.
 
-## Conditional grouping rule (an explicit sensitivity, not a measured biome class)
+The rework changes three things and leaves one alone.
 
-Sites retain a deliberately visible descriptive grouping based on a **keyword heuristic over the one-line
-site description**: descriptions containing `desert`, `sagebrush`,
-or `semi-desert` enter the dryland-keyword group; every other site enters the default other-site group.
-The legacy internal keys remain `water-limited` and `temperature-limited`, but they must not be read as
-measured aridity, resource limitation, or a validated biome classifier. Dry forests, semiarid grasslands,
-Mediterranean sites, and mixed sagebrush–conifer sites can be misgrouped. The bundle stores both the
-assignment basis and the exact rule. The current vote-eligible temperature–green-up associations include all
-sites rather than conditioning their p-values on this heuristic; non-green-up links are contextual only.
+- **Weather is Daymet.** Every window is read from `data/climate.rds`, the suite's Daymet bundle, so
+  every season is complete at every site.
+- **Each site has a climate setting**, set by rule from its 1991 to 2020 normals.
+- **The Atlas holds no driver list of its own.** The suite's table of stated drivers
+  (`data/driver_priors.csv`, version 2026-12-1) says, for each climate setting and each yearly
+  measure, which weather window is expected to matter, in which direction and how far ahead, or
+  that no weather driver is expected.
+- **The yearly numbers are unchanged in this phase.** The Atlas still computes each product's yearly
+  number in its own adapters. A later phase reads the number each product explorer publishes.
 
-Seasonal climate windows (winter Oct–Mar, monsoon Jul–Sep, spring temperature Mar–May) are reconstructed
-from complete monthly overlays because annual aggregation can blend distinct periods. A named window is
-still only a proxy: unless a response is calculated over the same dates, the app does not call it a
-same-season or mechanistically direct test.
+Site-years with a value, of 598 possible (46 sites, 2013 to 2025):
 
-## What it surfaces
-Exact counts and p-values are generated from the committed bundle and shown in the app rather than copied
-into hand-maintained prose. This matters because coverage gates and monthly source refreshes change the
-denominators. The pooled table separates vote-eligible rows from pairings that are context-only by design;
-the latter are not merely under-supported and cannot become inferential through more years alone. It reports
-raw, Holm-adjusted, and FDR-adjusted values plus detrended, consecutive-year-change, and alternate
-composition-standardization direction sensitivities. The annual-temperature and March–May-temperature green-up screens are presented together;
-neither climate proxy is guaranteed to precede the onset observations.
+| Weather window | Before: NEON tower and gauge | After: Daymet |
+| --- | --- | --- |
+| Annual temperature | 326 at 44 sites | 598 at 46 sites |
+| Annual rain | 108 at 18 sites | 598 at 46 sites |
+| March to May temperature | 351 at 45 sites | 598 at 46 sites |
+| October to March rain | 119 at 18 sites | 598 at 46 sites |
+| July to September rain | 148 at 19 sites | 598 at 46 sites |
 
-### Seasonal aggregation comparison (single-site, non-pooled diagnostic)
-The seasonal desert comparison is an illustration, not a pooled result. Its current r/n/p values are read
-from the same cached link rows as the plots; they are never hard-coded in prose. Raw plant richness is now
-explicitly effort-confounded context (`expected_class='none'`), not a vote: the bundle persists sampled plot
-and plot/subplot/scale counts until a defensible coverage-standardized richness series is available.
+Six windows are new and complete at every site: pre-season temperature, October to May rain, April
+to September rain, June to August temperature, August to November rain and peak snow water. The
+snow-free date exists only where Daymet models a snowpack to melt: 239 site-years at 19 sites.
+Annual rain and annual temperature stay in the table of signals and are never a stated driver.
+
+## Climate settings
+
+| Setting | Sites |
+| --- | --- |
+| Cold desert | 2 |
+| Cold, snow-bound | 6 |
+| Grassland and savanna | 9 |
+| Maritime conifer forest | 2 |
+| Monsoon desert | 2 |
+| Mountain, snow-fed | 2 |
+| Temperate forest | 12 |
+| Tropical dry forest | 2 |
+| Warm, humid Southeast | 6 |
+| Winter-wet, summer-dry | 3 |
+
+The rule reads only the site's 1991 to 2020 Daymet normals: how much of evaporative demand a year's
+precipitation covers, the share of the year's rain that falls in July to September and in October to
+March, and how many months stay below freezing. It never reads a result. Each site's rule and the
+numbers behind it are stored in the bundle (`settings$rule`, `settings$fact`) and shown on the page.
+The setting replaces the keyword grouping; `biome_class` and its keyword test are gone.
+
+## The table of stated drivers
+
+Version 2026-12-1 holds 84 rows: 30 expected main drivers, 7 second drivers and 47 rows that state
+no weather driver. Each row gives its reason, its confidence (low, moderate or strong), its basis and
+a source. Three rows are written for one site (MOAB, TEAK, YELL); all three are second drivers.
+
+A row that states no weather driver is a result, and the page shows it with the same weight as a row
+with a number. Forest mice follow the seed crop; a perennial understory does not turn over from year
+to year.
+
+The table was written by people who had already seen earlier results from these sites, so nothing
+tested against it is a fresh test. The page says so beside every count. The bundle records the
+table's version and checksum; where the table sits beside the app, boot refuses a family built from
+other bytes.
+
+## One site, one stated link
+
+For each site and each yearly measure the builder calls the suite's `climate_driver_test()`
+(`R/climate.R`, the file every product explorer carries) with the yearly series the Atlas holds.
+Nothing in the Atlas picks a driver by its correlation.
+
+- **Year-pair.** One year of the weather window set against one year of the yearly number. Where the
+  driver is stated a year ahead, this year's rain is paired with next year's number.
+- **Under six year-pairs** the page shows the points and nothing else: no r, no line, no direction.
+- **The shuffle test.** With six or more, the yearly numbers are shuffled among their years 2,000
+  times. p is the share of shuffles whose correlation is at least as large as the one observed,
+  counting the observed order as one of them, so p is never zero.
+- **No clear link.** p is 0.05 or more. The sign of r still says which way the record leans.
+- **Suggestive, not settled.** p is under 0.05 in the stated direction.
+- **Supported at this site.** Only an expected main driver can reach it: ten or more year-pairs, p
+  under 0.01, a 95% interval clear of zero, and the same direction with the trend removed from both
+  series. Until then the page calls the driver the expected main driver.
+- **Opposite to expected.** p is under 0.05 and the direction is the reverse of the stated one.
+- **Second drivers.** Where a card states more than one driver, each p is also corrected for all of
+  them. A second driver is read on the corrected p and never says more than suggestive.
+
+r is a within-site number. The page never ranks or compares it between sites, and the all-sites
+table is never sorted or coloured by it. The 95% interval is the Fisher z interval for r. The
+bundle stores r to two decimals and p to three, as the suite method does.
+
+**Pre-season temperature.** The window green-up is tested against ends in the month the site's
+median green-up day falls in and covers that month and the two before it, the window Menzel and
+others (2006) used. Where green-up falls early in its month, the window's last month includes days
+after green-up. At the 40 sites with green-up years the window comes from the site's own median; at
+the other six it is the window the setting states. Green-up itself is a timing index computed in the
+Atlas from NEON phenology visits, not a date published by the Plant Phenology explorer.
+
+**Thin years.** Every year with a value enters the test. Years NEON sampled less, such as 2020, are
+not yet marked or left out at one site. The count across sites repeats itself with those years left
+out (below).
+
+## The count across sites
+
+A stated link is one measure, one kind of driver (water, temperature or snow), one direction and one
+timing. The same link stated in several climate settings is one question, and each site answers it
+with its own setting's window.
+
+- **One vote per site:** did r go the stated way. The size of r plays no part. A site under six
+  year-pairs does not vote, and a stored r of zero abstains.
+- **Who votes.** A site votes only where the link is its setting's expected main driver, written for
+  the whole setting, stated with moderate or strong confidence, on a yearly number that is ready to
+  read, with a driver that comes first: a lag of a year or more, the pre-season window for green-up,
+  or a same-year window that ends by the month the measure is usually taken (June for introduced
+  cover and birds, September for ground beetles and mosquitoes).
+- **Five or more voting sites:** an exact one-sided sign test, corrected (Holm) across every link
+  tested this way under one version of the table. The page prints the size of that family.
+- **Three or four voting sites:** the count only. **One or two:** the sites by name, each with its
+  own result, and no count sentence.
+- **Holds across sites** needs a corrected p under 0.05, most sites going the same way with the
+  trend removed, and most NEON domains going the same way. Sites in one domain share weather years,
+  so the domain count guards against counting one pattern many times.
+- **Low confidence.** Rows stated with low confidence are shown as counts under "Stated with low
+  confidence, not tested". Their sign-test p is in the pooled download only, in a column marked
+  exploratory.
+- **Not ready and none.** A link whose yearly number is not ready is listed and nothing is counted.
+  A row that states no weather driver is outside every count and has its own line.
+
+Measured on the 2026-12-05 build:
+
+- One link is tested. Green-up came earlier after a warmer pre-season at 22 of 24 sites with six or
+  more years: exact one-sided sign test p = 301/2^24, about 0.00002, in a family of one; 22 of 24
+  with the trend removed; 10 of 11 NEON domains; the other way at GRSM and NIWO. Until December 2026
+  this read 15 of 18 with NEON tower annual temperature. That number is retired, not corrected.
+- Three links are named by site, with two voting sites each: small mammals the year after a wetter
+  July to September (JORN, SRER), introduced cover in years with a wetter October to May (MOAB,
+  ONAQ) and mosquitoes in years with a wetter July to September (JORN, SRER).
+- Counted, not tested, at low confidence: small mammals after rain in the stated season 10 of 13;
+  green-up after a warmer pre-season 5 of 7; mosquitoes with a warmer June to August 5 of 6;
+  mosquitoes with rain in the stated season 26 of 35; birds 2 of 5; introduced cover in the monsoon
+  desert 1 of 2.
+- No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species,
+  42 for introduced plant cover, 44 for ground beetles, 2 for mosquitoes and 41 for birds.
+
+`data/cascade_meta.rds` holds, for every tested link, the same count with the years NEON sampled
+less left out: 2020, and 2020 with 2021. A site left with under six year-pairs does not vote in that
+count. For green-up the counts are 22 of 24 and 14 of 17 (seven sites fall under six year-pairs).
+The file holds no pooled correlation and no p: r is never averaged between sites, and the build
+loads no meta-analysis package.
+
+## What is not ready to read
+
+- **Plant species.** The Atlas holds a raw species count, not species per 1 m² quadrat, so the row
+  is held as not ready at all 16 sites with a stated plant-species driver. In the monsoon desert the
+  stated driver is also written for the spring survey, which the bundle does not mark.
+- **Ground beetles.** The trap-nights leave out traps that caught nothing, so the rate is not yet
+  per unit of effort. Both stated beetle rows are held.
+
+One switch per measure holds this (`CASCADE_RESPONSES$ready` in `R/cascade_helpers.R`), and the
+contract test pins it. A held row shows its driver and its years and no result.
+
+## What the page never says
+
+- A driver never "drives", "causes" or "explains" a number. The page-text test fails on those words.
+- No r appears under six year-pairs, on the page or in the bundle.
+- No p appears beside a low-confidence count.
+- No chain is tested. The layered timeline is a co-display, and stacking the strips shows no pathway.
 
 ## Default site
 
@@ -105,17 +211,28 @@ fallback.
 
 ## Data and measurement limits
 
-`data/cascade.rds` is `list(annual, signals, priors, codebook, suite_links, pooled, site_meta, meta)`.
-The annual per-site table, including `precip_winter`, `precip_monsoon`, and `temp_spring`, is assembled
-from seven sibling apps’ committed bundles plus the small-mammal app’s NEON-tower climate overlays.
-The builder does not refetch NEON data or execute sibling application code.
+`data/cascade.rds` is `list(annual, signals, priors, settings, codebook, suite_links, pooled,
+response_summary, cards, link_pairs, site_meta, meta)`. `suite_links` has one row per site, measure,
+role (lead, second or none), driver and lag, with the tier, the year-pairs, r, both p values, the
+95% interval, the detrended r and the years. `link_pairs` holds the year-pairs behind every row that
+has any. `cards` holds the lines the suite method writes for each site and measure, which the page
+prints as stored. `pooled` is the count across sites and `response_summary` the totals per measure.
 
-Annual temperature and precipitation require all **12 distinct months**; winter requires 6/6 months,
-monsoon 3/3, and spring temperature 3/3. Every month count is retained. Biological support fields
-(individuals, sampled plant units, trap-nights/catches, and observed bird point-count occasions) travel
-beside the signals. Bird flyovers are excluded, but annual zero-detection visits can be absent. Beetle
-effort contains catch-bearing events only, so that denominator is outcome-conditioned rather than a valid
-all-event CPUE denominator. Mosquito effort-only years remain real zero-catch observations.
+The yearly numbers are assembled from seven sibling apps' committed bundles. The builder does not
+refetch NEON data or execute sibling application code.
+
+Weather comes from `data/climate.rds`: Daymet version 4 R1 (doi:10.3334/ORNLDAAC/2129), daily at
+1 km, read at the pixel that holds each site's coordinates, 1991 to 2025. Daymet is modelled from
+weather stations, so a value is an estimate for the 1 km cell, not a reading at the tower, and its
+snow values are modelled too. A window that starts in the previous calendar year (October to March,
+October to May) is keyed to the year it ends. NEON's own tower and rain-gauge series stay in the
+product explorers' monthly charts.
+
+Biological support fields (individuals, sampled plant units, trap-nights/catches, and observed bird
+point-count occasions) travel beside the signals. Bird flyovers are excluded, but annual
+zero-detection visits can be absent. Beetle effort contains catch-bearing events only, so that
+denominator is outcome-conditioned rather than a valid all-event CPUE denominator. Mosquito
+effort-only years remain real zero-catch observations.
 
 Phenology excludes left-censored first visits and uses a species-centered, equal-species, DOY-anchored
 timing index with explicit contributor, species, exclusion, and onset-interval-width support. The additive
@@ -132,10 +249,6 @@ When the Vegetation sibling publishes its plot-event contract (`NEON-VST-DP1.100
 uses one survey per plot, the latest usable one, and divides its stems by that survey's own sampled area;
 the number then describes each plot's most recent usable survey, and plots whose selected survey has no
 qualifying live stem, including NEON-recorded absences, are still left out rather than counted as zero.
-
-For the two five-site-eligible temperature–green-up rows, the companion uses REML random effects with
-Knapp–Hartung inference, reports a 95% prediction interval and heterogeneity before directional p-values,
-and applies Holm adjustment over the two-row family. It remains an exploratory sensitivity analysis.
 
 ## Reproducible rebuilds
 
@@ -155,13 +268,19 @@ Unless overridden, the analysis cutoff is deterministic: **UTC year of the newes
 `CASCADE_LAST_COMPLETE_YEAR` is accepted only as an exact four-digit historical year no later than the source-derived ceiling.
 
 The single-writer rebuild lock prevents concurrent publishers. An empty isolated generation is populated from
-an in-memory snapshot of the build/deploy code, then runs cascade → search → companion meta-analysis →
+an in-memory snapshot of the build/deploy code, then runs cascade → search → leave-years-out companion →
 raw-source/artifact contracts → manifest write and verification → malformed/mixed-generation rejection tests →
 UI/server serialization and initial reactive smoke → final manifest verification. Only then are the five generated
 files checksum-verified and promoted; ordinary failures restore the previous byte-exact family, and the live
 manifest is verified again before the lock is released. The manifest is promoted last, and app boot checks its
 exact 12-file checksum map before sourcing repository code or deserializing RDS, so an interrupted promotion
 refuses to serve a mixed generation.
+
+The suite climate method (`R/climate.R`), the Daymet bundle (`data/climate.rds`) and the table of
+stated drivers (`data/driver_priors.csv`) are build inputs, copied byte for byte from the suite
+release. `rebuild_all.R` snapshots them with the code, the bundle records their checksums, and the
+contract stage runs the suite's own checks (`scripts/test_climate.R`). They are not part of the
+12-file deploy surface: the app reads only what the build stored and never runs the climate method.
 
 The manifest's exact allowlist is the verified **runtime contract**. A git-backed Connect deployment may still
 archive support files from the repository target directory, so the allowlist is not an assertion that scripts,

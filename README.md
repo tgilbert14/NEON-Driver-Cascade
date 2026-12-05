@@ -1,13 +1,14 @@
 # NEON Cross-Product Response Atlas
 
-A Shiny app that puts annual weather, plant timing and animal counts from seven
-[National Ecological Observatory Network (NEON)](https://www.neonscience.org/) data products on
-one calendar, site by site, for 46 NEON field sites. Pick a site to see how its records rose and
-fell year by year, then read twelve fixed pairings (weather to plants, weather or plants to
-animals) at that site and across NEON. Two pairings, temperature and the timing of spring
-green-up, are judged across sites; the other ten are shown for context. It is an exploratory
-screen built from the suite's own data bundles: it cannot show that weather drives plants or that
-plants drive animals, and no page is a tested chain.
+A Shiny app that shows each site's yearly numbers from seven
+[National Ecological Observatory Network (NEON)](https://www.neonscience.org/) data products beside
+the weather expected to matter in that site's climate, for 46 NEON field sites. Each site has a
+climate setting (Santa Rita is a monsoon desert). For each setting, the suite's table of stated
+drivers names in advance the weather window expected to matter for each yearly measure, or says that
+no weather driver is expected. The Atlas tests only those stated links, one site at a time, and
+counts across sites how often each went the stated way. It is an exploratory screen built from the
+suite's own data bundles and Daymet weather: it cannot show that weather sets any of these numbers,
+and no page is a tested chain.
 
 [![Shiny](https://img.shields.io/badge/built%20with-Shiny-1f9bcf?logo=rstudio)](https://shiny.posit.co/)
 [![R](https://img.shields.io/badge/R-4.5.2-276DC3?logo=r)](https://www.r-project.org/)
@@ -16,7 +17,7 @@ plants drive animals, and no page is a tested chain.
 **Live:** the [Posit Connect Cloud app](https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/)
 and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
 
-![The Atlas opened on SRER, Santa Rita Experimental Range: the site name and its years, a one-paragraph summary, the counts of years on record, measurement layers and years with complete weather, then the four tabs](assets/readme-hero.jpg)
+![The Atlas opened on SRER, Santa Rita Experimental Range: the site name and its years, the climate setting line (Monsoon desert: 52% of the year's rain falls in July to September), the counts of years with a record, measurement layers and measures with a stated weather driver, then the four tabs and the site menu](assets/readme-hero.jpg)
 
 ---
 
@@ -28,104 +29,117 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
 
    ![The Site menu set to SRER, the site's one-line description, the data-through line, and the list of all 46 sites opened by name](assets/walkthrough-01-pick-a-site.jpg)
 
-2. **Read the timeline.** *Weather and living records, year by year* draws every measurement at the
-   site as one line, scaled to its own average year, so 0 is a usual year. Compare when lines rise
-   and fall, not how high they sit.
+2. **Read the site's table.** *The weather expected to matter here, and what the record shows*
+   opens with the site's climate setting and the fact behind it. Below, one row per yearly measure
+   names the expected main driver, the years on record and the result. Where no weather driver is
+   expected, the row says so and gives the reason. That is a result too.
 
-   ![SRER's timeline: weather, plant and animal lines from 2016 to 2025, each scaled to its own average, with notes on what the chart shows and cannot show](assets/walkthrough-02-timeline.jpg)
+   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result, such as July to September rain the year before for small mammals and no weather driver stated for green-up](assets/walkthrough-02-measures.jpg)
 
-3. **Scan the pairings.** *Pairings at this site* lists the twelve pairings with the years they
-   share (n), their correlation (r) and a plain reading such as "Fits the expected direction" or
-   "Too few years to judge". The two judged pairings come first.
+3. **Read the timeline.** *Weather and living records, year by year* draws the site's stated
+   weather windows and every plant and animal measure as one line each, scaled to its own average
+   year, so 0 is a usual year. Compare when lines rise and fall, not how high they sit.
 
-   ![The pairings table at SRER: the two judged temperature and green-up pairings are not testable there, and ten context pairings follow with n, r and a reading](assets/walkthrough-03-pairings.jpg)
+   ![SRER's timeline: the stated weather windows, plant and animal lines from 2013 to 2025, each scaled to its own average, with notes on what the chart shows and cannot show](assets/walkthrough-03-timeline.jpg)
 
-4. **Open one pairing.** Click a row (here, monsoon rain then next year's small-mammal catch) to open
-   it on **One pairing**: one dot per year, with a line drawn only at six or more years. **More
-   numbers** below the chart holds the p-value, the 95% range and the sensitivity checks.
+4. **Open one link.** Select a row (here, small mammals) to open it on **One link**: the climate
+   setting, the expected main driver and why it was stated, then one dot per year-pair. Under six
+   year-pairs the page shows the dots and nothing else: no r, no line, no direction.
 
-   ![One pairing at SRER: monsoon rain against next year's small-mammal catch rate, seven dots from 2017 to 2023 with r = +0.72](assets/walkthrough-04-one-pairing.jpg)
+   ![One link at SRER: small mammals, expected main driver July to September rain the year before, no clear link in 9 year-pairs (r = +0.66, p = 0.068), and the nine years plotted with a dashed fitted line](assets/walkthrough-04-one-link.jpg)
 
-5. **Compare across NEON.** **All sites** counts the sites where each judged pairing fits the
-   expected direction (warmer years, earlier green-up), then shows every site against every
-   pairing. Tick **Show the ten context pairings** to add the rest.
+5. **Compare across NEON.** **All sites** counts, for each stated link, the sites where the record
+   went the stated way. A link with five or more voting sites is tested, one with three or four is
+   counted, and one with one or two is named by site. Links stated with low confidence are counted
+   and not tested. Below, *Every site, every measure* shows each site's result for all seven
+   measures, ordered by climate setting.
 
-   ![All sites: the two judged temperature and green-up pairings with the number of sites that fit, and the start of the site-by-pairing table](assets/walkthrough-05-all-sites.jpg)
+   ![All sites: green-up came earlier after a warmer pre-season at 22 of 24 sites, the count by climate setting, the links named by site and the rows stated with low confidence](assets/walkthrough-05-all-sites.jpg)
 
 6. **Check the data.** **About** opens with the data checks for the selected site. Each flag marks
    a value worth a second look, not an error; open one to list the rows behind it. Further down:
-   what the Atlas can and cannot say, the twelve pairings and their sources, and the codebook.
+   what the Atlas can and cannot say, how the expected drivers are chosen, the table of stated
+   drivers, where the weather comes from, and the codebook.
 
-   ![About at SRER: five data-check flags, such as climate missing where biology is present and no usable green-up years, and a QC report download](assets/walkthrough-06-about-checks.jpg)
+   ![About at SRER: four data-check flags, among them no usable green-up years and stated drivers whose yearly number is not ready, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
 
 7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
-   export the selected site. The codebook and the site's annual data are on **About**; the pooled
-   and every-site tables are on **All sites**.
+   export the selected site. **One link** has the year-pairs behind the open link; **All sites** has
+   the counts and the every-site table; **About** has the QC report, the table of stated drivers,
+   the site's annual data, its stated links and the codebook.
 
 ## Highlights
 
 **One calendar for seven products.** Small mammals, plant diversity, vegetation structure, plant
-phenology, breeding birds, mosquitoes and ground beetles, plus NEON tower weather, lined up by year
-at each site. Each product keeps its own explorer in the suite; this app only aligns them.
+phenology, breeding birds, mosquitoes and ground beetles, lined up by year at each site beside
+seasonal weather from Daymet. Each product keeps its own explorer in the suite; this app only
+aligns them.
 
-**Twelve fixed pairings, two judged.** Each pairing has a literature-motivated direction and lag,
-fixed for the build; a reader cannot slide them. The pairings were chosen and revised while these
-data were explored. They are not preregistered, and every result is exploratory.
+**Drivers stated in advance, by climate.** Each site gets one of ten climate settings by rule from
+its 1991 to 2020 normals. The suite's table of stated drivers (84 rows, version 2026-12-1) names the
+weather window expected to matter for each measure in each setting, with its reason, its confidence
+and a source. The Atlas holds no driver list of its own and picks nothing by its correlation. The
+table was written by people who had already seen earlier results from these sites, so nothing
+tested against it is a fresh test, and the page says so beside every count.
 
-**Statistics sized for short records.** No verdict below six shared years; a circular-shift p-value
-that reports its own floor; a block-bootstrap 95% range that is often very wide; and across sites,
-one vote per site with Holm adjustment. Each number carries its caveat on screen.
+**No stated driver is a result.** Where the table expects no weather driver, the row says so with
+the same weight as a row with a number. At Harvard Forest that is the small-mammal row: forest mice
+and chipmunks follow the previous autumn's seed crop, not a season's weather.
 
-**Winter and monsoon rain at dryland sites.** At desert and semi-desert sites, **This site** splits
-rain into winter (October to March) and monsoon (July to September) and sets each against next
-year's small-mammal catch. It is a single-site illustration, not a pooled result.
+**Statistics sized for short records.** No r, line or direction under six year-pairs; a shuffle
+test for each stated link; "supported" only for an expected main driver with ten or more
+year-pairs; and across sites, one vote per site, with r never compared between sites.
 
-![SRER: winter and monsoon rain totals by year, and the rain-to-catch correlations for annual and monsoon rain with their year counts](assets/highlight-seasonal-rain.jpg)
+![The every-site table ordered by climate setting: cold desert and cold, snow-bound sites against seven measures, with cells reading no clear link, suggestive, too few years, not ready or none stated](assets/highlight-every-site-grid.jpg)
 
-**Data checks you can open.** Flags for climate gaps, excluded green-up records and other values
-worth a second look, each with its rows, a per-flag CSV and a full QC report.
+**Data checks you can open.** Flags for excluded green-up records, stated drivers whose yearly
+number is not ready and other values worth a second look, each with its rows, a per-flag CSV and a
+full QC report.
 
 **Exports with provenance.** Every CSV export carries the bundle's build stamp and the seven source
 commits in its header, so a number can be traced to the sibling data it came from.
 
-**Works on a phone.** The pairings and codebook tables restack into one block per row, the
+**Works on a phone.** The measures and codebook tables restack into one block per row, the
 every-site table scrolls sideways inside its card, and the main controls are 44 px tap targets.
 
-<img src="assets/phone-first-screen.jpg" width="300" alt="The Atlas on a 375 px phone: the app name on its own line, the SRER summary and counts, and the tab bar">
+<img src="assets/phone-first-screen.jpg" width="300" alt="The Atlas on a 375 px phone: the app name, the SRER climate setting line and counts, and the tab bar">
 
 ## How the numbers work
 
 Definitions are taken from the app's About tab, its codebook and the code
-(`R/cascade_helpers.R`, `server.R`).
+(`R/cascade_helpers.R`, `R/climate.R`, `server.R`).
 
 | Number | Definition and caveat |
 | --- | --- |
-| Years on record | Years in which at least one signal has a value at the site. |
+| Years with a plant or animal record | Years in which at least one plant or animal signal has a value at the site. |
 | Measurement layers | How many of the four layers (weather, plant timing, plants, animals) have any value at the site. |
-| Years with complete weather | Years with an annual temperature or an annual rain total; each needs all 12 distinct months. |
+| Measures with a weather driver stated in advance | How many of the seven yearly measures have an expected main driver in the site's climate setting. The others state that no weather driver is expected, with the reason. |
 | Timeline lines | Each signal is z-scored within the site, so 0 is that signal's average year. Heights are not comparable across lines, and stacking the strips does not test a chain. |
-| n | Years in which both the driver and the response (shifted by the pairing's lag) have a value. |
-| r | The Pearson correlation of those aligned years. Below 3 years there is no comparison ("Not testable here"); 3 to 5 years are shown but not judged ("Too few years to judge"); 6 or more get a direction verdict. |
-| Reads as | "Fits the expected direction": the stated direction and a 95% range that excludes zero (a clean per-site direction, not significance). "Fits, but the range includes zero": the same direction, with a range that crosses zero. "Runs the other way": the opposite direction. "No direction": an effectively zero or undefined correlation, which casts no vote. |
-| p (circular shift) | The response is rotated over its full calendar grid, keeping missing years, to ask whether the alignment could be luck. Its exact floor, 1 / (valid null shifts + 1), is reported with it. It is transparency, not a per-site significance claim. |
-| 95% range | A circular moving-block bootstrap that resamples wrapped blocks of years. With about six years it is often very wide; it diagnoses instability rather than promising precision. |
-| Sites that fit (All sites) | One vote per site with six or more years for each judged temperature to green-up pairing. The exact-binomial p is one-sided against 0.5 sign symmetry, shown raw and Holm-adjusted. Exploratory, because the family was not preregistered. |
-| Companion meta-analysis | For judged rows with at least five eligible sites: a REML random-effects summary with truncated Knapp-Hartung inference, a 95% prediction interval and I². The prediction interval and heterogeneity lead; it does not upgrade any per-site verdict. |
+| Expected main driver | The weather window the table of stated drivers names for a measure in a climate setting, with a direction and a timing (the same year or the year before). The page calls it the expected main driver until the result reads "Supported at this site". |
+| Year-pair | One year of the weather window set against one year of the yearly number. Where the driver is stated a year ahead, this year's rain is paired with next year's number. |
+| r | The Pearson correlation of one site's year-pairs. Under six year-pairs the page shows the points and no r, no line and no direction. r is a within-site number: the page never ranks or compares it between sites. |
+| p (shuffle test) | The yearly numbers are shuffled among their years 2,000 times. p is the share of shuffles whose correlation is at least as large as the one observed, counting the observed order as one of them, so it is never zero. |
+| Result | "No clear link": p is 0.05 or more. "Suggestive, not settled": p under 0.05 in the stated direction. "Supported at this site": an expected main driver with ten or more year-pairs, p under 0.01, a 95% interval clear of zero and the same direction with the trend removed. "Opposite to expected": p under 0.05 in the reverse direction. "Too few years (under 6)", "Not measured here", "Not ready (not per effort)" and "No weather driver stated" carry no r. |
+| Corrected p | Where a card states more than one driver, each p is also corrected for all of them. A second driver is read on the corrected p and never says more than suggestive. |
+| Went the stated way (All sites) | One vote per site with six or more year-pairs: did r go the stated way. A site votes only where the link is its setting's expected main driver, stated with moderate or strong confidence, on a yearly number that is ready to read. Five or more voting sites get an exact one-sided sign test, Holm-corrected across every link tested this way; three or four get the count only; one or two are named by site. |
+| Stated with low confidence, not tested | Rows the table states with low confidence are shown as counts with no p on the page. Their sign-test p is in the counts download only, in a column marked exploratory. |
+| Years left out | Beside each tested link, the same count with the years NEON sampled less left out: 2020, and 2020 with 2021. A site left with under six year-pairs does not vote in that count. |
 
 What the main signals measure:
 
 | Signal | Definition and caveat |
 | --- | --- |
-| Annual rain and temperature | The annual total (mm) and the annual mean (°C); both need all 12 distinct months. A within-site filter can blank an implausible temperature year. |
-| Seasonal weather | Winter rain: the October to March total, keyed to the year it ends (6 of 6 months). Monsoon rain: July to September (3 of 3). March to May temperature: the mean of 3 of 3 months. Rebuilt from the monthly NEON tower overlays. |
-| Green-up timing index | A yearly index of when plants leafed out at a site, from NEON phenology visits. Each species is centred on its own usual timing before species are averaged, so a smaller value means earlier than usual, not a calendar date. A refresh can revise past values, and NEON's changes in visit frequency (2020 to 2021, August 2024, January 2026) can move it on their own. |
+| Seasonal weather | Daymet totals and means for the windows the table of stated drivers uses: October to March and October to May rain (keyed to the year the window ends), July to September, April to September and August to November rain, June to August temperature, peak snow water and the snow-free date. Daymet is modelled from weather stations, so a value is an estimate for the 1 km cell that holds the site, not a reading at the tower, and its snow values are modelled too. |
+| Pre-season temperature | The Daymet mean for the month green-up usually falls in at the site and the two months before it. Where green-up falls early in its month, the window's last month includes days after green-up. |
+| Annual rain and temperature | The Daymet January to December total (mm) and mean (°C). Context only: never a stated driver. |
+| Green-up timing index | A yearly index of when plants leafed out at a site, computed in the Atlas from NEON phenology visits. Each species is centred on its own usual timing before species are averaged, so a smaller value means earlier than usual, not a calendar date. A refresh can revise past values, and NEON's changes in visit frequency (2020 to 2021, August 2024, January 2026) can move it on their own. |
 | Small-mammal catch rate | 100 × captures / deployed trap-nights (sprung or disturbed traps count as half a trap-night; captures counted by tag). A relative index within one site, not a headcount and not comparable across sites. The first refresh after the Small Mammal schema-2 bundles switches it to a month-adjusted index (`docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md`). |
 | Bird detection index | Detected cluster size per observed point-count visit, flyovers excluded; visits with no detections may be absent. Descriptive only. |
-| Mosquito and ground-beetle activity | Mosquito activity is catch per trap-night with a complete effort calendar, annual rather than matched to a season. Ground-beetle activity is catch per 100 trap-nights, but its effort covers only events with a catch: it is not a valid catch-per-effort series. Both are descriptive. |
-| Plant richness | The observed species count: an effort-sensitive measure of composition, not productivity. |
+| Mosquito and ground-beetle activity | Mosquito activity is catch per trap-night with a complete effort calendar, annual rather than matched to a season. Ground-beetle activity is catch per 100 trap-nights, but its effort covers only events with a catch, so it is not a valid catch-per-effort series and the stated beetle rows are held as "Not ready". |
+| Plant richness | The observed species count: an effort-sensitive measure of composition, not productivity. The stated plant-species drivers are written for species per 1 m² quadrat, so those rows are held as "Not ready". |
 | Fruiting peak | The highest observed-month share of plants fruiting (months with at least 5 individuals): an opportunistic maximum, not a fixed-season estimate. Context only. |
 | Woody structure | Mean live basal area (m²/ha) among plots with qualifying records, one value per site, not annual. Zero-stem and unobserved plots are not imputed; it is not a site-wide stock or productivity rate. |
-| Site group | A keyword rule on the site's one-line description (desert, sagebrush or semi-desert), not a measured climate class. It can misgroup dry forests, semiarid grasslands and mixed sites. |
+| Climate setting | One of ten settings, set by rule from the site's 1991 to 2020 Daymet normals: how much of evaporative demand a year's precipitation covers, the share of the year's rain in July to September and in October to March, and the months below freezing. The rule never reads a result. |
 
 A blank cell is never a zero: it means the signal failed its coverage or composition rule that
 year. The downloadable codebook (About tab) documents every rule, and
@@ -142,12 +156,21 @@ year. The downloadable codebook (About tab) documents every rule, and
 | Plant phenology | [DP1.10055.001](https://data.neonscience.org/data-products/DP1.10055.001) Plant phenology observations | [Plant Phenology Explorer](https://tgilbert14.github.io/NEON-Plant-Phenology-Explorer/) |
 | Mosquitoes | [DP1.10043.001](https://data.neonscience.org/data-products/DP1.10043.001) Mosquitoes sampled from CO2 traps | [Mosquito Pulse](https://tgilbert14.github.io/NEON-Mosquito-Pulse/) |
 | Ground beetles | [DP1.10022.001](https://data.neonscience.org/data-products/DP1.10022.001) Ground beetles sampled from pitfall traps | [Ground Beetle Tracker](https://tgilbert14.github.io/NEON-Ground-Beetle-Tracker/) |
-| Weather | [DP1.00002.001](https://data.neonscience.org/data-products/DP1.00002.001) Single aspirated air temperature and [DP1.00044.001](https://data.neonscience.org/data-products/DP1.00044.001) Precipitation, weighing gauge | monthly overlays in the Small Mammal Tracker's bundle |
+
+Weather is not a NEON product here. It comes from
+[Daymet version 4 R1](https://doi.org/10.3334/ORNLDAAC/2129), daily at 1 km, read at the cell that
+holds each site's coordinates for 1991 to 2025, through the suite's climate bundle
+(`data/climate.rds`). NEON's own tower and rain-gauge series stay in the product explorers' monthly
+charts: they have missing months at many sites, and a season with a missing month cannot be
+totalled.
 
 - **How it is built.** `scripts/rebuild_all.R` reads the siblings' committed bundles at recorded
-  commits; it does not download from NEON or run sibling code. The app runs entirely from the four
-  files in `data/` (`cascade.rds`, `search_index.rds`, `cascade_meta.rds` and
-  `neon-cascade-codebook.csv`).
+  commits, the suite's climate bundle (`data/climate.rds`) and its table of stated drivers
+  (`data/driver_priors.csv`). It does not download from NEON or Daymet or run sibling code, and it
+  calls the suite's climate method (`R/climate.R`) for every stated link. The deployed app reads
+  four files in `data/` (`cascade.rds`, `search_index.rds`, `cascade_meta.rds` and
+  `neon-cascade-codebook.csv`); the climate bundle, the driver table and `R/climate.R` are build
+  inputs and are not deployed.
 - **Last refresh.** The committed family was built from the siblings' source state of 2026-07-03
   17:52:46 UTC, and its annual snapshot ends at 2025. The About tab's *Snapshot and provenance* fold
   shows the values for the deployed build, with the seven source commits.
@@ -210,11 +233,13 @@ The contract tests that CI runs on every pull request include `Rscript --vanilla
 global.R                 packages, the boot integrity check, bundle loading, shared helpers, suite registry
 ui.R                     page layout: top bar, summary band and the four tabs
 server.R                 every output and download, the About tab and the PDF site report
-R/cascade_helpers.R      alignment, correlations, circular-shift p, block bootstrap and the data checks
+R/cascade_helpers.R      the stated links per site, the count across sites, page wording and the data checks
 R/site_metadata.R        NEON site codes to names, domains and one-line descriptions
 R/source_adapters.R      readers for each sibling bundle (build time only, not deployed)
+R/climate.R              the suite's climate method: settings, stated drivers, the per-site test (build time only)
 www/                     styles.css (suite chrome), cascade.css and cascade.js (this app)
-data/                    the deployed family plus coverage-overrides.tsv for the refresh gate
+data/                    the deployed family, the climate build inputs (climate.rds, driver_priors.csv)
+                         and coverage-overrides.tsv for the refresh gate
 manifest.json            Connect Cloud runtime manifest and the 12-file checksum map
 scripts/                 rebuild_all.R (the only rebuild entry), contract tests, manifest and workflow guards
 .github/workflows/       ci.yml, refresh-data.yml, post-deploy.yml, regenerate-artifacts.yml, discharge-f1-inventory.yml
