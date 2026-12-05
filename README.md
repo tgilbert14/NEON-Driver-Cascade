@@ -238,7 +238,6 @@ Each explorer covers one NEON data product; this Atlas reads the first seven.
 | [Mosquito Pulse](https://tgilbert14.github.io/NEON-Mosquito-Pulse/) | DP1.10043.001 | [open](https://019ef0b1-0099-c999-1edc-4d47826044cc.share.connect.posit.cloud/) |
 | [Water Chemistry Analyte Viewer](https://tgilbert14.github.io/NEON-WaterChemistry-Analyte-Viewer-App/) | DP1.20093.001 | [open](https://019ebf59-b2ff-a20a-cb35-6d227ca6261a.share.connect.posit.cloud/) |
 | [My Little Inverts](https://tgilbert14.github.io/NEON-My-Little-Inverts/) | DP1.20120.001 | [open](https://019ef4fb-c6c4-7ddf-2667-7e1021b2ef10.share.connect.posit.cloud/) |
-| [NEON Site Explorer and Living X-Ray](https://tgilbert14.github.io/NEON-Site-Explorer/) | site context | static site |
 
 ## Built by Desert Data Labs
 

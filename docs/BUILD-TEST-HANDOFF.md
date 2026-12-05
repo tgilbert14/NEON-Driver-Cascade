@@ -62,8 +62,9 @@ file or lineage input changed; `manifest.json` moves only the checksums of the e
   fixture; all 237 checks pass with the scratch tolerance).
 - **Not done (lead's call):** the plural agreement in two QC flag sentences ("1 year that have", in
   `R/cascade_helpers.R`, a lineage input); removing `prototypes/site-explorer` (5 MB, now its own repo);
-  the stale 637-line `docs/neonize-playbook.md` fork (PR #82); the atlas `review_branch` in the hub's
-  `suite.json` is null and should read `automation/atlas-data-refresh`.
+  PR #82, which replaces master's 637-line `docs/neonize-playbook.md` with the merged canonical
+  playbook (the hub roster has named this repo's copy the playbook home, and the Atlas review branch
+  `automation/atlas-data-refresh`, since TG-Data-Apps #144 on 2026-10-27).
 
 ## 2026-10-26 [Claude]: Vegetation contract v3 and Small Mammal schema 2 support (on PR #80)
 
