@@ -1191,3 +1191,12 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 /* The site and pairing pickers: long labels ("Monsoon rain, then small-mammal catch
    the next year · context") ran under the dropdown arrow. */
 .select-panel .selectize-control.single .selectize-input { padding-right: 36px; }
+
+/* Phones: the CSV buttons, the sort menu and the context checkbox were 19 to 34 px
+   tall; the suite's tap targets are 44 px. The gap keeps the space after each
+   button's icon, which a flex box would otherwise drop. */
+@media (max-width: 620px) {
+  .main-tabs-wrap a.btn.shiny-download-link { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+  .main-tabs-wrap select.shiny-input-select { min-height: 44px; }
+  .main-tabs-wrap .checkbox label, .main-tabs-wrap .form-check label { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+}
