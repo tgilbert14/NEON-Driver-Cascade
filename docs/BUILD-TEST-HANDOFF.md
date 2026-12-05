@@ -12,34 +12,47 @@ Stacked on PR #80's head `67a78a3`: merge #80 first. No statistic, estimator, QC
 file or lineage input changed; `manifest.json` moves only the checksums of the edited deploy files
 (refreshed with `scripts/trusted_publish.py update-manifest`).
 
-- **Refresh failures (2026-09-13, 2026-10-11, 2026-11-14).** Reproduced locally against the sibling
-  heads of 2026-12-04: `master` stops at rebuild stage 1 on the Vegetation sibling's duplicate plot IDs,
-  which PR #80's event-aware adapter handles. On #80 stages 1 to 4 pass (Apple silicon needed a
-  scratch-only tolerance on the exact-zero fixture; the Linux CI log passes it) and stage 5 fails only on
-  this Mac's package platform fields. The coverage gate with #81's three rows still refuses four rules,
-  all keyed to Small Mammal `1dea916684060307ce893ab7c6beb6571aea2d39` (its PR #101): `mammal_cpue`
-  site-years 410 to 364, and climate `precip` site-years 108 to 48, sites 18 to 16 and last year 2025
-  to 2024. Small Mammal now blanks months with incomplete daily rain (19 env files lose months; no value
-  changes where both exist; temperature unchanged). Next: owner, cass and hk approve those four rows on
-  #81; merge #80, this branch right after it, then #81; dispatch `refresh-data.yml` with `publish` true
-  or let the 2026-12-12 run fire; merge the review branch. Any merge to `master` resets the 60-day clock
-  (cutoff 2026-12-21).
-- **A second refresh blocker since 2026-11-20 (fixed on this branch, commits `1ef9ab4` and
-  `dc7c21c`).** shiny 1.15.0 reached CRAN that day. The install sees current CRAN (`cran.rstudio.com`)
-  beside the dated 2026-07-15 snapshot, and pak resolves a bare direct ref to the newest version
-  (transitive packages stay on the snapshot: sass 0.4.10 although CRAN has 0.5.0), so every install
-  since then gets shiny 1.15.0 and `scripts/verify_manifest.R` stops with "runtime package version
-  drift: shiny=1.15.0 (manifest 1.14.0)" (this branch's run 47453414380). The refresh producer runs the
-  same check, so December would fail there even with #80 merged, and #80's green checks (2026-10-27)
-  predate the release. The fix pins `shiny@1.14.0` beside the bslib and plotly pins in `ci.yml`, both
-  `refresh-data.yml` install lists and `regenerate-artifacts.yml`, and rolls the cache to
-  `cascade-ppm-2026-07-15-v3`; the drift check stays strict. Pinning the other direct packages ahead of
-  time does not work (`1ef9ab4` tried it): a pin on a version CRAN still serves keeps `DT@0.34.0` in
-  `RemotePkgRef`, and stage 5's manifest policy rejects it (run 47455002229); `dc7c21c` keeps only the
-  shiny pin. So the next CRAN release of an unpinned direct package (bsicons, dplyr, htmltools,
-  htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, jsonlite, cpp11) will fail CI and
-  the refresh the same way until it is pinned. rsconnect (not in the manifest; 1.12.0 since 2026-11-19)
-  still floats and writes the manifest.
+- **Refresh failures (2026-09-13, 2026-10-11, 2026-11-14).** Reproduced locally: `master` stops at
+  rebuild stage 1 on the Vegetation sibling's duplicate plot IDs, which PR #80's event-aware adapter
+  handles. On this branch stages 1 to 4 pass against the sibling heads of 2026-12-04 evening (Small
+  Mammal `435a6cf`, Plant Diversity `d6a6d74`, Vegetation `3d1da35`, Breeding Birds `37c01ee` after its
+  PR 11, Phenology `e88be35`, Mosquito `c49417c`, Ground Beetle `11eee98`; Apple silicon needs a
+  scratch-only tolerance on the exact-zero fixture). The coverage gate with #81's rows refuses seven
+  rules, and none of #81's three rows applies: each is keyed to a sibling commit that is no longer the
+  head (Breeding Birds `67b3b39`, Vegetation `ac3a2b1`), though all three transitions are unchanged.
+  The four new rules all key to Small Mammal:
+  - `mammal_cpue` site-years 410 to 364 is the switch to the month-adjusted index (bundle schema 2, PR
+    #101), not the release pin. All 46 lost site-years (26 sites, 2015 to 2024, 17 of them in 2020)
+    were trapped in 1 or 2 calendar months (BARR 2024 also had 260 trap-nights). Trap-nights and
+    captures are identical for all 427 site-years, and the baseline already ended in 2024.
+    `docs/MAMMAL-INDEX-DRYRUN-2026-10-26.md` lists the same 46 site-years.
+  - climate `precip` site-years 108 to 48, sites 18 to 16 (ORNL and TOOL lose every year) and last year
+    2025 to 2024 come from Small Mammal's one-time precipitation rebuild (run 40346798927, merged in PR
+    #101), which blanks 442 site-months in 19 env files. 254 are released months with 1 to 89% of their
+    days (its new 90%-of-days rule, audit finding SM-21). 188 are 2025-07 to 2026-05, which NEON still
+    lists as PROVISIONAL and the rebuild did not pull (neonUtilities' default `include.provisional =
+    FALSE`). Of the 60 lost site-years, 46 (2018 to 2024) fall to the 90% rule and 14 (every 2025 value)
+    to the release cutoff. No kept month changed value and temperature is unchanged, so these env files
+    now hold released-only precipitation beside provisional temperature for 2025-07 to 2026-05.
+
+  Small Mammal's `data/` tree is identical at `08dc782`, `1dea916`, `28cbeb6` and `435a6cf`, and
+  Breeding Birds PR 11 moves no Atlas annual value. The merge order is the last bullet of this entry.
+- **CI and the refresh install from the dated snapshot only (commit `f4ad34b`, the suite ruling of
+  2026-12-04).** shiny 1.15.0 reached CRAN on 2026-11-20. `setup-r` adds a moving CRAN mirror beside
+  the dated RSPM, so pak took it for the bare `shiny` ref and `scripts/verify_manifest.R` stopped on
+  "runtime package version drift: shiny=1.15.0 (manifest 1.14.0)" (run 47453414380). Every `setup-r`
+  step (five in `ci.yml`, two in `refresh-data.yml`, one each in `regenerate-artifacts.yml` and
+  `post-deploy.yml`) now sets `cran:` to the noble 2026-07-15 snapshot; no manifest package carries a
+  version pin (metafor@5.0-1 stays, build only); the caches moved to `cascade-ppm-2026-07-15-v4` and
+  `phenology-v2-seal1-ppm-2026-07-15-v2`. The earlier pins (`1ef9ab4`, `dc7c21c`) are gone: a pin on a
+  version the repos serve as current leaves `DT@0.34.0` in `RemotePkgRef`, and rebuild stage 5
+  (`scripts/write_manifest.R`, then `validate_manifest_policy()`, which needs `RemotePkgRef` to equal
+  the package name) rejected it (run 47455002229). Run 47468646558 is green: shiny 1.14.0, bslib 0.11.0,
+  plotly 4.12.0, DT 0.34.0 and rsconnect 1.10.1 all come from the snapshot, stage 5 reports 73 packages
+  and 12 files, the artifacts reproduce byte for byte and the manifest semantically, so no CI file
+  needed promoting. Not yet run with the new input: `refresh-data.yml` and `regenerate-artifacts.yml`
+  (master or dispatch only). `post-deploy.yml` has no RSPM and installs nothing, so its `cran:` line is
+  inert. No lane runs an older R or an older snapshot.
 - **`scripts/build_cascade.R` summarise reassigning `precip`:** real, but it only changed a log line
   (BARR printed with 4 layers instead of 3; TOOL on the candidate). Nothing displayed or saved moves.
   PR #80 already fixes it (`precip_n`, commit `d0708cfb`).
@@ -64,7 +77,22 @@ file or lineage input changed; `manifest.json` moves only the checksums of the e
   `R/cascade_helpers.R`, a lineage input); removing `prototypes/site-explorer` (5 MB, now its own repo);
   PR #82, which replaces master's 637-line `docs/neonize-playbook.md` with the merged canonical
   playbook (the hub roster has named this repo's copy the playbook home, and the Atlas review branch
-  `automation/atlas-data-refresh`, since TG-Data-Apps #144 on 2026-10-27).
+  `automation/atlas-data-refresh`, since TG-Data-Apps #144 on 2026-10-27). Two gate and provenance
+  questions: overrides key to sibling commits, so a docs-only sibling merge stales them although the
+  data did not move (keying to the `meta$source_inputs` hashes would not); and 2025 annual temperature
+  at 36 sites rests partly on PROVISIONAL months (NEON's RELEASE-2026 IS data end 2025-06), while
+  `source_products` labels no climate release and reads Small Mammal's release as "unrecorded" although
+  it now writes `data/bundle_meta.json`.
+- **Merge order (recommended, 2026-12-04):** (1) #80, then this PR at once (#80 alone fails CI and the
+  refresh install on shiny 1.15.0). (2) Dispatch `refresh-data.yml` with `publish` false: a read-only
+  run of every gate against that hour's sibling heads, whose summary prints the override template. (3)
+  The owner approves the seven rows; #81 is rebased on `master` (it and #80 both add
+  `data/coverage-overrides.tsv`) and its rows replaced by that template. (4) Merge #81, then dispatch
+  `refresh-data.yml` with `publish` true straight away; a sibling merge in between stales the keys, so
+  hold sibling merges for that hour. (5) A person opens and merges the `automation/atlas-data-refresh`
+  PR, and `post-deploy.yml` checks the live `built_when`. The 2026-12-12 run then starts from the
+  approved baseline, and any merge to `master` before 2026-12-21 keeps the schedule alive. PR #82 stays
+  held.
 
 ## 2026-10-26 [Claude]: Vegetation contract v3 and Small Mammal schema 2 support (on PR #80)
 
