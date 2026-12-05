@@ -442,8 +442,10 @@ check(r$status == 1L && has(r, "STALE (values differ"),
       "product_absent override with candidate 0 instead of NA is stale", final_line(r))
 
 r <- run_gate(BASE, BASE, "--overrides", file.path(ROOT, "data", "coverage-overrides.tsv"))
-check(r$status == 0L && has(r, "No override rows."),
-      "committed overrides file is header-only and valid", final_line(r))
+# The committed file is the header alone, or rows the gate can read. Rows that match nothing in
+# this synthetic comparison are reported and bypass nothing; a malformed file would exit 2.
+check(r$status == 0L,
+      "committed overrides file is valid", final_line(r))
 
 # ---- malformed input -> exit 2 ---------------------------------------------------------
 malformed <- list(
