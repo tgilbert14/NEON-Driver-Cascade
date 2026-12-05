@@ -234,255 +234,245 @@ check(!length(phen_empty_warnings) && !nrow(phen_empty_collapse) &&
       "zero phase-level rows return a typed empty onset table without warnings")
 
 expect_error <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
-expected_plant_schema <- c(
-  "year", "is_species", "scientificName", "percentCover", "plotID",
-  "subplotID", "scale", "bout", "nativeStatusCode")
-check(identical(CASCADE_PLANT_OCC_REQUIRED, expected_plant_schema),
-      "plant occurrence adapter publishes an explicit exact schema")
-plant_stub <- as.data.frame(stats::setNames(
-  replicate(length(expected_plant_schema), logical(0), simplify = FALSE),
-  expected_plant_schema), optional = TRUE)
-check(expect_error(cascade_bundle_table(1, "occ", "plant", "TEST")) &&
-        expect_error(cascade_bundle_table(list(), "occ", "plant", "TEST")) &&
-        expect_error(cascade_bundle_table(list(occ = 1), "occ", "plant", "TEST")) &&
-        expect_error(cascade_require_columns(
-          plant_stub[, setdiff(names(plant_stub), "percentCover"), drop = FALSE],
-          CASCADE_PLANT_OCC_REQUIRED, "plant fixture")),
-      "existing malformed product bundles and plant schemas fail closed")
-expected_mammal_tokens <- c(
-  "1 - trap not set",
-  "2 - trap disturbed/door closed but empty",
-  "3 - trap door open or closed w/ spoor left",
-  "4 - more than 1 capture in one trap",
-  "5 - capture", "6 - trap set and empty")
-expected_mammal_schema <- c(
-  "collectDate", "nightuid", "plotID", "trapCoordinate", "trapStatus",
-  "tagID", "remarks")
-check(identical(CASCADE_MAMMAL_REQUIRED, expected_mammal_schema) &&
-        identical(names(CASCADE_MAMMAL_TRAP_EFFORT), expected_mammal_tokens) &&
-        identical(unname(CASCADE_MAMMAL_TRAP_EFFORT), c(0, 0.5, 0.5, 1, 1, 1)) &&
-        identical(cascade_mammal_trap_effort(expected_mammal_tokens),
-                  c(0, 0.5, 0.5, 1, 1, 1)) &&
-        identical(cascade_mammal_trap_effort(
-          c("  1 - TRAP NOT SET  ", "5 - CAPTURE")), c(0, 1)) &&
-        all(vapply(c(
-          "1 - trap not set garbage",
-          "3 - trap door open w/ spoor left",
-          "4 - >1 capture in one trap",
-          "7 - trap set and empty", "", NA_character_),
-          function(token) expect_error(cascade_mammal_trap_effort(token)),
-          logical(1))) &&
-        expect_error(cascade_data_frame(
-          list(data = data.frame()), "mammal fixture")),
-      "mammal contract locks the six exact pinned tokens and direct data-frame container")
 
-mammal_fixture <- data.frame(
-  collectDate = rep("2020-06-01", 8L),
-  nightuid = c("MULTI", "MULTI", "DOUBLE", "DOUBLE",
-               "PLACEHOLDER", "PLACEHOLDER", "REPEAT", "REPEAT"),
-  plotID = rep("TEST_001", 8L),
-  trapCoordinate = c("A1", "A1", "B1", "B1", "X10", "X10", "C1", "C2"),
-  trapStatus = c(
-    "4 - more than 1 capture in one trap", "5 - capture",
-    "6 - trap set and empty", "1 - trap not set",
-    "5 - capture", "6 - trap set and empty",
-    "5 - capture", "5 - capture"),
-  tagID = c("M1", "M2", NA, NA, "P1", NA, "REPEAT", "REPEAT"),
-  remarks = c(
-    NA, NA,
-    rep("double trap method (two traps set at each location)", 2L),
-    NA, NA, NA, NA),
+# ---------------------------------------------------------------------------
+# Feeds, contract neon-annual-signals-v1. Small mammals, plants, birds and
+# mosquitoes reach the Atlas as the yearly numbers each product app publishes in
+# its own data/annual_signals.rds. The Atlas validates a feed and computes none
+# of its numbers. These fixtures are built here, so every rule runs without a
+# sibling checkout; the real feeds are checked against the bundle further down.
+# ---------------------------------------------------------------------------
+feed_fixture <- function(product, sites = c("SRER", "HARV"), years = 2018:2022) {
+  reg <- CASCADE_FEED_REGISTRY[CASCADE_FEED_REGISTRY$product == product, , drop = FALSE]
+  d <- expand.grid(site = sites, year = as.integer(years), signal = reg$feed_signal,
+                   KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  d <- d[order(d$site, d$year, d$signal), , drop = FALSE]
+  by_site <- reg$unit_by_site[match(d$signal, reg$feed_signal)]
+  d$value <- seq_len(nrow(d)) / 10
+  d$unit <- ifelse(by_site, paste("units of", d$signal, "at", d$site), paste("units of", d$signal))
+  d$effort <- 100 + seq_len(nrow(d))
+  d$effort_unit <- paste("effort of", d$signal)
+  d$thin <- FALSE
+  d$note <- ""
+  rownames(d) <- NULL
+  attr(d, "contract") <- CASCADE_FEED_CONTRACT
+  attr(d, "product") <- unname(CASCADE_FEED_PRODUCTS[[product]])
+  attr(d, "release") <- "RELEASE-2026"
+  attr(d, "data_through") <- "2022-12"
+  attr(d, "thin_rule") <- "A year is thin when its effort is under 100."
+  attr(d, "signals") <- stats::setNames(sprintf("One sentence about %s.", reg$feed_signal), reg$feed_signal)
+  if (identical(product, "plant"))
+    attr(d, "survey_month") <- stats::setNames(rep(NA_integer_, length(sites)), sites)
+  d
+}
+feed_keep <- function(new, old) {            # a changed copy keeps the feed's attributes
+  for (a in setdiff(names(attributes(old)), c("names", "class", "row.names")))
+    attr(new, a) <- attr(old, a)
+  new
+}
+feed_names <- names(CASCADE_FEED_PRODUCTS)
+feed_clean <- stats::setNames(lapply(feed_names, feed_fixture), feed_names)
+check(identical(feed_names, c("mammal", "plant", "bird", "mosq")) &&
+        identical(unname(CASCADE_FEED_PRODUCTS),
+                  c("DP1.10072.001", "DP1.10058.001", "DP1.10003.001", "DP1.10043.001")) &&
+        identical(CASCADE_FEED_CONTRACT, "neon-annual-signals-v1") &&
+        identical(CASCADE_FEED_FILE, "data/annual_signals.rds") &&
+        identical(names(CASCADE_FEED_COLUMNS),
+                  c("site", "year", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")) &&
+        all(vapply(feed_names, function(p) !length(cascade_feed_problems(feed_clean[[p]], p)), logical(1))),
+      "a well-formed feed passes the contract for each of the four products")
+
+# Which feed signal becomes which Atlas column, and which yearly measure it is tested as,
+# is a decision, so it is written out here by hand and the registry must match it.
+registry_oracle <- data.frame(
+  product = c("mammal", "mammal", "plant", "plant", "bird", "bird", "mosq", "mosq", "mosq", "mosq"),
+  feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2", "plant_intro_pct",
+                  "bird_index", "bird_richness_rare", "mosq_activity_night", "mosq_activity_pooled",
+                  "mosq_richness_rare", "mosq_culex_share"),
+  key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct",
+          "bird_index", "bird_richness", "mosq_activity", "mosq_activity_pooled",
+          "mosq_richness", "mosq_culex"),
+  response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct", "bird_index", "",
+               "mosq_activity", "", "", ""),
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
   stringsAsFactors = FALSE)
-mammal_fixture_events <- cascade_mammal_effort_events(
-  mammal_fixture, rep(2020L, nrow(mammal_fixture)), "mammal fixture")
-mammal_fixture_rules <- table(mammal_fixture_events$effort_rule)
-check(nrow(mammal_fixture_events) == 6L &&
-        sum(mammal_fixture_events$trap_effort) == 6 &&
-        unname(mammal_fixture_rules["canonical-multi-capture-one-trap"]) == 1L &&
-        unname(mammal_fixture_rules["reviewed-double-trap-rows"]) == 1L &&
-        unname(mammal_fixture_rules["placeholder-row-level"]) == 2L &&
-        unname(mammal_fixture_rules["canonical-single"]) == 2L &&
-        sum(cascade_mammal_tag_present(mammal_fixture$tagID)) == 5L &&
-        length(unique(trimws(mammal_fixture$tagID[
-          cascade_mammal_tag_present(mammal_fixture$tagID)]))) == 4L,
-      paste("mammal resolver separates one-trap multi-captures, exact reviewed",
-            "double traps, placeholders, and repeated tags at distinct events"))
-check(identical(CASCADE_MAMMAL_GRID_COORDINATE_RE,
-                "^[A-J](?:[1-9]|10)$") &&
-        identical(CASCADE_MAMMAL_PLACEHOLDER_COORDINATE_RE,
-                  "^(?:[A-J]X|X(?:[1-9]|10)|XX)$") &&
-        identical(CASCADE_MAMMAL_REVIEWED_MULTI_TRAP_MARKERS, c(
-          "trap accidentally double set",
-          "double trap method (two traps set at each location)")) &&
-        identical(unname(cascade_mammal_multi_trap_marker(c(
-          "TRAP ACCIDENTALLY DOUBLE SET after deployment",
-          "double trap method (two traps set at each location) were used",
-          "trap double set"))), c(1L, 2L, 0L)),
-      "mammal coordinate grammar and two reviewed remark substrings are exact")
+feed_resp <- CASCADE_FEED_REGISTRY[nzchar(CASCADE_FEED_REGISTRY$response), , drop = FALSE]
+check(identical(CASCADE_FEED_REGISTRY[names(registry_oracle)], registry_oracle) &&
+        !anyDuplicated(CASCADE_FEED_REGISTRY$key) &&
+        identical(CASCADE_RESPONSES$signal[match(feed_resp$response, CASCADE_RESPONSES$response)],
+                  feed_resp$key) &&
+        all(CASCADE_FEED_REGISTRY$layer %in% c("producer", "consumer")) &&
+        all(nzchar(CASCADE_FEED_REGISTRY$label)) && all(nzchar(CASCADE_FEED_REGISTRY$unit)) &&
+        all(nzchar(CASCADE_FEED_REGISTRY$higher_is)),
+      "the feed registry maps each feed signal to the Atlas column and measure written out by hand")
 
-mammal_duplicate_fixture <- function(status, tag, remarks = NA_character_,
-                                      coordinate = "A1") {
-  n <- length(status)
-  data.frame(
-    collectDate = rep("2020-06-01", n),
-    nightuid = rep("AMBIGUOUS", n), plotID = rep("TEST_001", n),
-    trapCoordinate = rep(coordinate, n), trapStatus = status,
-    tagID = tag, remarks = rep(remarks, length.out = n),
-    stringsAsFactors = FALSE)
+# Every way a feed can fail the contract, as (what is wrong, the phrase the
+# validator must use, a function that breaks a clean feed that way).
+feed_breaks <- list(
+  list("columns out of order", "in that order", function(d)
+    feed_keep(d[c("year", "site", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")], d)),
+  list("year stored as a double", "wrong type", function(d) { d$year <- as.numeric(d$year); d }),
+  list("a thin flag that is text", "wrong type", function(d) { d$thin <- as.character(d$thin); d }),
+  list("a missing note", "note has missing values", function(d) { d$note[2] <- NA; d }),
+  list("a missing unit", "unit has missing values", function(d) { d$unit[2] <- NA; d }),
+  list("text that is not UTF-8", "not valid UTF-8", function(d) {
+    d$unit[2] <- rawToChar(as.raw(c(0x63, 0x61, 0x66, 0xe9))); d }),
+  list("a missing value on a row that is not thin", "not thin", function(d) { d$value[3] <- NA; d }),
+  list("a missing value with no note", "carries no note", function(d) {
+    d$value[3] <- NA; d$thin[3] <- TRUE; d }),
+  list("an infinite value", "infinite", function(d) { d$value[3] <- Inf; d }),
+  list("negative effort", "effort is not finite", function(d) { d$effort[3] <- -1; d }),
+  list("two rows for one site, year and signal", "more than once", function(d)
+    feed_keep(rbind(d, d[1, ]), d)),
+  list("a site code that is not four capital letters", "four-letter", function(d) {
+    d$site[d$site == "HARV"] <- "harv"; d }),
+  list("two units for one signal at one site", "more than one unit string", function(d) {
+    d$unit[2] <- "another unit"; d }),
+  list("two effort units for one signal", "more than one effort unit", function(d) {
+    d$effort_unit[2] <- "another effort unit"; d }),
+  list("the wrong contract", "contract is", function(d) { attr(d, "contract") <- "neon-annual-signals-v2"; d }),
+  list("the wrong product", "product is", function(d) { attr(d, "product") <- "DP1.00000.001"; d }),
+  list("a built_at attribute", "attributes are", function(d) { attr(d, "built_at") <- "2026-12-05"; d }),
+  list("no thin_rule attribute", "attributes are", function(d) { attr(d, "thin_rule") <- NULL; d }),
+  list("a signals attribute that misses a signal", "differ from the signals", function(d) {
+    attr(d, "signals") <- attr(d, "signals")[-1]; d }),
+  list("a signal the registry does not know", "not in the registry", function(d) {
+    first <- d$signal[1]; d$signal[d$signal == first] <- "a_new_signal"
+    s <- attr(d, "signals"); names(s)[names(s) == first] <- "a_new_signal"; attr(d, "signals") <- s; d }),
+  list("a required signal missing", "required signal", function(d) {
+    first <- d$signal[1]; s <- attr(d, "signals")
+    out <- feed_keep(d[d$signal != first, , drop = FALSE], d)
+    attr(out, "signals") <- s[names(s) != first]; out }),
+  list("no rows", "no rows", function(d) feed_keep(d[0, , drop = FALSE], d)),
+  list("a tibble", "plain data frame", function(d) { class(d) <- c("tbl_df", "tbl", "data.frame"); d }),
+  list("a list", "plain data frame", function(d) as.list(d)))
+feed_missed <- character()
+for (b in feed_breaks) for (p in feed_names) {
+  res <- cascade_feed_problems(b[[3]](feed_clean[[p]]), p)
+  if (!any(grepl(b[[2]], res, fixed = TRUE))) feed_missed <- c(feed_missed, sprintf("%s (%s)", b[[1]], p))
 }
-mammal_fixture_errors <- list(
-  mammal_duplicate_fixture(rep("5 - capture", 2L), c("A", "B")),
-  mammal_duplicate_fixture(
-    c("6 - trap set and empty", "1 - trap not set"), c(NA, NA)),
-  mammal_duplicate_fixture(
-    rep("4 - more than 1 capture in one trap", 2L), c("A", "A")),
-  mammal_duplicate_fixture(
-    c("4 - more than 1 capture in one trap", "5 - capture"), c("A", NA)),
-  mammal_duplicate_fixture(
-    c("4 - more than 1 capture in one trap", "5 - capture"), c("A", "B"),
-    "trap accidentally double set"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 3L), c("A", "B", "C"),
-    "trap accidentally double set"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 2L), c("A", "A"),
-    "trap accidentally double set"),
-  within(mammal_duplicate_fixture(
-    rep("4 - more than 1 capture in one trap", 2L), c("A", "B")), {
-      collectDate <- c("2020-06-01", "2020-06-02")
-    }),
-  mammal_duplicate_fixture("5 - capture", "A", coordinate = "K1"),
-  mammal_duplicate_fixture(
-    rep("5 - capture", 2L), c("A", "B"), "trap double set"))
-check(all(vapply(mammal_fixture_errors, function(x)
-        expect_error(cascade_mammal_effort_events(
-          x, rep(2020L, nrow(x)), "ambiguous mammal fixture")), logical(1))),
-      "mammal resolver fails closed on every unreviewed duplicate/key ambiguity")
-check(identical(names(mammal_fixture_events),
-                c("year", "trap_event", "trap_effort", "effort_rule",
-                  "source_row_count", "plotID", "year_month")) &&
-        all(mammal_fixture_events$plotID == "TEST_001") &&
-        all(mammal_fixture_events$year_month == "2020-06"),
-      "mammal trap events carry their plot and trap-night month")
+check(!length(feed_missed) &&
+        all(vapply(feed_names, function(p) expect_error(cascade_feed_validate(
+          feed_breaks[[1]][[3]](feed_clean[[p]]), p)), logical(1))) &&
+        identical(cascade_feed_problems(feed_clean$mammal, "beetle"),
+                  "'beetle' is not a product that reads a feed"),
+      sprintf("each of %d ways a feed can break the contract is refused by name, for all four products",
+              length(feed_breaks)),
+      paste(feed_missed, collapse = "; "))
 
-# Bundle shape: schema1 has none of the three schema-2 columns, schema2 has all
-# three; a partial bundle or a mixed bundle set stops.
-mammal_schema2 <- function(x) {
-  x$gridCompletion <- "complete"; x$samplingImpractical <- "OK"
-  x$eventID <- "EVENT"; x
-}
-check(identical(cascade_mammal_bundle_shape(mammal_fixture, "TEST"), "schema1") &&
-        identical(cascade_mammal_bundle_shape(mammal_schema2(mammal_fixture), "TEST"),
-                  "schema2") &&
-        expect_error(cascade_mammal_bundle_shape(
-          transform(mammal_fixture, eventID = "EVENT"), "TEST")) &&
-        expect_error(cascade_mammal_bundle_shape(list(a = 1), "TEST")) &&
-        expect_error(cascade_mammal_resolve_shape(
-          list(ABBY = "schema1", SRER = "schema2"))) &&
-        identical(cascade_mammal_resolve_shape(
-          list(ABBY = "schema2", BART = NULL, SRER = "schema2")), "schema2") &&
-        identical(cascade_mammal_resolve_shape(list(ABBY = NULL)), NA_character_) &&
-        identical(CASCADE_MAMMAL_SCHEMA2_FIELDS,
-                  c("gridCompletion", "samplingImpractical", "eventID")),
-      "mammal bundle shape resolves schema1/schema2 and stops on partial or mixed sets")
+# Rules that belong to one product, and the two places a unit may differ by site.
+feed_extra <- list(
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- NULL; d }),
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 13L, HARV = 6L); d }),
+  list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 7L); d }),
+  list("mammal", "attributes are", function(d) { attr(d, "survey_month") <- c(SRER = 7L, HARV = 6L); d }),
+  list("bird", "must have one unit", function(d) {
+    d$unit[d$signal == "bird_index" & d$site == "HARV"] <- "another unit"; d }),
+  list("mammal", "must have one unit", function(d) {
+    d$unit[d$signal == "mammal_cpue" & d$site == "HARV"] <- "another unit"; d }))
+feed_extra_missed <- vapply(feed_extra, function(b)
+  !any(grepl(b[[2]], cascade_feed_problems(b[[3]](feed_clean[[b[[1]]]]), b[[1]]), fixed = TRUE)), logical(1))
+plant_months <- feed_clean$plant; attr(plant_months, "survey_month") <- c(SRER = 7L, HARV = NA_integer_)
+check(!any(feed_extra_missed) &&
+        !length(cascade_feed_problems(plant_months, "plant")) &&
+        !length(cascade_feed_problems(feed_clean$bird, "bird")) &&
+        length(unique(feed_clean$bird$unit[feed_clean$bird$signal == "bird_richness_rare"])) == 2L &&
+        length(unique(feed_clean$mosq$unit[feed_clean$mosq$signal == "mosq_richness_rare"])) == 2L &&
+        all(CASCADE_FEED_REGISTRY$unit_by_site[CASCADE_FEED_REGISTRY$feed_signal %in%
+              c("bird_richness_rare", "mosq_richness_rare")]) &&
+        sum(CASCADE_FEED_REGISTRY$unit_by_site) == 2L,
+      "survey_month is required of plants only; only rarefied richness may change unit between sites")
 
-# Month-adjusted index fixture. Plot-month CPUE (captures per 100 TN):
-#   2020: P1 May 10, Jun 20, Jul 30; P2 May 0          (400 TN, 3 months)
-#   2021: P1 May 30, Jun 20, Jul 10                    (300 TN, 3 months)
-#   2022: P1 May 20, Jun 20 (two 100-TN nights)        (300 TN, 2 months: fails)
-#   2023: P1 May 10, Jun 20, Jul 30 at 50 TN each      (150 TN: fails)
-# Month means: May (10+0+30+20+10)/5 = 14, Jun 20, Jul (30+10+30)/3 = 70/3.
-# Anomaly means: 2020 (-4+0+20/3-14)/4 = -17/6; 2021 (16+0-40/3)/3 = 8/9;
-# 2022 (6+0)/2 = 3; 2023 (-4+0+20/3)/3 = 8/9.
-mammal_index_night <- function(plot, date, traps, caps) {
-  i <- seq_len(traps)
-  data.frame(
-    collectDate = date, nightuid = paste(plot, date), plotID = plot,
-    trapCoordinate = paste0(rep(LETTERS[1:10], each = 10L), rep(1:10, 10L))[i],
-    trapStatus = ifelse(i <= caps, "5 - capture", "6 - trap set and empty"),
-    tagID = ifelse(i <= caps, paste(plot, date, i, sep = "-"), NA_character_),
-    remarks = NA_character_, stringsAsFactors = FALSE)
-}
-mammal_index_fixture <- do.call(rbind, list(
-  mammal_index_night("P1", "2020-05-10", 100L, 10L),
-  mammal_index_night("P1", "2020-06-10", 100L, 20L),
-  mammal_index_night("P1", "2020-07-10", 100L, 30L),
-  mammal_index_night("P2", "2020-05-11", 100L, 0L),
-  mammal_index_night("P1", "2021-05-10", 100L, 30L),
-  mammal_index_night("P1", "2021-06-10", 100L, 20L),
-  mammal_index_night("P1", "2021-07-10", 100L, 10L),
-  mammal_index_night("P1", "2022-05-10", 100L, 20L),
-  mammal_index_night("P1", "2022-06-01", 100L, 20L),
-  mammal_index_night("P1", "2022-06-02", 100L, 20L),
-  mammal_index_night("P1", "2023-05-10", 50L, 5L),
-  mammal_index_night("P1", "2023-06-10", 50L, 10L),
-  mammal_index_night("P1", "2023-07-10", 50L, 15L)))
-mammal_index_year <- as.integer(substr(mammal_index_fixture$collectDate, 1L, 4L))
-mammal_index_direct <- cascade_mammal_month_index(
-  cascade_mammal_effort_events(mammal_index_fixture, mammal_index_year,
-                               "mammal index fixture"),
-  mammal_index_fixture, "mammal index fixture")
-check(identical(mammal_index_direct$year, 2020:2023) &&
-        identical(mammal_index_direct$n_months, c(3L, 3L, 2L, 3L)) &&
-        identical(mammal_index_direct$trap_nights, c(400, 300, 300, 150)) &&
-        identical(mammal_index_direct$ok, c(TRUE, TRUE, FALSE, FALSE)) &&
-        isTRUE(all.equal(mammal_index_direct$index, c(-17/6, 8/9, 3, 8/9),
-                         tolerance = 1e-12)),
-      "mammal month-adjusted index matches hand-computed plot-month anomalies")
-mammal_annual_s1 <- cascade_mammal_annual(mammal_index_fixture, "TEST", "schema1")
-mammal_annual_s2 <- cascade_mammal_annual(mammal_schema2(mammal_index_fixture),
-                                          "TEST", "schema2")
-mammal_pooled_cols <- setdiff(names(mammal_annual_s1), "mammal_cpue")
-check(identical(mammal_annual_s1$mammal_cpue, c(15, 20, 20, 20)) &&
-        identical(mammal_annual_s1$mammal_cpue,
-                  100 * mammal_annual_s1$mammal_captures /
-                    mammal_annual_s1$mammal_trap_nights) &&
-        identical(names(mammal_annual_s2), names(mammal_annual_s1)) &&
-        identical(mammal_annual_s2[mammal_pooled_cols],
-                  mammal_annual_s1[mammal_pooled_cols]) &&
-        identical(mammal_annual_s2$mammal_trap_nights, c(400, 300, 300, 150)) &&
-        identical(mammal_annual_s2$mammal_captures, c(60L, 60L, 60L, 30L)) &&
-        isTRUE(all.equal(mammal_annual_s2$mammal_cpue[1:2], c(-17/6, 8/9),
-                         tolerance = 1e-12)) &&
-        identical(is.na(mammal_annual_s2$mammal_cpue), c(FALSE, FALSE, TRUE, TRUE)),
-      "schema2 replaces only mammal_cpue, gates 3 months and 300 TN, keeps support pooled")
-mammal_fixture_annual <- cascade_mammal_annual(mammal_fixture, "TEST", "schema1")
-check(nrow(mammal_fixture_annual) == 1L &&
-        identical(mammal_fixture_annual$mammal_cpue, 100 * 5 / 6) &&
-        identical(mammal_fixture_annual$mammal_trap_nights, 6) &&
-        identical(mammal_fixture_annual$mammal_mnka, 4L) &&
-        expect_error(cascade_mammal_annual(mammal_fixture, "TEST", "schema3")),
-      "schema1 mammal fixture reproduces pooled CPUE through the production adapter")
+# A feed on disk: read, marked as UTF-8, validated; a missing, damaged or
+# mismatched file stops the build and there is no fallback reader.
+feed_file <- tempfile(fileext = ".rds")
+saveRDS(feed_clean$mammal, feed_file)
+feed_back <- cascade_feed_read(feed_file, "mammal")
+feed_unmarked <- feed_clean$mammal
+feed_unmarked$unit <- rep(rawToChar(as.raw(c(0x6d, 0xc2, 0xb2))), nrow(feed_unmarked))
+feed_marked <- cascade_feed_mark_utf8(feed_unmarked)
+feed_damaged <- tempfile(fileext = ".rds"); writeLines("this is not an rds file", feed_damaged)
+check(identical(feed_back$value, feed_clean$mammal$value) &&
+        identical(attr(feed_back, "contract"), CASCADE_FEED_CONTRACT) &&
+        expect_error(cascade_feed_read(tempfile(fileext = ".rds"), "mammal")) &&
+        expect_error(cascade_feed_read(feed_damaged, "mammal")) &&
+        expect_error(cascade_feed_read(feed_file, "plant")) &&
+        all(Encoding(feed_marked$unit) == "UTF-8") && all(validUTF8(feed_marked$unit)) &&
+        identical(feed_marked$unit[1], "m²") &&
+        identical(cascade_feed_release(feed_clean$mammal)$release, "RELEASE-2026") &&
+        identical(cascade_feed_release(feed_clean$mammal)$data_through, "2022-12"),
+      "a feed file is read, marked UTF-8 and validated; a missing, damaged or wrong-product file stops the build")
 
-# The UI picks its mammal wording from the committed signal unit. Evaluate only
-# the three global.R definitions (the app itself is not booted).
-mammal_ui_env <- new.env(parent = baseenv())
-for (expr in parse("global.R", encoding = "UTF-8", keep.source = FALSE))
-  if (is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
-      is.name(expr[[2L]]) && as.character(expr[[2L]]) %in% c("MAMMAL_INDEX_UNIT",
-                                      "mammal_signals_month_adjusted",
-                                      "mammal_ui_text"))
-    eval(expr, mammal_ui_env)
-mammal_ui_schema1 <- mammal_ui_env$mammal_ui_text(
-  mammal_ui_env$mammal_signals_month_adjusted(
-    data.frame(key = "mammal_cpue", unit = "per 100 TN")))
-mammal_ui_schema2 <- mammal_ui_env$mammal_ui_text(
-  mammal_ui_env$mammal_signals_month_adjusted(
-    data.frame(key = "mammal_cpue", unit = CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]])))
-check(identical(mammal_ui_env$MAMMAL_INDEX_UNIT, CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]]) &&
-        identical(mammal_ui_schema1, list(
-          plain_name = "small-mammal catch",
-          gloss_title = "Catch rate (per 100 trap-nights)",
-          gloss_body = "Small mammals caught for every 100 trap-nights of effort, so years with more trapping compare fairly. It is a <b>relative index within one site</b>, not a headcount.",
-          about_label = "Small-mammal catch rate",
-          about_text = " is a relative annual index (captures per 100 deployed trap-nights), not effort-standardised across sites, so read within-site trends only. ",
-          export_header = "# Annual + seasonal signals. mammal_cpue is a within-site relative index (per 100 trap-nights), NOT cross-site standardized.",
-          codebook_note = "<b>mammal_cpue</b> = 100 &times; captures / deployed trap-nights (sprung/disturbed traps = &frac12; a trap-night, Nelson &amp; Clark 1973; captures counted by tagID): a within-site relative index, NOT cross-site standardized. <b>mammal_mnka</b> = distinct tagged individuals (minimum known alive, Krebs 1966).")) &&
-        identical(names(mammal_ui_schema2), names(mammal_ui_schema1)) &&
-        identical(mammal_ui_schema2$about_label, CASCADE_MAMMAL_INDEX_SIGNAL[["label"]]) &&
-        grepl("month", mammal_ui_schema2$codebook_note, fixed = TRUE) &&
-        !isTRUE(mammal_ui_env$mammal_signals_month_adjusted(NULL)),
-      "mammal UI wording is today's under a pooled artifact and month-adjusted under schema2")
+# Thin years. A thin row stays in annual_long with its value; the analysis table
+# holds it as NA, so it forms no year-pair and enters no mean or spread.
+feed_thin <- feed_clean
+thin_row <- with(feed_thin$mammal, site == "SRER" & year == 2020L & signal == "mammal_cpue")
+feed_thin$mammal$thin[thin_row] <- TRUE
+feed_thin$mammal$note[thin_row] <- "below the effort floor"
+thin_plant <- with(feed_thin$plant, site == "HARV" & year == 2021L & signal == "plant_richness_m2")
+feed_thin$plant$thin[thin_plant] <- TRUE
+feed_thin$plant$value[thin_plant] <- NA_real_
+feed_thin$plant$note[thin_plant] <- "no value: 4 plots surveyed"
+check(!length(cascade_feed_problems(feed_thin$mammal, "mammal")) &&
+        !length(cascade_feed_problems(feed_thin$plant, "plant")),
+      "a thin year may carry a value, or none with a note saying why")
+feed_two <- CASCADE_FEED_REGISTRY[CASCADE_FEED_REGISTRY$product %in% c("mammal", "plant"), , drop = FALSE]
+feed_in <- cascade_feed_assemble(feed_thin[c("mammal", "plant")], scope = c("SRER", "HARV"),
+                                 min_year = 2019L, last_year = 2022L, registry = feed_two)
+feed_long <- feed_in$long; feed_wide <- feed_in$wide
+feed_at <- function(d, site, year) which(d$site == site & d$year == year)
+long_thin <- feed_long[feed_long$site == "SRER" & feed_long$year == 2020L & feed_long$key == "mammal_cpue", ]
+check(identical(names(feed_long), CASCADE_ANNUAL_LONG_COLS) &&
+        setequal(unique(feed_long$key),
+                 c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct")) &&
+        all(feed_long$year >= 2019L & feed_long$year <= 2022L) &&
+        identical(feed_long$feed_signal[feed_long$key == "plant_richness"][1], "plant_richness_m2") &&
+        identical(order(feed_long$site, feed_long$year, feed_long$key, method = "radix"),
+                  seq_len(nrow(feed_long))) &&
+        nrow(long_thin) == 1L && isTRUE(long_thin$thin) && is.finite(long_thin$value) &&
+        identical(long_thin$note, "below the effort floor") &&
+        is.na(feed_long$value[feed_long$site == "HARV" & feed_long$year == 2021L &
+                                feed_long$key == "plant_richness"]) &&
+        !is.na(is.na(feed_long$value[feed_long$site == "HARV" & feed_long$year == 2021L &
+                                       feed_long$key == "plant_intro_pct"])),
+      "annual_long keeps every registered row for the sites and years in scope, thin years with their value and note")
+check(is.na(feed_wide$mammal_cpue[feed_at(feed_wide, "SRER", 2020L)]) &&
+        is.na(feed_wide$mammal_cpue_effort[feed_at(feed_wide, "SRER", 2020L)]) &&
+        all(is.finite(feed_wide$mammal_cpue[feed_wide$year != 2020L | feed_wide$site != "SRER"])) &&
+        is.na(feed_wide$plant_richness[feed_at(feed_wide, "HARV", 2021L)]) &&
+        is.finite(feed_wide$plant_intro_pct[feed_at(feed_wide, "HARV", 2021L)]) &&
+        !"mammal_cpue_pooled" %in% names(feed_wide) &&
+        identical(names(feed_wide)[1:2], c("site", "year")) &&
+        setequal(names(feed_wide), c("site", "year", "mammal_cpue", "plant_richness", "plant_intro_pct",
+                                     "mammal_cpue_effort", "plant_richness_effort", "plant_intro_pct_effort")) &&
+        nrow(feed_wide) == 8L && !anyDuplicated(feed_wide[c("site", "year")]) &&
+        identical(feed_wide$mammal_cpue[feed_at(feed_wide, "HARV", 2019L)],
+                  feed_long$value[feed_long$site == "HARV" & feed_long$year == 2019L &
+                                    feed_long$key == "mammal_cpue"]) &&
+        is.null(cascade_annual_long_problem(feed_long, feed_wide)),
+      "the analysis table holds a thin year as NA, with its effort NA, and a pooled signal only in annual_long")
+feed_narrow <- cascade_feed_assemble(feed_thin[c("mammal", "plant")], scope = "SRER",
+                                     min_year = 2018L, last_year = 2022L, registry = feed_two)
+check(identical(unique(feed_narrow$long$site), "SRER") && nrow(feed_narrow$wide) == 5L &&
+        min(feed_narrow$long$year) == 2018L,
+      "sites and years outside the Atlas scope are dropped")
+# The check that the analysis table is annual_long with thin years left out.
+wide_bad_thin <- feed_wide; wide_bad_thin$mammal_cpue[feed_at(wide_bad_thin, "SRER", 2020L)] <- 1
+wide_bad_value <- feed_wide; wide_bad_value$mammal_cpue[feed_at(wide_bad_value, "HARV", 2019L)] <- 99
+wide_bad_extra <- feed_wide; wide_bad_extra$plant_richness[feed_at(wide_bad_extra, "HARV", 2021L)] <- 3
+long_dup <- rbind(feed_long, feed_long[1, ])
+long_nonthin_na <- feed_long; long_nonthin_na$value[1] <- NA
+long_no_note <- feed_long; long_no_note$note[1] <- NA
+check(all(vapply(list(
+          cascade_annual_long_problem(feed_long, wide_bad_thin),
+          cascade_annual_long_problem(feed_long, wide_bad_value),
+          cascade_annual_long_problem(feed_long, wide_bad_extra),
+          cascade_annual_long_problem(long_dup, feed_wide),
+          cascade_annual_long_problem(long_nonthin_na, feed_wide),
+          cascade_annual_long_problem(long_no_note, feed_wide),
+          cascade_annual_long_problem(feed_long[0, ], feed_wide),
+          cascade_annual_long_problem(NULL, feed_wide)), is.character, logical(1))),
+      "the bundle refuses an analysis table that carries a thin year or differs from annual_long")
 
 cutoff_epoch <- as.numeric(as.POSIXct(
   "2026-07-01 00:00:00", tz = "UTC"))
@@ -1441,20 +1431,28 @@ check(identical(v3_text$contract, "NEON-VST-DP1.10098.001-v3") &&
       "vegetation basis texts name contract v3 under v3 and stay the v2 strings under v2")
 
 adapter_source <- paste(readLines("R/source_adapters.R", warn = FALSE), collapse = "\n")
+helper_source_text <- paste(readLines("R/cascade_helpers.R", warn = FALSE), collapse = "\n")
 build_source <- paste(readLines("scripts/build_cascade.R", warn = FALSE), collapse = "\n")
 check(!grepl("source\\s*\\(", adapter_source),
       "reviewed source adapters never execute sibling repository code")
 check(all(vapply(c(
-        'cascade_bundle_table(b, "occ", "plant", site)',
-        'cascade_bundle_table(b, "obs", "bird", site)',
-        'cascade_bundle_table(b, "obs", "mosquito", site)',
-        'cascade_bundle_table(b, "effort_week", "mosquito", site)',
         'cascade_bundle_table(b, "trees", "vegetation", site)',
         'cascade_bundle_table(b, "plots", "vegetation", site)'),
       grepl, logical(1), x = build_source, fixed = TRUE)) &&
         grepl("cascade_data_frame(d, sprintf(\"%s beetle bundle\", site))",
               build_source, fixed = TRUE),
-      "every existing plant/bird/mosquito/vegetation/beetle bundle fails closed")
+      "every existing vegetation and beetle bundle fails closed")
+# The four feed products are read through the validator, from the feed file only;
+# the readers that recomputed their numbers are gone and nothing calls them.
+adapter_gone <- c("ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_",
+                  "CASCADE_MAMMAL_", "CASCADE_PLANT_OCC_REQUIRED", "CASCADE_BIRD_OBS_REQUIRED",
+                  "CASCADE_MOSQ_", "cascade_mosq_effort", "mammal_mnka", "MAMMAL_SHAPE")
+check(grepl("cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)", build_source, fixed = TRUE) &&
+        grepl("cascade_feed_assemble(FEEDS,", build_source, fixed = TRUE) &&
+        !any(vapply(adapter_gone, grepl, logical(1), x = paste(adapter_source, build_source,
+                                                                 helper_source_text, collapse = "\n"),
+                    fixed = TRUE)),
+      "small mammals, plants, birds and mosquitoes are read from their feeds; the old readers are gone")
 check(!grepl("round\\s*\\(", build_source),
       "analytical annual fields retain full precision in the built artifact")
 check(!any(vapply(list(oracle_veg_bundle, oracle_veg_legacy_bundle, oracle_veg_event_bundle),
@@ -1518,7 +1516,7 @@ check(length(cascade_artifact_text_issues(control_fixture, "control")) == 1L &&
       "artifact text contract rejects C0 control code points")
 bundle_md5 <- unname(tools::md5sum("data/cascade.rds"))
 
-check_cols(cascade, c("annual", "signals", "priors", "settings", "codebook", "suite_links",
+check_cols(cascade, c("annual", "annual_long", "signals", "priors", "settings", "codebook", "suite_links",
                       "pooled", "response_summary", "cards", "link_pairs", "site_meta", "meta"),
            "cascade top-level schema")
 check(identical(cascade$meta$schema_version, CASCADE_BUNDLE_SCHEMA_VERSION), "cascade schema version",
@@ -1555,7 +1553,12 @@ removed_names <- c("link_stat", "site_links", "perm_p_circular", "perm_circular_
                    "circular_block_boot_cor", "stable_link_seed", "pooled_links",
                    "signmatch_score", "exp_adj_p", "biome_class", "biome_of", "biome_label",
                    "pulse_paths", "PRIOR_FAMILY_VERSION", "PRIOR_FAMILY_STATUS",
-                   "BIOME_CLASS_METHOD", "ESTIMATOR_SENSITIVITY_VERSION")
+                   "BIOME_CLASS_METHOD", "ESTIMATOR_SENSITIVITY_VERSION",
+                   "ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_annual",
+                   "cascade_mammal_effort_events", "cascade_mammal_month_index",
+                   "cascade_mammal_bundle_shape", "cascade_mosq_effort_text",
+                   "CASCADE_MAMMAL_REQUIRED", "CASCADE_PLANT_OCC_REQUIRED",
+                   "CASCADE_BIRD_OBS_REQUIRED", "CASCADE_MOSQ_OBS_REQUIRED")
 helper_source <- paste(readLines("R/cascade_helpers.R", warn = FALSE), collapse = "\n")
 check(!any(vapply(removed_names, exists, logical(1), envir = .GlobalEnv, inherits = FALSE)) &&
         !any(c("prior_family_version", "prior_family_status", "vote_overlap",
@@ -1723,12 +1726,7 @@ support_cols <- c(
   "greenup_onset_interval_max_days",
   "greenup_n_onsets", "greenup_n_left_censored", "greenup_n_taxon_excluded",
   "greenup_n_individuals", "greenup_n_species", "greenup_reference_doy",
-  "plant_n_plots", "plant_n_sampling_units",
-  "plant_unknown_pct", "mammal_trap_nights", "mammal_captures",
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events",
-  "bird_observed_point_visits", "bird_nonflyover_birds", "bird_flyover_birds",
-  "mosq_trap_nights", "mosq_total_catch",
+  paste0(CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide], "_effort"),
   "beetle_catch_event_trap_nights", "beetle_total_catch")
 check_cols(annual, c("site", "year", signal_cols, support_cols), "annual signal/support schema")
 emitted_cols <- setdiff(names(annual), c("site", "year"))
@@ -1839,8 +1837,6 @@ check(grepl("Opportunistic maximum", unname(
 
 check(all(is.na(annual$plant_intro_pct) | annual$plant_intro_pct >= 0 & annual$plant_intro_pct <= 100),
       "introduced-cover range is valid")
-check(all(is.na(annual$plant_unknown_pct) | annual$plant_unknown_pct >= 0 & annual$plant_unknown_pct <= 100),
-      "unknown-cover range is valid")
 greenup_present <- is.finite(annual$greenup_doy)
 greenup_support <- is.finite(annual$greenup_n_onsets)
 greenup_count_cols <- c("greenup_n_onsets", "greenup_n_left_censored",
@@ -1875,48 +1871,90 @@ check(all(vapply(annual[greenup_width_cols], function(x)
                  annual$greenup_onset_interval_p90_days <=
                    annual$greenup_onset_interval_max_days)),
       "green-up contributor interval-width keys and ordering reconcile exactly")
-present <- is.finite(annual$bird_index)
-check(all(!present) || same_num(
-        annual$bird_index[present],
-        annual$bird_nonflyover_birds[present] /
-          annual$bird_observed_point_visits[present], tolerance = 1e-15),
-      "bird index uses observed point-count occasions and excludes flyovers")
-# The committed signal unit records the mammal_cpue basis: pooled CPUE
-# ("per 100 TN") reproduces from its support columns; the month-adjusted index
-# ("CPUE anomaly") cannot, so it only requires positive pooled effort.
-mammal_cpue_unit <- signals$unit[signals$key == "mammal_cpue"]
-mammal_pooled_basis <- identical(mammal_cpue_unit, "per 100 TN")
-check(mammal_pooled_basis ||
-        identical(mammal_cpue_unit, CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]]),
-      "mammal_cpue records a known basis", mammal_cpue_unit)
-present <- is.finite(annual$mammal_cpue)
-if (mammal_pooled_basis) {
-  check(all(!present) || same_num(
-          annual$mammal_cpue[present],
-          100 * annual$mammal_captures[present] /
-            annual$mammal_trap_nights[present], tolerance = 1e-15),
-        "mammal CPUE support reproduces index")
-} else {
-  check(all(annual$mammal_trap_nights[present] > 0),
-        "month-adjusted mammal index has positive pooled effort wherever finite")
-}
-mammal_rule_support <- c(
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events")
-mammal_effort_present <- is.finite(annual$mammal_trap_nights)
-check(all(vapply(annual[mammal_rule_support], is_integerish, logical(1))) &&
-        all(vapply(annual[mammal_rule_support], function(x)
-          identical(is.finite(x), mammal_effort_present), logical(1))) &&
-        all(vapply(annual[mammal_rule_support], function(x)
-          all(is.na(x) | x >= 0), logical(1))),
-      paste("mammal effort exposes nonnegative integer placeholder, multi-capture,",
-            "and reviewed-double-trap audit counts on every effort calendar row"))
-present <- is.finite(annual$mosq_activity)
-check(all(!present) || same_num(
-        annual$mosq_activity[present],
-        annual$mosq_total_catch[present] /
-          annual$mosq_trap_nights[present], tolerance = 1e-15),
-      "mosquito effort support reproduces index")
+# The four feed products: annual_long holds the feeds' rows; the analysis table holds
+# the same numbers with each thin year as NA, and the effort behind every number
+# beside it. The numbers themselves are the product apps' own and are compared with
+# the feed files further down when the source snapshot is present.
+feed_long <- cascade$annual_long
+feed_wide_keys <- registry_oracle$key[registry_oracle$wide]
+feed_thin_key <- paste(feed_long$site, feed_long$year, feed_long$key)[feed_long$thin]
+check(is.null(cascade_annual_long_problem(feed_long, annual)) &&
+        setequal(unique(feed_long$key), registry_oracle$key) &&
+        all(feed_long$site %in% annual_sites) &&
+        all(feed_long$year >= cascade$meta$min_year & feed_long$year <= cascade$meta$last_complete_year) &&
+        any(feed_long$thin) && any(!feed_long$thin) &&
+        all(nzchar(feed_long$unit)) && all(nzchar(feed_long$effort_unit)) &&
+        identical(sort(unique(feed_long$product)), sort(names(CASCADE_FEED_PRODUCTS))),
+      "annual_long holds every registered feed row, thin years included, and the analysis table is exactly that with thin years as NA",
+      sprintf("%d rows, %d thin", nrow(feed_long), sum(feed_long$thin)))
+check(all(vapply(feed_wide_keys, function(k)
+          identical(is.finite(annual[[k]]), is.finite(annual[[paste0(k, "_effort")]])) &&
+            all(annual[[paste0(k, "_effort")]][is.finite(annual[[paste0(k, "_effort")]])] >= 0), logical(1))) &&
+        all(vapply(feed_wide_keys, function(k) !any(paste(annual$site, annual$year, k)[is.finite(annual[[k]])] %in%
+                                                    feed_thin_key), logical(1))),
+      "every feed number in the analysis table has its effort beside it, and no thin year holds a number")
+check(all(is.na(annual$mosq_culex) | annual$mosq_culex >= 0 & annual$mosq_culex <= 100) &&
+        all(is.na(annual$mosq_activity) | annual$mosq_activity >= 0) &&
+        all(is.na(annual$bird_index) | annual$bird_index >= 0) &&
+        all(is.na(annual$bird_richness) | annual$bird_richness >= 0) &&
+        all(is.na(annual$plant_richness) | annual$plant_richness >= 0) &&
+        all(is.na(annual$mosq_richness) | annual$mosq_richness >= 0),
+      "feed numbers are within their natural ranges")
+# A thin year forms no year-pair: no stated link uses a response year the feed marks thin.
+pair_signal <- CASCADE_RESPONSES$signal[match(link_pairs$response, CASCADE_RESPONSES$response)]
+check(nrow(link_pairs) > 0L &&
+        !any(paste(link_pairs$site, link_pairs$response_year, pair_signal) %in% feed_thin_key),
+      "no year-pair behind a stated link uses a thin year",
+      sprintf("%d year-pairs, %d thin site-years", nrow(link_pairs), length(feed_thin_key)))
+# Two real site-years where the Atlas's own number used to differ from the app's. Santa
+# Rita (SRER) 2020 small mammals: one trapped month in the COVID year, so the app marks it
+# thin, and the Atlas used to count it. Lyndon B. Johnson National Grassland (CLBJ) 2022
+# plants: 4 plots against the site's floor of 10, thin, and the Atlas used to count a
+# species total over those 4 plots. Each keeps its value in annual_long and is NA in the
+# analysis table, with no effort there.
+srer_2020 <- feed_long[feed_long$site == "SRER" & feed_long$year == 2020L & feed_long$key == "mammal_cpue", ]
+clbj_2022 <- feed_long[feed_long$site == "CLBJ" & feed_long$year == 2022L &
+                         feed_long$key %in% c("plant_richness", "plant_intro_pct"), ]
+srer_row <- annual[annual$site == "SRER" & annual$year == 2020L, ]
+clbj_row <- annual[annual$site == "CLBJ" & annual$year == 2022L, ]
+check(nrow(srer_2020) == 1L && isTRUE(srer_2020$thin) && is.finite(srer_2020$value) && nzchar(srer_2020$note) &&
+        nrow(srer_row) == 1L && is.na(srer_row$mammal_cpue) && is.na(srer_row$mammal_cpue_effort) &&
+        sum(is.finite(annual$mammal_cpue[annual$site == "SRER"])) == sum(
+          !feed_long$thin[feed_long$site == "SRER" & feed_long$key == "mammal_cpue"]),
+      "Santa Rita 2020 small mammals: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("value %.2f over %.0f trap-nights; %s", srer_2020$value, srer_2020$effort, srer_2020$note))
+check(nrow(clbj_2022) == 2L && all(clbj_2022$thin) && all(is.finite(clbj_2022$value)) &&
+        nrow(clbj_row) == 1L && is.na(clbj_row$plant_richness) && is.na(clbj_row$plant_intro_pct) &&
+        is.na(clbj_row$plant_richness_effort),
+      "Lyndon B. Johnson grassland 2022 plants: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("%.1f species per m2 over %.0f quadrat-visits", clbj_2022$value[clbj_2022$key == "plant_richness"],
+              clbj_2022$effort[1]))
+# Birds and mosquitoes, the same two ways. Sterling (STER) 2013 birds: 5 valid counts against
+# a site median of 18, thin; the Atlas used to count that year (12 birds a count). Jornada (JORN)
+# 2020 mosquitoes: 3 weeks sampled, thin; the Atlas used to count it. And a year both count: the
+# Atlas's mosquito number is the feed's night-interval activity, not the day-and-night pooled
+# rate beside it (Central Plains, CPER, 2022: the old Atlas read neither); its bird number is the
+# feed's own (Wind River, WREF, 2024: the old Atlas read 838 birds over 90 counts, 9.3).
+fl <- function(site, year, key) feed_long[feed_long$site == site & feed_long$year == year & feed_long$key == key, ]
+an <- function(site, year) annual[annual$site == site & annual$year == year, ]
+ster_2013 <- fl("STER", 2013L, "bird_index"); jorn_2020 <- fl("JORN", 2020L, "mosq_activity")
+wref_2024 <- fl("WREF", 2024L, "bird_index")
+cper_night <- fl("CPER", 2022L, "mosq_activity"); cper_pooled <- fl("CPER", 2022L, "mosq_activity_pooled")
+check(nrow(ster_2013) == 1L && isTRUE(ster_2013$thin) && is.finite(ster_2013$value) && nzchar(ster_2013$note) &&
+        nrow(an("STER", 2013L)) == 1L && is.na(an("STER", 2013L)$bird_index) && is.na(an("STER", 2013L)$bird_index_effort) &&
+        nrow(jorn_2020) == 1L && isTRUE(jorn_2020$thin) && is.finite(jorn_2020$value) && nzchar(jorn_2020$note) &&
+        nrow(an("JORN", 2020L)) == 1L && is.na(an("JORN", 2020L)$mosq_activity) && is.na(an("JORN", 2020L)$mosq_activity_effort),
+      "Sterling 2013 birds and Jornada 2020 mosquitoes: thin in the app's feed, kept in annual_long, left out of the analysis table",
+      sprintf("STER 2013: %.0f valid counts; JORN 2020: %.1f 24-trap-hour units", ster_2013$effort, jorn_2020$effort))
+check(nrow(wref_2024) == 1L && !wref_2024$thin && identical(an("WREF", 2024L)$bird_index, wref_2024$value) &&
+        identical(an("WREF", 2024L)$bird_index_effort, wref_2024$effort) &&
+        nrow(cper_night) == 1L && nrow(cper_pooled) == 1L && !cper_night$thin &&
+        identical(an("CPER", 2022L)$mosq_activity, cper_night$value) &&
+        cper_night$value != cper_pooled$value && !"mosq_activity_pooled" %in% names(annual) &&
+        identical(cper_night$effort_unit, cper_pooled$effort_unit),
+      "Wind River 2024 birds and Central Plains 2022 mosquitoes carry the app's own number; the pooled mosquito rate stays in annual_long",
+      sprintf("WREF 2024 %.2f birds a count; CPER 2022 night %.2f against day and night %.2f per 24 trap-hours",
+              wref_2024$value, cper_night$value, cper_pooled$value))
 present <- is.finite(annual$beetle_activity)
 check(all(!present) || same_num(
         annual$beetle_activity[present],
@@ -1941,7 +1979,21 @@ lbi <- cascade$meta$local_build_inputs
 bt <- cascade$meta$build_toolchain
 
 check_cols(sp, c("product", "repo", "origin", "commit", "commit_epoch",
-                 "clean", "n_site_files"), "source-product provenance schema")
+                 "clean", "n_site_files", "input_kind"), "source-product provenance schema")
+# Four products reach the Atlas as one feed file each; the other three as site bundles.
+check(identical(as.character(sp$input_kind[match(names(CASCADE_FEED_PRODUCTS), sp$product)]),
+                rep("feed", 4L)) &&
+        all(sp$input_kind[!sp$product %in% names(CASCADE_FEED_PRODUCTS)] == "sites") &&
+        all(sp$n_site_files[sp$input_kind == "feed"] == 1L) &&
+        all(sp$n_site_files[sp$input_kind == "sites"] > 1L) &&
+        identical(cascade$meta$feed_contract, CASCADE_FEED_CONTRACT) &&
+        identical(as.character(cascade$meta$feeds$product), names(CASCADE_FEED_PRODUCTS)) &&
+        identical(as.character(cascade$meta$feeds$dpid), unname(CASCADE_FEED_PRODUCTS)) &&
+        all(cascade$meta$feeds$contract == CASCADE_FEED_CONTRACT) &&
+        all(nzchar(cascade$meta$feeds$thin_rule)) && all(cascade$meta$feeds$n_rows > 0L) &&
+        all(cascade$meta$feeds$n_sites_in_scope <= length(annual_sites)),
+      "four products are read from their feed files and each feed's contract, release and thin rule are recorded",
+      paste(sprintf("%s %s", cascade$meta$feeds$product, cascade$meta$feeds$data_through), collapse = "; "))
 # F16 release basis: test-owned synthetic bundles with hand-written expectations.
 rel_a <- list(obs = data.frame(collectDate = as.Date(c("2024-06-01", "2025-03-10"))),
               meta = list(release = "RELEASE-2026", doi = "10.48443/abcd-1234",
@@ -1965,7 +2017,8 @@ check(identical(rel_ab$release, "RELEASE-2026; unrecorded") &&
         identical(rel_y$release, "unrecorded") && is.na(rel_y$doi) && is.na(rel_y$schema) &&
         identical(rel_y$data_through, "2025") && identical(rel_y$provisional_from, "2025"),
       "release basis reads only what bundles record and dates provisional months after 2024-12")
-period_ok <- function(x) is.na(x) | grepl("^[0-9]{4}(-(0[1-9]|1[0-2]))?$", x)
+# A feed states its own data-through date, to the day, the month or the year.
+period_ok <- function(x) is.na(x) | grepl("^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$", x)
 check(all(c("release", "doi", "schema", "data_through", "provisional_from") %in% names(sp)) &&
         !anyNA(sp$release) && all(nzchar(sp$release)) &&
         all(is.na(sp$doi) | grepl("^10[.][0-9]{4,}/", sp$doi)) &&
@@ -2047,8 +2100,12 @@ check(nrow(si) > 0L && !anyNA(si$product) &&
         is.numeric(si$bytes) && !anyNA(si$bytes) &&
         all(is.finite(si$bytes) & si$bytes >= 0 &
               si$bytes == floor(si$bytes)) &&
-        all(table(factor(si$product, levels = products)) > 0L),
-      "every required tracked source input has one exact nonempty fingerprint",
+        all(table(factor(si$product, levels = products)) > 0L) &&
+        all(vapply(names(CASCADE_FEED_PRODUCTS), function(p)
+          "data/annual_signals.rds" %in% si$relative_path[si$product == p], logical(1))) &&
+        all(si$relative_path[si$product %in% c("plant", "bird", "mosq")] == "data/annual_signals.rds") &&
+        all(grepl("^data/(annual_signals\\.rds|env/[A-Z]{4}\\.rds)$", si$relative_path[si$product == "mammal"])),
+      "every required tracked source input has one exact nonempty fingerprint, and each feed file is among them",
       sprintf("%d files", nrow(si)))
 
 check_cols(bt, c("component", "version"), "bundle build-toolchain schema")
@@ -2132,9 +2189,15 @@ test_responses <- data.frame(
                "beetle_activity", "mosq_activity", "bird_index"),
   signal = c("mammal_cpue", "greenup_doy", "plant_richness", "plant_intro_pct",
              "beetle_activity", "mosq_activity", "bird_index"),
-  ready = c(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE),
+  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
   usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L),
   stringsAsFactors = FALSE)
+# A measure that is ready in general can still be held in one climate setting. NEON
+# surveys plants twice in some years at monsoon-desert sites, and the Plant Diversity
+# feed does not yet say which month its one survey bout falls in, so the stated rain
+# season cannot be matched to it. Written here by hand; the producer must agree.
+hold_oracle <- data.frame(response = c("plant_richness_m2", "plant_intro_pct"),
+                          setting = "monsoon_desert", stringsAsFactors = FALSE)
 check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
         identical(CASCADE_RESPONSES$signal, test_responses$signal) &&
         identical(CASCADE_RESPONSES$ready, test_responses$ready) &&
@@ -2143,8 +2206,15 @@ check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
         setequal(test_responses$response, unique(priors$response)) &&
         all(grepl("^Not ready: ", CASCADE_RESPONSES$ready_reason[!test_responses$ready])) &&
         !any(grepl("^Not ready", CASCADE_RESPONSES$ready_reason[test_responses$ready])),
-      "the seven yearly measures: plant species per m2 and ground beetles are held as not ready",
+      "the seven yearly measures: only ground beetles are held as not ready everywhere",
       paste(test_responses$response[!test_responses$ready], collapse = ", "))
+check(identical(CASCADE_RESPONSE_HOLDS[c("response", "setting")], hold_oracle) &&
+        all(grepl("^Not ready: ", CASCADE_RESPONSE_HOLDS$reason)) &&
+        all(vapply(seq_len(nrow(hold_oracle)), function(i) is.character(
+          cascade_response_hold(hold_oracle$response[i], hold_oracle$setting[i])), logical(1))) &&
+        is.null(cascade_response_hold("plant_richness_m2", "grassland_savanna")) &&
+        is.null(cascade_response_hold("mammal_cpue", "monsoon_desert")),
+      "plant species and introduced cover are held as not ready in the monsoon desert only, with the reason stated")
 
 # Which driver-table rows apply at a site: the rows for its climate setting that
 # hold for every site, plus any written for that site. Where a main driver is
@@ -2184,7 +2254,8 @@ check(utf8_same(suite$signal, expected_links$signal[expected_row]) &&
                   as.character(settings$setting[match(suite$site, settings$site)])) &&
         identical(as.character(suite$domain),
                   as.character(site_meta$domain[match(suite$site, site_meta$site)])) &&
-        identical(suite$ready, test_responses$ready[match(suite$response, test_responses$response)]),
+        identical(suite$ready, test_responses$ready[match(suite$response, test_responses$response)] &
+                    !paste(suite$response, suite$setting) %in% paste(hold_oracle$response, hold_oracle$setting)),
       "each stated link carries the driver table's sign, confidence, basis, reason and source unchanged")
 site_response <- paste(suite$site, suite$response, sep = "|")
 lead_or_none <- table(factor(site_response[suite$role %in% c("lead", "none")],
@@ -2218,6 +2289,24 @@ check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "no
         any(suite$tier == "too_few") && any(suite$tier == "not_ready") && any(suite$tier == "not_measured"),
       "no r, p, interval or vote is stored under six year-pairs or where the number is not ready or not measured",
       sprintf("%d rows with a result, %d without", sum(has_result), sum(!has_result & suite$role != "none")))
+
+# Plant species per m2 and introduced cover at the two monsoon-desert sites (Santa Rita
+# and the Jornada) are held as not ready, with the reason on the card. The same rows at
+# every other setting are ready, so they are tested and shown.
+plant_rows <- suite[suite$response %in% hold_oracle$response & suite$role != "none", , drop = FALSE]
+plant_held <- plant_rows$setting == "monsoon_desert"
+plant_cards <- cards[cards$response %in% hold_oracle$response, , drop = FALSE]
+plant_cards$setting <- settings$setting[match(plant_cards$site, settings$site)]
+plant_cards_held <- plant_cards[plant_cards$setting == "monsoon_desert", , drop = FALSE]
+check(any(plant_held) && setequal(unique(plant_rows$site[plant_held]), c("SRER", "JORN")) &&
+        all(!plant_rows$ready[plant_held]) && all(plant_rows$tier[plant_held] == "not_ready") &&
+        all(is.na(plant_rows$r[plant_held]) & is.na(plant_rows$p[plant_held]) & is.na(plant_rows$vote[plant_held])) &&
+        all(plant_rows$ready[!plant_held]) && any(plant_rows$tier[!plant_held] %in% result_tiers) &&
+        nrow(plant_cards_held) > 0L && all(plant_cards_held$tier == "not_ready") &&
+        identical(as.character(plant_cards_held$caveat_line),
+                  CASCADE_RESPONSE_HOLDS$reason[match(plant_cards_held$response, CASCADE_RESPONSE_HOLDS$response)]),
+      "Santa Rita and Jornada plant rows are held as not ready with the reason on the card; other settings are tested",
+      sprintf("%d held rows, %d tested or waiting rows elsewhere", sum(plant_held), sum(!plant_held)))
 
 # The year-pairs, r, the detrended r and the interval, recomputed for every row.
 # The driver in year t is paired with the response in year t + lag; a response
@@ -2288,10 +2377,13 @@ check(sum(shown) > 0L &&
                         vapply(oracle_stat[shown], `[[`, numeric(1), "r_detrended"))) &&
         all(rounded_gap(suite$lo[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "lo"))) &&
         all(rounded_gap(suite$hi[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "hi"))) &&
-        all(suite$p[stated][shown] > 0 & suite$p[stated][shown] <= 1) &&
-        all(suite$p_adj[stated][shown] >= suite$p[stated][shown] - 1e-9 & suite$p_adj[stated][shown] <= 1),
+        all(suite$p[stated][shown] >= 0 & suite$p[stated][shown] <= 1) &&
+        all(abs(suite$p[stated][shown] * 1000 - round(suite$p[stated][shown] * 1000)) < 1e-6) &&
+        all(suite$p_adj[stated][shown] >= suite$p[stated][shown] - 1e-9 & suite$p_adj[stated][shown] <= 1) &&
+        identical(unname(cascade_fmt_p(c(0, 0.0004))), c("p under 0.001", "p under 0.001")),
       "r, its 95% interval and r with the trend removed recompute for every row with six or more year-pairs",
-      sprintf("%d rows; p is never zero", sum(shown)))
+      sprintf("%d rows; p is stored to three places, so 0 means under 0.0005 and prints as 'p under 0.001' (%d rows)",
+              sum(shown), sum(suite$p[stated][shown] == 0)))
 
 # The tier follows the suite rule. Stored values are rounded, so each condition is
 # checked with half a rounding step of slack; exact parity with the suite method
@@ -2835,24 +2927,26 @@ check(nrow(greenup_codebook) == 2L &&
         all(grepl("future refreshes can revise historical",
                   greenup_codebook$na_meaning, fixed = TRUE)),
       "both green-up estimators disclose retrospective snapshot revision")
-gate_by_key <- stats::setNames(cascade$codebook$n_gate, cascade$codebook$key)
-check(identical(unname(gate_by_key["plant_intro_pct"]), "total scored cover > 0") &&
-        identical(unname(gate_by_key["mammal_mnka"]), "trapping records present; zero tags allowed") &&
-        identical(unname(gate_by_key["bird_index"]), "1+ observed point-visit/yr"),
-      "codebook publishes exact cover/tag/point-visit gates")
-mammal_codebook <- cascade$codebook[cascade$codebook$key %in% c(
-  "mammal_trap_nights", "mammal_captures",
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events"), , drop = FALSE]
-check(nrow(mammal_codebook) == 5L &&
-        grepl("A-J x 1-10", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_trap_nights"], fixed = TRUE) &&
-        grepl("AX-JX, X1-X10, or XX", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_placeholder_trap_rows"], fixed = TRUE) &&
-        grepl("two locked reviewed", mammal_codebook$na_meaning[
-          mammal_codebook$key == "mammal_reviewed_double_trap_events"],
-          fixed = TRUE),
-      "mammal codebook publishes exact physical-event and uncertainty rules")
+# The feed numbers and their efforts: the codebook says where each comes from, quotes the
+# product app's own thin rule, and gives the effort's unit as the feed states it.
+feed_cb <- stats::setNames(seq_len(nrow(cascade$codebook)), cascade$codebook$key)
+feed_cb_value <- cascade$codebook[feed_cb[feed_wide_keys], , drop = FALSE]
+feed_cb_effort <- cascade$codebook[feed_cb[paste0(feed_wide_keys, "_effort")], , drop = FALSE]
+feed_product_of <- registry_oracle$product[match(feed_wide_keys, registry_oracle$key)]
+feed_rule_of <- cascade$meta$feeds$thin_rule[match(feed_product_of, cascade$meta$feeds$product)]
+feed_effort_unit_of <- vapply(feed_wide_keys, function(k)
+  unique(cascade$annual_long$effort_unit[cascade$annual_long$key == k])[1], character(1))
+check(!anyNA(feed_cb_value$key) && !anyNA(feed_cb_effort$key) &&
+        all(feed_cb_value$n_gate == "feed: a thin site-year is left out") &&
+        all(vapply(seq_along(feed_wide_keys), function(i)
+          grepl(feed_rule_of[i], feed_cb_value$na_meaning[i], fixed = TRUE), logical(1))) &&
+        all(grepl("audit denominator from the feed", feed_cb_effort$n_gate)) &&
+        identical(feed_cb_effort$unit, unname(feed_effort_unit_of)) &&
+        identical(feed_cb_value$unit, CASCADE_FEED_REGISTRY$unit[match(feed_wide_keys, CASCADE_FEED_REGISTRY$key)]),
+      "codebook states each feed number's thin rule, and each effort column's unit as the feed gives it")
+check(!any(c("mammal_mnka", "mammal_trap_nights", "mammal_captures", "plant_unknown_pct",
+             "bird_observed_point_visits", "mosq_trap_nights", "mosq_total_catch") %in% cascade$codebook$key),
+      "the codebook holds none of the columns the Atlas used to recompute from the product bundles")
 
 # ---------------------------------------------------------------------------
 # Helper regressions on hand-built fixtures: the count across sites, its wording
@@ -3120,8 +3214,7 @@ check(identical(names(link_qc_by_key), c("lead_too_few", "lead_not_ready")) &&
 out_fixture <- data.frame(site = "QC", year = 2015:2021,
                           temp = c(10, 11, 10.5, 9.8, 10.2, 10.9, NA),
                           mammal_cpue = c(5, 5.5, 6, 5.2, 5.8, 60, 5.4),
-                          mammal_captures = c(50, 55, 60, 52, 58, 600, 54),
-                          mammal_trap_nights = 1000)
+                          mammal_cpue_effort = 1000)
 out_links <- data.frame(response = "mammal_cpue", signal = "mammal_cpue", role = "lead",
                         label = "July to September rain", lag = 1L, n = 6L, confidence = "moderate",
                         tier = "no_clear_link", years = "2015,2016,2017,2018,2019,2020",
@@ -3130,7 +3223,7 @@ out_qc <- cascade_qc(out_fixture, out_links, site = "QC")
 out_set <- out_qc$sets$unusual_year
 out_by_key <- stats::setNames(out_qc$flags, vapply(out_qc$flags, `[[`, character(1), "key"))
 check(identical(out_by_key$unusual_year$level, "warn") && nrow(out_set) == 1L && out_set$year == 2020L &&
-        out_set$index == "mammal_cpue" && out_set$total == 600 && out_set$effort == 1000 &&
+        out_set$index == "mammal_cpue" && is.na(out_set$total) && out_set$effort == 1000 &&
         isTRUE(out_set$enters_link) && out_set$robust_z > 3.5 &&
         !isTRUE(cascade_qc(out_fixture, transform(out_links, tier = "too_few", n = 5L),
                            site = "QC")$sets$unusual_year$enters_link) &&
@@ -3246,35 +3339,68 @@ if (nzchar(source_root)) {
         "the fruiting peak and its support counts match the raw overlays",
         paste(fruit_fields[!fruit_exact], collapse = ", "))
 
-  plant_dir <- file.path(source_root, "NEON-Plant-Diversity", "data", "sites")
-  plant_files <- list.files(plant_dir, pattern = "\\.rds$", full.names = TRUE)
-  plant_expected <- do.call(rbind, lapply(plant_files, function(path) {
-    b <- readRDS(path)
-    if (!is.list(b) || is.data.frame(b) || !is.data.frame(b$occ) ||
-        length(setdiff(expected_plant_schema, names(b$occ))))
-      stop(sprintf("malformed raw plant bundle: %s", path), call. = FALSE)
-    d <- b$occ[b$occ$is_species %in% TRUE, , drop = FALSE]
-    if (!nrow(d)) return(NULL)
-    do.call(rbind, lapply(split(d, d$year), function(y) {
-      total <- sum(y$percentCover, na.rm = TRUE)
-      data.frame(site = sub("\\.rds$", "", basename(path)), year = y$year[1],
-                 expected = if (total > 0) 100 *
-                   sum(y$percentCover[y$nativeStatusCode == "I"],
-                       na.rm = TRUE) / total else NA_real_)
-    }))
+  # The four feeds, read straight from the source snapshot with readRDS and compared
+  # with what the bundle holds. Nothing here calls the producer's reader or its
+  # registry: the mapping from a feed signal to an Atlas column is registry_oracle,
+  # written out by hand above.
+  feed_repo <- c(mammal = "App-NEON-Small-Mammal-Tracker", plant = "NEON-Plant-Diversity",
+                 bird = "NEON-Breeding-Birds", mosq = "NEON-Mosquito-Pulse")
+  feed_path <- function(p) file.path(source_root, feed_repo[[p]], "data", "annual_signals.rds")
+  check(all(file.exists(vapply(names(feed_repo), feed_path, character(1)))),
+        "every feed file is in the source snapshot", paste(names(feed_repo), collapse = ", "))
+  feed_raw <- stats::setNames(lapply(names(feed_repo), function(p) readRDS(feed_path(p))), names(feed_repo))
+  check(all(vapply(names(feed_raw), function(p)
+          !length(cascade_feed_problems(cascade_feed_mark_utf8(feed_raw[[p]]), p)), logical(1))),
+        "each product's committed feed passes the contract validator")
+  feed_expected <- do.call(rbind, lapply(names(feed_raw), function(p) {
+    x <- feed_raw[[p]]
+    reg <- registry_oracle[registry_oracle$product == p, , drop = FALSE]
+    x <- x[x$signal %in% reg$feed_signal, , drop = FALSE]
+    data.frame(site = x$site, year = x$year, product = p,
+               key = reg$key[match(x$signal, reg$feed_signal)], value = x$value, unit = x$unit,
+               effort = x$effort, effort_unit = x$effort_unit, thin = x$thin, note = x$note,
+               stringsAsFactors = FALSE)
   }))
-  plant_expected <- build_window(plant_expected)
-  plant_derived <- annual[is.finite(annual$plant_n_sampling_units),
-                          c("site", "year", "plant_intro_pct"), drop = FALSE]
-  check_calendar(plant_derived, plant_expected,
-                 "plant source/derived support-calendar parity")
-  observed <- merge(plant_derived, plant_expected,
-                    by = c("site", "year"), all = FALSE)
-  same <- same_num(observed$plant_intro_pct, observed$expected,
-                   tolerance = 1e-15)
-  check(nrow(observed) > 0 && all(same),
-        "introduced cover matches source I-only recomputation",
-        sprintf("%d source site-years", nrow(observed)))
+  feed_expected <- build_window(feed_expected)
+  feed_k <- function(x) paste(x$site, x$year, x$key, sep = "|")
+  long_hit <- match(feed_k(feed_expected), feed_k(cascade$annual_long))
+  long_got <- cascade$annual_long[long_hit, , drop = FALSE]
+  check(nrow(feed_expected) > 0L && !anyDuplicated(feed_k(feed_expected)) && !anyNA(long_hit) &&
+          nrow(feed_expected) == nrow(cascade$annual_long) &&
+          identical(long_got$product, feed_expected$product) &&
+          same_num(long_got$value, feed_expected$value, tolerance = 0) &&
+          same_num(long_got$effort, feed_expected$effort, tolerance = 0) &&
+          identical(long_got$thin, feed_expected$thin) &&
+          utf8_same(long_got$unit, feed_expected$unit) &&
+          utf8_same(long_got$effort_unit, feed_expected$effort_unit) &&
+          utf8_same(long_got$note, feed_expected$note),
+        "annual_long is the four feeds' rows for the sites and years in scope, value for value",
+        sprintf("%d rows, %d thin", nrow(feed_expected), sum(feed_expected$thin)))
+  feed_wide_ok <- vapply(feed_wide_keys, function(k) {
+    o <- feed_expected[feed_expected$key == k, , drop = FALSE]
+    want <- ifelse(!o$thin & is.finite(o$value), o$value, NA_real_)
+    row <- match(paste(o$site, o$year), paste(annual$site, annual$year))
+    !anyNA(row) && same_num(annual[[k]][row], want, tolerance = 0) &&
+      same_num(annual[[paste0(k, "_effort")]][row], ifelse(is.finite(want), o$effort, NA_real_), tolerance = 0) &&
+      sum(is.finite(annual[[k]])) == sum(is.finite(want))
+  }, logical(1))
+  check(all(feed_wide_ok),
+        "the analysis table's feed columns are the feeds' numbers with thin years left out, each with the feed's effort",
+        paste(names(feed_wide_ok)[!feed_wide_ok], collapse = ", "))
+  feed_md5 <- vapply(names(feed_repo), function(p) unname(tools::md5sum(feed_path(p))), character(1))
+  feed_recorded <- cascade$meta$source_inputs[match(paste(names(feed_repo), "data/annual_signals.rds"),
+                                                    paste(cascade$meta$source_inputs$product,
+                                                          cascade$meta$source_inputs$relative_path)), ]
+  feed_meta <- cascade$meta$feeds[match(names(feed_repo), cascade$meta$feeds$product), ]
+  check(identical(unname(feed_md5), as.character(feed_recorded$md5)) &&
+          all(vapply(names(feed_raw), function(p) {
+            m <- feed_meta[feed_meta$product == p, ]
+            identical(as.character(attr(feed_raw[[p]], "release")), m$release) &&
+              identical(as.character(attr(feed_raw[[p]], "data_through")), m$data_through) &&
+              identical(as.character(attr(feed_raw[[p]], "thin_rule")), m$thin_rule) &&
+              identical(as.character(attr(feed_raw[[p]], "product")), m$dpid)
+          }, logical(1))),
+        "the recorded fingerprints, release, data-through date and thin rule are the feed files' own")
 
   phe_dir <- file.path(source_root, "NEON-Plant-Phenology", "data", "sites")
   phe_files <- list.files(phe_dir, pattern = "\\.rds$", full.names = TRUE)
@@ -3597,263 +3723,6 @@ if (nzchar(source_root)) {
           all(connectivity_result$greenup_onset_interval_max_days[1:3] == 4) &&
           all(is.na(connectivity_result$greenup_onset_interval_max_days[4:6])),
         "lexical tie-break selects one coherent connected species-year panel")
-
-  mammal_dir <- file.path(source_root, "App-NEON-Small-Mammal-Tracker", "data", "sites")
-  mammal_files <- list.files(mammal_dir, pattern = "\\.rds$", full.names = TRUE)
-  mammal_seen_tokens <- character()
-  raw_mammal_effort <- c(
-    "1 - trap not set" = 0,
-    "2 - trap disturbed/door closed but empty" = 0.5,
-    "3 - trap door open or closed w/ spoor left" = 0.5,
-    "4 - more than 1 capture in one trap" = 1,
-    "5 - capture" = 1,
-    "6 - trap set and empty" = 1)
-  mammal_raw_rule_counts <- c(
-    placeholder_rows = 0L, multi_capture_events = 0L,
-    reviewed_double_trap_events = 0L)
-  mammal_same_night_tag_groups <- 0L
-  mammal_same_event_tag_groups <- 0L
-  mammal_same_night_tag_coordinate_conflicts <- 0L
-  mammal_tagged_half_effort_rows <- 0L
-  mammal_untagged_status5_rows <- 0L
-  mammal_expected <- do.call(rbind, lapply(mammal_files, function(path) {
-    d <- readRDS(path)
-    mammal_need <- c("collectDate", "nightuid", "plotID", "trapCoordinate",
-                     "trapStatus", "tagID", "remarks")
-    if (!is.data.frame(d) || length(setdiff(mammal_need, names(d))))
-      stop(sprintf("raw mammal bundle is not the direct data-frame schema: %s",
-                   path), call. = FALSE)
-    year <- suppressWarnings(as.integer(format(as.Date(d$collectDate), "%Y")))
-    if (any(!is.finite(year)))
-      stop(sprintf("raw mammal bundle has invalid collectDate: %s", path),
-           call. = FALSE)
-    token <- tolower(trimws(as.character(d$trapStatus)))
-    mammal_seen_tokens <<- union(mammal_seen_tokens, token)
-    effort <- unname(raw_mammal_effort[token])
-    if (anyNA(effort))
-      stop(sprintf("raw mammal bundle has non-exact trapStatus: %s", path),
-           call. = FALSE)
-
-    coordinate <- as.character(d$trapCoordinate)
-    bad_key <- is.na(d$nightuid) | !nzchar(as.character(d$nightuid)) |
-      is.na(d$plotID) | !nzchar(as.character(d$plotID)) |
-      is.na(d$trapCoordinate) | !nzchar(coordinate)
-    if (any(bad_key))
-      stop(sprintf("raw mammal bundle has incomplete trap key: %s", path),
-           call. = FALSE)
-    # Deliberately literal and independent of the production adapter constants.
-    canonical <- grepl("^[A-J](?:[1-9]|10)$", coordinate, perl = TRUE)
-    placeholder <- grepl("^(?:[A-J]X|X(?:[1-9]|10)|XX)$",
-                         coordinate, perl = TRUE)
-    if (any(!(canonical | placeholder)))
-      stop(sprintf("raw mammal bundle has unreviewed trap coordinate: %s", path),
-           call. = FALSE)
-    physical_event <- paste(year, d$nightuid, d$plotID, coordinate, sep = "|")
-    duplicate_canonical <- canonical &
-      (duplicated(physical_event) |
-         duplicated(physical_event, fromLast = TRUE))
-    duplicate_groups <- split(which(duplicate_canonical),
-                              physical_event[duplicate_canonical])
-
-    tag <- trimws(as.character(d$tagID))
-    cap_flag <- !is.na(d$tagID) & nzchar(tag)
-    marker <- vapply(tolower(as.character(d$remarks)), function(value) {
-      if (is.na(value)) return(0L)
-      hit <- c(
-        grepl("trap accidentally double set", value, fixed = TRUE),
-        grepl("double trap method (two traps set at each location)",
-              value, fixed = TRUE))
-      if (sum(hit) == 1L) which(hit) else 0L
-    }, integer(1))
-
-    keep <- rep(TRUE, nrow(d))
-    resolved_effort <- effort
-    effort_rule <- ifelse(placeholder, "placeholder-row-level",
-                          "canonical-single")
-    for (ix in duplicate_groups) {
-      capture_status <- token[ix] %in% c(
-        "4 - more than 1 capture in one trap", "5 - capture")
-      has_status4 <- any(
-        token[ix] == "4 - more than 1 capture in one trap")
-      one_trap_multi <- all(capture_status) && has_status4 &&
-        all(cap_flag[ix]) && !anyDuplicated(tag[ix]) &&
-        all(marker[ix] == 0L)
-      reviewed_double <- length(ix) == 2L && all(marker[ix] > 0L) &&
-        length(unique(marker[ix])) == 1L && !has_status4 &&
-        !anyDuplicated(tag[ix][cap_flag[ix]]) &&
-        length(unique(as.character(d$collectDate[ix]))) == 1L
-      first <- ix[[1L]]
-      if (one_trap_multi) {
-        resolved_effort[first] <- 1
-        effort_rule[first] <- "canonical-multi-capture-one-trap"
-        keep[ix[-1L]] <- FALSE
-      } else if (reviewed_double) {
-        resolved_effort[first] <- sum(effort[ix])
-        effort_rule[first] <- "reviewed-double-trap-rows"
-        keep[ix[-1L]] <- FALSE
-      } else {
-        stop(sprintf(
-          "raw mammal bundle has unreviewed duplicated canonical event %s: %s",
-          physical_event[first], path), call. = FALSE)
-      }
-    }
-
-    mammal_raw_rule_counts <<- mammal_raw_rule_counts + c(
-      placeholder_rows = sum(placeholder),
-      multi_capture_events = sum(
-        effort_rule[keep] == "canonical-multi-capture-one-trap"),
-      reviewed_double_trap_events = sum(
-        effort_rule[keep] == "reviewed-double-trap-rows"))
-    same_night_tag_key <- paste(
-      year[cap_flag], d$nightuid[cap_flag], d$plotID[cap_flag],
-      tag[cap_flag], sep = "|")
-    repeated_tag_keys <- unique(same_night_tag_key[
-      duplicated(same_night_tag_key) |
-        duplicated(same_night_tag_key, fromLast = TRUE)])
-    mammal_same_night_tag_groups <<- mammal_same_night_tag_groups +
-      length(repeated_tag_keys)
-    capture_coordinate <- coordinate[cap_flag]
-    mammal_same_night_tag_coordinate_conflicts <<-
-      mammal_same_night_tag_coordinate_conflicts +
-      sum(vapply(repeated_tag_keys, function(key)
-        anyDuplicated(capture_coordinate[same_night_tag_key == key]) > 0L,
-        logical(1)))
-    same_event_tag_key <- paste(
-      year[cap_flag], d$nightuid[cap_flag], d$plotID[cap_flag],
-      capture_coordinate, tag[cap_flag], sep = "|")
-    mammal_same_event_tag_groups <<- mammal_same_event_tag_groups +
-      sum(table(same_event_tag_key) > 1L)
-    mammal_tagged_half_effort_rows <<- mammal_tagged_half_effort_rows +
-      sum(cap_flag & token %in% c(
-        "2 - trap disturbed/door closed but empty",
-        "3 - trap door open or closed w/ spoor left"))
-    mammal_untagged_status5_rows <<- mammal_untagged_status5_rows +
-      sum(!cap_flag & token == "5 - capture")
-
-    years <- sort(unique(year))
-    out <- data.frame(
-      year = years,
-      expected_tn = vapply(years, function(y)
-        sum(resolved_effort[keep & year == y]), numeric(1)),
-      expected_captures = vapply(years, function(y)
-        sum(cap_flag[year == y]), integer(1)),
-      expected_placeholder_rows = vapply(years, function(y)
-        sum(placeholder & year == y), integer(1)),
-      expected_multi_capture_events = vapply(years, function(y)
-        sum(keep & year == y &
-              effort_rule == "canonical-multi-capture-one-trap"), integer(1)),
-      expected_reviewed_double_trap_events = vapply(years, function(y)
-        sum(keep & year == y &
-              effort_rule == "reviewed-double-trap-rows"), integer(1)),
-      stringsAsFactors = FALSE)
-    out$expected_cpue <- ifelse(out$expected_tn > 0,
-                                100 * out$expected_captures / out$expected_tn, NA_real_)
-    out$site <- sub("\\.rds$", "", basename(path)); out
-  }))
-  check(identical(sort(mammal_seen_tokens), sort(expected_mammal_tokens)),
-        "pinned mammal sources expose exactly the six locked trapStatus tokens")
-  check(identical(as.integer(mammal_raw_rule_counts), c(376L, 392L, 2L)) &&
-          mammal_same_night_tag_groups == 79L &&
-          mammal_same_event_tag_groups == 0L &&
-          mammal_same_night_tag_coordinate_conflicts == 0L &&
-          mammal_tagged_half_effort_rows == 10L &&
-          mammal_untagged_status5_rows == 1L,
-        paste("pinned mammal sources expose the reviewed placeholder/event",
-              "rules and preserve tagged handling-row semantics"),
-        sprintf("placeholder=%d; multi-capture=%d; double-trap=%d; repeated-tag-distinct-coordinate=%d",
-                mammal_raw_rule_counts[["placeholder_rows"]],
-                mammal_raw_rule_counts[["multi_capture_events"]],
-                mammal_raw_rule_counts[["reviewed_double_trap_events"]],
-                mammal_same_night_tag_groups))
-  mammal_expected <- build_window(mammal_expected)
-  mammal_derived <- annual[is.finite(annual$mammal_trap_nights) |
-                             is.finite(annual$mammal_captures),
-                           c("site", "year", "mammal_cpue",
-                             "mammal_trap_nights", "mammal_captures",
-                             "mammal_placeholder_trap_rows",
-                             "mammal_multi_capture_trap_events",
-                             "mammal_reviewed_double_trap_events"),
-                           drop = FALSE]
-  check_calendar(mammal_derived, mammal_expected,
-                 "mammal source/derived support-calendar parity")
-  observed <- merge(mammal_derived,
-                    mammal_expected, by = c("site", "year"), all = FALSE)
-  check(nrow(observed) > 0 && same_num(observed$mammal_trap_nights, observed$expected_tn) &&
-          same_num(observed$mammal_captures, observed$expected_captures) &&
-          (!mammal_pooled_basis ||
-             same_num(observed$mammal_cpue, observed$expected_cpue)) &&
-          same_num(observed$mammal_placeholder_trap_rows,
-                   observed$expected_placeholder_rows) &&
-          same_num(observed$mammal_multi_capture_trap_events,
-                   observed$expected_multi_capture_events) &&
-          same_num(observed$mammal_reviewed_double_trap_events,
-                   observed$expected_reviewed_double_trap_events),
-        "mammal CPUE and effort-rule audits match independent raw-source recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-
-  bird_dir <- file.path(source_root, "NEON-Breeding-Birds", "data", "sites")
-  bird_files <- list.files(bird_dir, pattern = "\\.rds$", full.names = TRUE)
-  bird_expected <- do.call(rbind, lapply(bird_files, function(path) {
-    b <- readRDS(path); d <- b$obs
-    if (is.null(d) || !nrow(d)) return(NULL)
-    fly <- grepl("flyover", tolower(as.character(d$detectionMethod))); fly[is.na(fly)] <- FALSE
-    visit <- paste(d$pointkey, d$eventID, sep = "|")
-    do.call(rbind, lapply(split(seq_len(nrow(d)), d$year), function(ix) {
-      nvis <- length(unique(visit[ix]))
-      data.frame(site = sub("\\.rds$", "", basename(path)), year = d$year[ix[1]],
-                 expected = if (nvis) sum(d$clusterSize[ix][!fly[ix]], na.rm = TRUE) / nvis else NA_real_)
-    }))
-  }))
-  bird_expected <- build_window(bird_expected)
-  bird_derived <- annual[is.finite(annual$bird_observed_point_visits),
-                         c("site", "year", "bird_index"), drop = FALSE]
-  check_calendar(bird_derived, bird_expected,
-                 "bird source/derived support-calendar parity")
-  observed <- merge(bird_derived, bird_expected,
-                    by = c("site", "year"), all = FALSE)
-  same <- same_num(observed$bird_index, observed$expected,
-                   tolerance = 1e-15)
-  check(nrow(observed) > 0 && all(same),
-        "bird index matches non-flyover observed-visit recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-
-  mosq_dir <- file.path(source_root, "NEON-Mosquito-Pulse", "data", "sites")
-  mosq_files <- list.files(mosq_dir, pattern = "\\.rds$", full.names = TRUE)
-  mosq_expected <- do.call(rbind, lapply(mosq_files, function(path) {
-    b <- readRDS(path); ew <- b$effort_week
-    # Resolved literally here, not through the build helper, so this stays an
-    # independent recomputation of whichever effort basis the bundle publishes.
-    ew_field <- if ("effort_days" %in% names(ew)) "effort_days" else "trap_nights"
-    eff <- stats::aggregate(as.numeric(ew[[ew_field]]), list(year = ew$year), sum, na.rm = TRUE)
-    names(eff)[2] <- "expected_tn"
-    o <- b$obs
-    tg <- if ("is_target" %in% names(o)) o[o$is_target %in% TRUE, , drop = FALSE] else o
-    catch <- if (nrow(tg)) {
-      z <- stats::aggregate(as.numeric(tg$count), list(year = tg$year), sum, na.rm = TRUE)
-      names(z)[2] <- "expected_catch"; z
-    } else data.frame(year = integer(0), expected_catch = numeric(0))
-    out <- merge(eff, catch, by = "year", all = TRUE)
-    out$expected_catch[is.na(out$expected_catch) & is.finite(out$expected_tn)] <- 0
-    out$expected_activity <- ifelse(out$expected_tn > 0,
-                                    out$expected_catch / out$expected_tn, NA_real_)
-    out$site <- sub("\\.rds$", "", basename(path)); out
-  }))
-  mosq_expected <- build_window(mosq_expected)
-  mosq_derived <- annual[is.finite(annual$mosq_trap_nights) |
-                           is.finite(annual$mosq_total_catch),
-                         c("site", "year", "mosq_activity", "mosq_trap_nights", "mosq_total_catch"),
-                         drop = FALSE]
-  check_calendar(mosq_derived, mosq_expected,
-                 "mosquito source/derived support-calendar parity")
-  observed <- merge(mosq_derived,
-                    mosq_expected, by = c("site", "year"), all = FALSE)
-  check(nrow(observed) > 0 && same_num(observed$mosq_trap_nights, observed$expected_tn) &&
-          same_num(observed$mosq_total_catch, observed$expected_catch) &&
-          same_num(observed$mosq_activity, observed$expected_activity),
-        "mosquito index matches effort-calendar source recomputation",
-        sprintf("%d source site-years", nrow(observed)))
-  check(any(observed$expected_tn > 0 & observed$expected_catch == 0 & observed$mosq_activity == 0),
-        "mosquito effort-only zero-catch years remain explicit zeroes")
 
   beetle_dir <- file.path(source_root, "NEON-Ground-Beetle-Tracker", "data", "sites")
   beetle_files <- list.files(beetle_dir, pattern = "\\.rds$", full.names = TRUE)

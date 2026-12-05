@@ -313,6 +313,23 @@ shiny::testServer(server, {
          call. = FALSE)
   cat("[PASS] HARV small mammals state that no weather driver is expected, in the row and on the card\n")
 
+  # Santa Rita plants: the monsoon-desert plant rows are held as not ready, with the reason
+  # (the feed does not yet say which month its one survey bout falls in) in the row and on the
+  # card, and no number printed. The same row at a grassland site is tested and not held.
+  go("SRER", "plant_richness_m2")
+  plant_row <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
+  plant_card <- text_of(output[["linkCard"]])
+  if (!grepl("survey month", plant_row, fixed = TRUE) || !grepl("survey month", plant_card, fixed = TRUE) ||
+      shows_number(plant_row) || shows_number(plant_card) ||
+      !identical(lead_of("SRER", "plant_richness_m2")$tier, "not_ready"))
+    stop("SRER plant species are not held as not ready with the survey-month reason", call. = FALSE)
+  go("KONZ", "plant_richness_m2")
+  konz_plants <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
+  if (grepl("survey month", konz_plants, fixed = TRUE) ||
+      identical(lead_of("KONZ", "plant_richness_m2")$tier, "not_ready"))
+    stop("KONZ plant species are held as not ready, but only the monsoon desert is held", call. = FALSE)
+  cat("[PASS] SRER plant species are held as not ready with the survey-month reason; KONZ plants are not held\n")
+
   # Every site and measure: a correlation or a p is on the page only where the
   # main driver has six or more year-pairs, and nothing says drives, causes or explains.
   result_states <- c("supported", "suggestive", "no_clear_link", "opposite")
