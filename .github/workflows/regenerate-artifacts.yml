@@ -62,14 +62,23 @@ jobs:
         with:
           r-version: '4.5.2'
           use-public-rspm: false
+          # Resolve every package from the dated snapshot only. Without this,
+          # setup-r adds a moving CRAN mirror and pak takes the newest version
+          # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
       - name: Install build and runtime dependencies
         uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
         with:
-          packages: shiny, bslib@0.11.0, bsicons, dplyr, plotly@4.12.0, htmltools, htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, metafor@5.0-1, rsconnect, jsonlite, cpp11
+          # No version pins on manifest packages: with cran: on the dated snapshot
+          # each resolves to the version manifest.json records. A pin on a version
+          # the snapshot serves as current can leave "pkg@version" in RemotePkgRef
+          # (DT@0.34.0, run 47455002229), and the manifest policy rejects that at
+          # rebuild stage 5. metafor is build-only and outside the manifest.
+          packages: shiny, bslib, bsicons, dplyr, plotly, htmltools, htmlwidgets, shinyjs, shinycssloaders, DT, tidyr, stringr, tibble, metafor@5.0-1, rsconnect, jsonlite, cpp11
           pak-version: stable
           dependencies: '"hard"'
-          cache-version: cascade-ppm-2026-07-15-v2
+          cache-version: cascade-ppm-2026-07-15-v4
           install-pandoc: 'false'
           install-quarto: 'false'
 
@@ -131,6 +140,17 @@ jobs:
 
       - name: Regenerate every artifact and run the full contract suite
         run: Rscript --vanilla scripts/rebuild_all.R
+
+      # Same gate as the refresh workflow: a candidate that loses coverage against
+      # the committed baseline is refused (exit 1) unless a reviewed override row,
+      # keyed to this candidate's exact sibling commit, accepts that one rule.
+      - name: Refuse a coverage regression against the committed baseline
+        run: |
+          set -euo pipefail
+          git show HEAD:data/cascade.rds > "$RUNNER_TEMP/cascade-baseline.rds"
+          Rscript --vanilla scripts/check_coverage_regression.R \
+            "$RUNNER_TEMP/cascade-baseline.rds" data/cascade.rds \
+            --overrides data/coverage-overrides.tsv --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Report what moved
         run: |

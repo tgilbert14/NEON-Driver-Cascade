@@ -1,9 +1,10 @@
-# Deploying the NEON Response Atlas
+# Deploying the NEON Cross-Product Response Atlas
 
 This app follows the NEON-suite standard: **Posit Connect Cloud, git-backed deploy**
-(a push to `master` auto-republishes). See `docs/neonize-playbook.md` §6.
+(Connect Cloud republishes whenever `master` changes, so a reviewed merge to `master` is the deploy;
+automation never pushes `master`). See `docs/neonize-playbook.md` §6.
 
-It is a **derived** app — its deployable artifact family is assembled from **seven** sibling
+It is a **derived** app: its deployable artifact family is assembled from **seven** sibling
 apps' committed `.rds` bundles (no direct NEON pull). The only supported rebuild entry point is
 `scripts/rebuild_all.R`. A repo-local single-writer lock rejects concurrent rebuilds. It snapshots the build/deploy code into an isolated generation, builds the
 response, search, and companion-meta artifacts, runs raw-source and artifact contracts, writes and
@@ -11,16 +12,16 @@ verifies the manifest, proves malformed and mixed generations are rejected, boot
 reverifies the manifest, then performs a checksum-verified, rollback-protected
 promotion. Direct artifact writers refuse to run outside that generation context.
 
-## One-time activation (manual)
-1. **Connect Cloud app** — create a Connect Cloud app pointed at this repo's `master`
-   branch. From then on, every push to `master` redeploys. The committed `manifest.json`
-   (appmode `shiny`, bundle-only) describes the runtime.
-2. **(Optional) make the repo public** — needed only if you want the GitHub Pages
-   showcase (`docs/index.html`) like the siblings. The app + CI work while private.
+## One-time activation (done)
+1. **Connect Cloud app:** a Connect Cloud app points at this repo's `master` branch
+   (https://019ee1cf-a484-44eb-a181-cd495df24b3b.share.connect.posit.cloud/), so every push to
+   `master` redeploys. The committed `manifest.json` (appmode `shiny`, bundle-only) describes the runtime.
+2. **Public repo and cover:** the repo is public and GitHub Pages serves the cover from
+   `docs/index.html` (https://tgilbert14.github.io/NEON-Driver-Cascade/).
 
-## Automatic refresh (already wired — idle until step 1)
+## Automatic refresh
 `.github/workflows/refresh-data.yml` runs the **second Saturday morning** of each month
-(about 6 am Arizona, off-peak — one week after the siblings refresh on the first Saturday). It clones the
+(13:17 UTC, 06:17 in Arizona, one week after the siblings refresh on the first Saturday). It clones the
 seven allowlisted origins at detached commits and executes the complete rebuild in a job with no
 write token. Exactly four data files plus a SHA-256 receipt pass to a fresh read-only validation job.
 Only after that succeeds does a write-enabled publisher verify the receipt without deserializing RDS
@@ -32,10 +33,31 @@ from that branch, approves its CI runs, and merges it; the merge to `master` is 
 time from the **Actions** tab (`workflow_dispatch`); the `publish` input defaults to `false`, a dry run
 that still runs every gate, so set it to `true` to propose a review branch.
 
+Before staging, the rebuild job runs `scripts/check_coverage_regression.R` against the committed
+`data/cascade.rds`. It refuses the candidate when a product loses more than 10% of its finite
+site-years or sites, its last year moves back, or it disappears. It also refuses per vegetation site
+when basal area moves more than 15%, plots fall below 80% of the committed count, the forest or
+shrubland label flips, or a value goes missing. A refusal stops the run before anything is staged,
+and the step summary prints each refusal with a paste-ready override row. To accept a reviewed change,
+commit that row to `data/coverage-overrides.tsv` by PR with a reason, approver and date, then dispatch
+the refresh with `publish` set to `true`. A row names the exact baseline and candidate values and the
+candidate's sibling commit, so it approves one transition only and goes stale on any later change.
+
+A scheduled refresh that fails anywhere opens one issue titled "Atlas refresh failed" (the
+`notify-failure` job; later failures comment on it) carrying the failed job, step and first error; the
+next scheduled run that rebuilds and passes every job closes it. The gate job's step summary also lists
+the open `automation/*` review branches in the seven sibling repos ("waiting on N sibling review
+branches: ..."), since a sibling's unmerged refresh is not yet in its `master`. A weekly dry run was
+considered and decided against: it would change the calendar block every suite repo shares, and
+failures already surface through this issue and the suite watch in TG-Data-Apps #142.
+
 After every push to `master`, `.github/workflows/post-deploy.yml` waits for the GitHub Pages cover and
 the live Connect Cloud app, drives the app in headless Chromium, and requires the About tab's
-"Snapshot and provenance" fold to show the `built_when` of the pushed `data/cascade.rds`. A failure
-opens or updates the issue "Production health: Cross-Product Response Atlas smoke failed"; the next
+"Snapshot and provenance" fold to show the `built_when` of the pushed `data/cascade.rds`. That proves
+the data; to prove the code revision it also fetches the `cascade.js`, `cascade.css` and `styles.css`
+the app serves and requires each md5 to equal the pushed `www/` file, and it requires the app's and the
+cover's `<title>` to contain "NEON Cross-Product Response Atlas" and the app to declare `lang="en"`. All
+of these share one retry budget. A failure opens or updates the issue "Production health: Cross-Product Response Atlas smoke failed"; the next
 healthy run closes it.
 
 The generated-artifact seals in CI (Seal-2 parity, the Phenology static lock, and the Discharge F1
@@ -80,7 +102,7 @@ requires seven repositories at their canonical origins with clean archived data 
 input hash, and builds only from immutable `git archive` snapshots of those recorded commits after
 verifying the extracted bytes against the inventory. It verifies schemas and scientific invariants,
 refuses promotion if its own code or ordinary live-source state changes while it runs, and verifies
-`manifest.json` again against the live root after promotion. The default cutoff is deterministic—UTC
+`manifest.json` again against the live root after promotion. The default cutoff is deterministic: the UTC
 year of the newest source commit minus one; an override must be an exact four-digit historical year no later than that source-derived ceiling.
 
 Ordinary R errors restore and checksum-check the prior five-file family before releasing the lock. A
