@@ -93,6 +93,9 @@ main <- function() {
     optional_top <- c("global.R", "ui.R", "server.R", ".gitattributes",
                       ".Rprofile", "renv.lock")
     top <- optional_top[file.exists(file.path(ROOT, optional_top))]
+    # The two climate build inputs are part of the snapshot: they are read by the
+    # build and must not change while it runs.
+    top <- c(top, CLIMATE_INPUTS)
     paths <- sort(unique(gsub("\\\\", "/", c(nested, top))), method = "radix")
     absolute <- file.path(ROOT, paths)
     info <- file.info(absolute)
@@ -129,6 +132,10 @@ main <- function() {
     invisible(TRUE)
   }
 
+  CLIMATE_INPUTS <- c("data/climate.rds", "data/driver_priors.csv")
+  if (any(!file.exists(file.path(ROOT, CLIMATE_INPUTS))))
+    stop("the climate build inputs data/climate.rds and data/driver_priors.csv are required",
+         call. = FALSE)
   code_paths <- code_surface()
   code_snapshot <- stats::setNames(
     lapply(file.path(ROOT, code_paths), read_raw_file), code_paths)
@@ -209,8 +216,11 @@ main <- function() {
   }
 
   for (path in names(code_snapshot)) write_snapshot_file(path, code_snapshot[[path]])
-  if (!dir.create(file.path(stage_root, "data"), showWarnings = FALSE))
-    stop("could not create empty staged data directory", call. = FALSE)
+  # The staged data directory holds only the two climate inputs before stage 1;
+  # every artifact in it is generated here.
+  staged_data <- sort(list.files(file.path(stage_root, "data"), all.files = TRUE, no.. = TRUE))
+  if (!identical(staged_data, sort(basename(CLIMATE_INPUTS))))
+    stop("staged data directory must hold only the climate build inputs", call. = FALSE)
 
   generation_token <- paste(
     basename(tempfile("cascade-capability-")), Sys.getpid(),
@@ -277,7 +287,7 @@ main <- function() {
   run_stage("1/9 build cascade bundle", "scripts/build_cascade.R")
   activate_source_snapshot()
   run_stage("2/9 build search index", "scripts/build_search_index.R")
-  run_stage("3/9 build companion meta-analysis", "scripts/cascade_meta.R")
+  run_stage("3/9 build leave-years-out companion", "scripts/cascade_meta.R")
   run_stage("4/9 run artifact contracts", "scripts/test_helpers.R")
   run_stage("5/9 write lean deploy manifest", "scripts/write_manifest.R")
   run_stage("6/9 verify complete deploy manifest", "scripts/verify_manifest.R")

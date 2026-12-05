@@ -1,27 +1,29 @@
 # ===========================================================================
-# NEON Driver Cascade — cascade_helpers.R
-# Cross-product direct-association screening on SHORT annual series (n≈3–13/site).
-# The discipline (grounded in literature + short-series statistical review):
-#   * REGISTER fixed direction/lag contrasts; most rows remain context-only.
-#   * n-GATE everything: n<3 can't compare; 3–5 exploratory (no p, no verdict);
-#     n>=6 gets a permutation p + bootstrap CI + a gated verdict word.
-#   * Never the word "drives"/"causes". Within-site sign matching is descriptive;
-#     cross-site raw-level direction screens use site votes under an explicit independence model.
+# NEON Cross-Product Response Atlas: cascade_helpers.R
+# Shared constants, the stated-link join and count, the ladder helpers and the
+# QC panel. The per-site test itself is climate_driver_test() in R/climate.R,
+# the suite's one method; this file never chooses a driver by its correlation.
+#   * Under six year-pairs no correlation is shown anywhere.
+#   * Never the words "drives", "causes" or "explains"; r is never compared
+#     between sites. The count across sites is one vote per site.
 # ===========================================================================
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
 
-# Tier-rule version. BUMP this whenever link_stat()'s tier definition changes. The build
-# stamps it into the bundle's meta, and the app refuses to boot on a bundle whose tier_rule
-# does not match (the 2026-06 stale-tiered-bundle guard: a code change to the null/tier must
-# rebuild the bundle, it can never silently ride on a stale precompute). One source of truth.
-TIER_RULE_VERSION <- "2026-07-calendar-gap-aware-circular-block-v5"
+# Tier-rule version. The per-site tier is climate_evidence_tier() in R/climate.R
+# (too_few under 6 pairs; supported needs a lead, 10 pairs, p under 0.01, an
+# interval clear of zero and the same direction with the trend removed). The
+# build stamps this into the bundle and the app refuses a bundle built under
+# another rule. Bump it whenever the tier rule or the shared method changes.
+TIER_RULE_VERSION <- "2026-12-suite-climate-evidence-tier-v1"
 
-# Search is a derived view of cascade.rds.  Its schema version and source-bundle
-# checksum are checked at app boot so an old index can never silently report a
-# different set of priors or statistics than the rest of the app.
-CASCADE_BUNDLE_SCHEMA_VERSION <- "2026-10-veg-plot-event-audit-v7"
-SEARCH_INDEX_SCHEMA_VERSION <- "2026-07-calendar-gap-aware-search-v4"
-CASCADE_META_SCHEMA_VERSION <- "2026-10-knha-truncated-holm-prediction-v4"
+# Search and the companion are derived views of cascade.rds. Their schema
+# versions and the source-bundle checksum are checked at app boot.
+CASCADE_BUNDLE_SCHEMA_VERSION <- "2026-12-daymet-stated-links-v8"
+SEARCH_INDEX_SCHEMA_VERSION <- "2026-12-stated-links-search-v5"
+CASCADE_META_SCHEMA_VERSION <- "2026-12-stated-link-companion-v5"
+# The schema of the suite climate bundle (data/climate.rds) the build reads. The
+# build stops on another schema, and the app checks the stamp it left.
+CASCADE_CLIMATE_SCHEMA <- "neon-suite-climate-v1"
 
 # R on Windows can start in the C locale even when UTF-8 was requested. In that
 # state, valid UTF-8 bytes produced by source literals can be serialized with an
@@ -146,16 +148,6 @@ cascade_with_utf8_ctype <- function(fun) {
   fun()
 }
 
-# The direction/lag family is literature-motivated, but repository history
-# shows that it evolved while these same data were being inspected. Stamp that
-# status into every bundle so no interface can imply preregistration. This lock
-# versions the current exploratory screen; it does not retroactively make the
-# historical data a confirmatory holdout.
-PRIOR_FAMILY_VERSION <- "2026-07-literature-motivated-exploratory-v2"
-PRIOR_FAMILY_STATUS <- paste(
-  "exploratory: directions and lags are literature-motivated and locked for this build,",
-  "but the family evolved alongside inspection of the analyzed data; not preregistered or confirmatory")
-
 # Both green-up estimators are retrospective full-snapshot standardizations.
 # Recurrence, graph connectivity, species references, and additive year effects
 # are re-estimated when the source snapshot changes, so a refresh may legitimately
@@ -167,182 +159,24 @@ GREENUP_INDEX_NOTE <- paste(
   "are refit over the current source snapshot; future refreshes can revise historical",
   "index values; source commits and the bundle fingerprint preserve exact lineage")
 
-# Trend sensitivity is descriptive lineage, not a second route to a favorable
-# p-value. Every eligible raw site vote carries two alternate direction checks:
-# linear-year residuals and consecutive-calendar-year changes. Pooled artifacts
-# retain only exact k/n counts for those checks (no additional significance test).
-TREND_SENSITIVITY_VERSION <- "2026-07-linear-residual-consecutive-change-v1"
+# Trend sensitivity is a count beside the pooled verdict, never a second route to
+# a p value: each voting site votes again with the linear trend removed from both
+# series (r_detrended from climate_driver_test()).
+TREND_SENSITIVITY_VERSION <- "2026-12-detrended-vote-count-v2"
 TREND_SENSITIVITY_NOTE <- paste(
-  "descriptive sensitivity on the same vote-eligible raw sites (n>=6):",
-  "detrended correlations use linear-year residuals; change correlations use only",
-  "adjacent complete calendar-year differences (at least 3 changes); undefined effects and ties abstain")
+  "count beside the verdict: the same voting sites vote again on r with a linear",
+  "year trend removed from both series; a site whose detrended r is 0 abstains; no p value")
 
-# Estimator sensitivity replaces only the green-up response construction. The
-# driver, lag, site, raw eligibility rule, and prior direction stay fixed. It is
-# descriptive lineage and deliberately carries no additional p-value.
-ESTIMATOR_SENSITIVITY_VERSION <- "2026-07-greenup-additive-species-year-v1"
-ESTIMATOR_SENSITIVITY_NOTE <- paste(
-  "descriptive green-up outcome sensitivity on the same vote-eligible raw sites:",
-  "greenup_doy_additive uses the eligible species-year cells and annual gates of",
-  "greenup_doy, fit as an unweighted species plus year additive model; undefined",
-  "alternate effects and ties abstain; no additional p-value is calculated")
-
-# Spatial-dependence sensitivity collapses the identical raw site-vote
-# population to one majority vote per NEON domain. A 50/50 domain abstains. This
-# is deliberately descriptive: it diagnoses site pseudoreplication without
-# pretending that nine domains support a second well-powered hypothesis test.
-SPATIAL_SENSITIVITY_VERSION <- "2026-07-neon-domain-majority-v1"
+# Spatial-dependence sensitivity collapses the same site votes to one majority
+# vote per NEON domain. A tied domain abstains. Daymet makes neighbouring sites
+# see nearly the same weather, so this count guards against pseudoreplication.
+SPATIAL_SENSITIVITY_VERSION <- "2026-12-neon-domain-majority-v2"
 SPATIAL_SENSITIVITY_NOTE <- paste(
-  "descriptive spatial-dependence sensitivity on the same vote-eligible n>=6 non-tie",
-  "raw site votes: each NEON domain casts one majority vote; 50/50 domains",
-  "abstain and are reported separately; no additional p-value is calculated")
+  "count beside the verdict: each NEON domain casts one majority vote from its",
+  "voting sites; a tied domain abstains; no p value")
 
 zscore <- function(x) { x <- as.numeric(x); m <- mean(x, na.rm=TRUE); s <- stats::sd(x, na.rm=TRUE)
   if (!is.finite(s) || s == 0) return(rep(NA_real_, length(x))); (x - m) / s }
-
-# Stable per-link seed: reproducible builds without reusing the identical
-# bootstrap index stream for every site of the same span.
-stable_link_seed <- function(...) {
-  key <- paste(..., collapse = "|")
-  ints <- utf8ToInt(enc2utf8(key))
-  if (!length(ints)) return(1L)
-  hash <- 0
-  for (x in ints) hash <- (hash * 131 + x + 1) %% 2147483646
-  as.integer(hash + 1)
-}
-
-# Run one deterministic Monte Carlo stream without leaking either RNGkind or
-# .Random.seed into the caller. Fixing all three RNG kinds makes a rebuild
-# independent of an interactive session's RNG settings; restoring/removing the
-# seed exactly makes helper calls referentially transparent to downstream code.
-with_preserved_rng <- function(seed, fun) {
-  stopifnot(is.function(fun), length(seed) == 1L, is.finite(seed))
-  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  if (had_seed) old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  old_kind <- RNGkind()
-  on.exit({
-    do.call(RNGkind, as.list(old_kind))
-    if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv)
-    else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
-      rm(".Random.seed", envir = .GlobalEnv)
-  }, add = TRUE)
-  RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
-  set.seed(as.integer(seed))
-  fun()
-}
-
-# Full, contiguous calendar grid for (driver[t], response[t+lag]). Missing
-# calendar years remain explicit NAs; they must not be compressed into adjacent
-# observations before a time-series randomization or block bootstrap.
-lag_grid <- function(ann_site, from, to, lag = 0L) {
-  if (is.null(ann_site) || !all(c(from, to) %in% names(ann_site))) return(data.frame())
-  collapse_year <- function(year, value, name) {
-    year <- suppressWarnings(as.integer(year)); value <- suppressWarnings(as.numeric(value))
-    keep <- is.finite(year); year <- year[keep]; value <- value[keep]
-    if (!length(year)) return(data.frame(year = integer(0), value = numeric(0)))
-    if (anyDuplicated(year))
-      warning(sprintf("lag_grid(): duplicate %s years detected; collapsing by year mean.", name), call. = FALSE)
-    yrs <- sort(unique(year))
-    vals <- vapply(yrs, function(y) {
-      v <- value[year == y]
-      if (all(!is.finite(v))) NA_real_ else mean(v[is.finite(v)])
-    }, numeric(1))
-    data.frame(year = yrs, value = vals)
-  }
-  drv <- collapse_year(ann_site$year, ann_site[[from]], "driver")
-  rsp <- collapse_year(ann_site$year - lag, ann_site[[to]], "response")
-  if (!nrow(drv) || !nrow(rsp)) return(data.frame())
-  # Bound the grid by each signal's finite support envelope, not by the site's
-  # union record. Structural years before a product began or after it ended are
-  # not time-series gaps and must not be rotated into the null or bootstrap.
-  # Genuine missing years *inside* the overlapping envelopes remain explicit.
-  drv_support <- drv$year[is.finite(drv$value)]
-  rsp_support <- rsp$year[is.finite(rsp$value)]
-  if (!length(drv_support) || !length(rsp_support)) return(data.frame())
-  lo <- max(min(drv_support), min(rsp_support)); hi <- min(max(drv_support), max(rsp_support))
-  if (!is.finite(lo) || !is.finite(hi) || lo > hi) return(data.frame())
-  grid <- data.frame(year = seq.int(lo, hi))
-  names(drv)[2] <- "x"; names(rsp)[2] <- "y"
-  grid <- merge(grid, drv, by = "year", all.x = TRUE, sort = TRUE)
-  merge(grid, rsp, by = "year", all.x = TRUE, sort = TRUE)
-}
-
-# Observed overlapping pairs for displays and effect estimates.
-lag_pairs <- function(ann_site, from, to, lag = 0L) {
-  g <- lag_grid(ann_site, from, to, lag)
-  if (!nrow(g)) return(g)
-  g[is.finite(g$x) & is.finite(g$y), , drop = FALSE]
-}
-
-# A direction vote shared by raw, detrended, and change sensitivities. Values
-# at floating-point zero are abstentions, matching the exact sign-test tie rule.
-direction_match <- function(r, prior_sign) {
-  if (length(r) != 1L || !is.finite(r) || abs(r) <= sqrt(.Machine$double.eps)) return(NA)
-  sign(r) == sign(prior_sign)
-}
-
-# Correlation that rejects numerically constant inputs. This matters after
-# detrending: a perfectly linear series has residuals near 1e-15, and base cor()
-# can otherwise manufacture a direction from floating-point dust.
-stable_cor <- function(x, y) {
-  keep <- is.finite(x) & is.finite(y); x <- x[keep]; y <- y[keep]
-  if (length(x) < 3L) return(NA_real_)
-  varies <- function(z) {
-    s <- stats::sd(z); scale <- max(1, max(abs(z)))
-    is.finite(s) && s > sqrt(.Machine$double.eps) * scale
-  }
-  if (!varies(x) || !varies(y)) return(NA_real_)
-  r <- suppressWarnings(stats::cor(x, y))
-  if (is.finite(r)) r else NA_real_
-}
-
-# Trend-robustness diagnostics for an already raw-eligible link. Detrending is
-# a two-series linear year adjustment on the identical complete pairs. Change
-# sensitivity uses only truly adjacent complete years on the full calendar grid;
-# it never compresses a missing year into a one-year difference.
-link_trend_sensitivity <- function(g, prior_sign, raw_eligible = TRUE) {
-  out <- list(n_detrended = 0L, r_detrended = NA_real_, sign_match_detrended = NA,
-              n_change = 0L, r_change = NA_real_, sign_match_change = NA)
-  if (!isTRUE(raw_eligible) || is.null(g) || !nrow(g)) return(out)
-  m <- g[is.finite(g$x) & is.finite(g$y), , drop = FALSE]
-  if (nrow(m) < 6L) return(out)
-
-  out$n_detrended <- as.integer(nrow(m))
-  rx <- stats::residuals(stats::lm(x ~ year, data = m))
-  ry <- stats::residuals(stats::lm(y ~ year, data = m))
-  out$r_detrended <- stable_cor(rx, ry)
-  out$sign_match_detrended <- direction_match(out$r_detrended, prior_sign)
-
-  consecutive <- if (nrow(g) >= 2L) {
-    g$year[-1L] == g$year[-nrow(g)] + 1L &
-      is.finite(g$x[-1L]) & is.finite(g$x[-nrow(g)]) &
-      is.finite(g$y[-1L]) & is.finite(g$y[-nrow(g)])
-  } else logical(0)
-  out$n_change <- as.integer(sum(consecutive))
-  if (out$n_change >= 3L) {
-    out$r_change <- stable_cor(diff(g$x)[consecutive], diff(g$y)[consecutive])
-    out$sign_match_change <- direction_match(out$r_change, prior_sign)
-  }
-  out
-}
-
-# Alternate-outcome effect for the two green-up links. Compute it wherever the
-# paired series can be described; downstream pooling still restricts the count
-# to the same vote-eligible n>=6 non-tied raw-vote population as the primary result.
-link_outcome_sensitivity <- function(ann_site, from, lag, prior_sign,
-                                     to_alt = "greenup_doy_additive") {
-  out <- list(n_outcome_alt = 0L, r_outcome_alt = NA_real_,
-              sign_match_outcome_alt = NA)
-  if (is.null(ann_site) || !to_alt %in% names(ann_site)) return(out)
-  g <- lag_grid(ann_site, from, to_alt, lag)
-  m <- if (nrow(g)) g[is.finite(g$x) & is.finite(g$y), , drop = FALSE] else g
-  out$n_outcome_alt <- as.integer(nrow(m))
-  if (nrow(m) < 3L) return(out)
-  r <- suppressWarnings(stats::cor(m$x, m$y))
-  out$r_outcome_alt <- if (is.finite(r)) r else NA_real_
-  out$sign_match_outcome_alt <- direction_match(out$r_outcome_alt, prior_sign)
-  out
-}
 
 # Collapse site-level logical direction votes to one majority vote per NEON
 # domain. `domains` counts non-tied domain votes; `domain_ties` preserves how
@@ -362,296 +196,532 @@ domain_majority_counts <- function(d, domain_col = "domain", vote_col = "sign_ma
 }
 
 
-# Calendar-gap-aware circular null: shift the full response grid, including its
-# NAs, rather than compressing observed pairs. This preserves response order,
-# annual spacing, and the missing-year pattern. The valid-null count determines
-# the exact finite-randomization floor and is persisted with each link.
-perm_circular_result <- function(x, y, nperm = 2000) {
-  span <- length(y)
-  empty <- list(p = NA_real_, p_floor = NA_real_, n_null = 0L, series_span = span)
-  if (length(x) != span || span < 3L) return(empty)
-  ok <- is.finite(x) & is.finite(y)
-  if (sum(ok) < 3L) return(empty)
-  obs <- suppressWarnings(stats::cor(x[ok], y[ok]))
-  if (!is.finite(obs)) return(empty)
-  shifts <- seq_len(span - 1L)
-  pick <- if (length(shifts) <= nperm) shifts else sample(shifts, nperm, replace = FALSE)
-  null <- vapply(pick, function(k) {
-    yk <- y[((seq_len(span) - 1L + k) %% span) + 1L]
-    keep <- is.finite(x) & is.finite(yk)
-    if (sum(keep) < 3L) return(NA_real_)
-    suppressWarnings(stats::cor(x[keep], yk[keep]))
-  }, numeric(1))
-  n_null <- sum(is.finite(null))
-  if (!n_null) return(empty)
-  b <- sum(abs(null) >= abs(obs) - 1e-9, na.rm = TRUE)
-  list(p = (b + 1) / (n_null + 1), p_floor = 1 / (n_null + 1),
-       n_null = as.integer(n_null), series_span = as.integer(span))
-}
+# ---------------------------------------------------------------------------
+# Stated links (December 2026 rework).
+# The Atlas holds no driver list of its own and runs no test of its own. Each
+# site's climate setting and the drivers stated for it before any test come from
+# data/climate.rds (the suite table, data/driver_priors.csv), and every per-site
+# test is climate_driver_test() from R/climate.R, the method every product app
+# shares. The Atlas adds the join, the count across sites and the page.
+# ---------------------------------------------------------------------------
+PRIOR_TABLE_STATUS <- paste(
+  "The table of stated drivers was written by people who had already seen earlier",
+  "results from these sites, so a count across sites is not a fresh test.")
 
-perm_p_circular <- function(x, y, nperm = 2000) {
-  perm_circular_result(x, y, nperm)$p
-}
+# One row per response in CLIMATE_RESPONSES. `signal` is the Atlas annual column
+# that holds the yearly number today. `ready` says whether that number may vote
+# (rule c): plant species per m2 is not held by the Atlas (it holds a raw species
+# count), and the beetle rate leaves out traps that caught nothing. `usual_month`
+# is the month a same-year (lag 0) window must end by (rule d); NA means it cannot
+# be checked, so a lag-0 row fails rule d.
+CASCADE_RESPONSES <- data.frame(
+  response = c("mammal_cpue", "greenup_doy", "plant_richness_m2", "plant_intro_pct",
+               "beetle_activity", "mosq_activity", "bird_index"),
+  signal = c("mammal_cpue", "greenup_doy", "plant_richness", "plant_intro_pct",
+             "beetle_activity", "mosq_activity", "bird_index"),
+  measure = c("Small mammals", "Green-up date", "Plant species per m²",
+              "Introduced plant cover", "Ground beetles", "Mosquitoes", "Birds"),
+  noun = c("Catch rate", "Green-up", "Species count", "Introduced cover",
+           "Beetle catch", "Mosquito catch", "Bird count"),
+  plural = c("small mammals", "green-up", "plant species", "introduced plant cover",
+             "ground beetles", "mosquitoes", "birds"),
+  up = c("was higher", "came later", "was higher", "was higher", "was higher",
+         "was higher", "was higher"),
+  down = c("was lower", "came earlier", "was lower", "was lower", "was lower",
+           "was lower", "was lower"),
+  ready = c(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE),
+  # What the Atlas holds for each response today. Every one is still computed in
+  # the Atlas from the product bundle; the product apps' own yearly feeds replace
+  # them later. A "Not ready" reason is the card's third line for that response.
+  ready_reason = c(
+    "Catch per 100 trap-nights, computed in the Atlas from the Small Mammal bundle.",
+    "Green-up timing index, computed in the Atlas from the Plant Phenology bundle.",
+    "Not ready: the Atlas holds a raw species count, not species per 1 m² quadrat. Waits for the Plant Diversity explorer's yearly number.",
+    "Share of plant cover that is introduced, computed in the Atlas from the Plant Diversity bundle.",
+    "Not ready: the beetle trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. Waits for the Ground Beetle explorer's yearly number.",
+    "Mosquitoes per trap-night, computed in the Atlas from the Mosquito bundle.",
+    "Birds per point count, computed in the Atlas from the Breeding Bird bundle."),
+  usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L),
+  # Whether the lower-case name takes a plural verb in a sentence.
+  is_plural = c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE),
+  stringsAsFactors = FALSE)
 
-# A shared, testable definition for every place that says an interval "excludes
-# zero". Endpoints touching zero include it; classification always uses the
-# unrounded interval and rounds only for display.
-ci_excludes_zero <- function(lo, hi) {
-  length(lo) == 1L && length(hi) == 1L && is.finite(lo) && is.finite(hi) &&
-    (lo > 0 || hi < 0)
-}
-
-# Circular moving-block bootstrap for paired annual series. Sampling contiguous
-# wrapped blocks keeps short-range temporal dependence that an IID year-pair
-# bootstrap destroys. The interval remains an indicative small-n diagnostic,
-# but its resampling model now matches the time-series caution used by the null.
-circular_block_boot_cor <- function(x, y, reps = 2000L, block_length = NULL) {
-  n <- length(x)
-  if (n != length(y) || n < 3L) return(rep(NA_real_, reps))
-  if (is.null(block_length)) block_length <- max(2L, floor(sqrt(n)))
-  block_length <- max(1L, min(as.integer(block_length), n))
-  n_blocks <- ceiling(n / block_length)
-  replicate(reps, {
-    starts <- sample.int(n, n_blocks, replace = TRUE)
-    idx <- unlist(lapply(starts, function(s) {
-      ((s - 1L + seq_len(block_length) - 1L) %% n) + 1L
-    }), use.names = FALSE)[seq_len(n)]
-    keep <- is.finite(x[idx]) & is.finite(y[idx])
-    if (sum(keep) < 3L) NA_real_ else suppressWarnings(stats::cor(x[idx][keep], y[idx][keep]))
-  })
-}
-
-# one prior link's statistics, n-gated. prior_sign in {-1,+1}.
-link_stat <- function(ann_site, from, to, lag, prior_sign, nperm = 2000) {
-  g <- lag_grid(ann_site, from, to, lag)
-  m <- if (nrow(g)) g[is.finite(g$x) & is.finite(g$y), , drop = FALSE] else g
-  n <- nrow(m)
-  out <- list(from=from, to=to, lag=lag, n=n, r=NA_real_, lo=NA_real_, hi=NA_real_, p=NA_real_,
-              p_floor=NA_real_, n_null=0L, series_span=if (nrow(g)) nrow(g) else 0L,
-              n_detrended=0L, r_detrended=NA_real_, sign_match_detrended=NA,
-              n_change=0L, r_change=NA_real_, sign_match_change=NA,
-              prior_sign=prior_sign, sign_match=NA, ci_excludes_zero=NA, tier="insufficient",
-              verdict=sprintf("only %d overlapping year%s, can't compare", n, if (n==1) "" else "s"))
-  if (n < 3) return(out)
-  r <- suppressWarnings(stats::cor(m$x, m$y))
-  if (!is.finite(r)) {
-    if (n < 6L) {
-      out$tier <- "exploratory"
-      out$verdict <- sprintf("exploratory only: %d years is too few for a verdict, and at least one series has no variation", n)
-    } else {
-      out$tier <- "neutral"
-      out$verdict <- "no usable direction: the correlation is undefined because at least one series has no variation"
-    }
-    return(out)
-  }
-  # Persist inferential quantities at full precision. Presentation layers round
-  # them; the pooled median, meta-analysis, sorting, and exports must not consume
-  # display-rounded effects.
-  out$r <- r
-  # A zero (or floating-point-zero) effect has no direction and must not be
-  # counted as a counter-vote in the cross-site direction screen. Exact sign tallies omit
-  # ties; they do not silently assign them to the opposite hypothesis.
-  out$sign_match <- direction_match(r, prior_sign)
-  if (n < 6) { out$tier <- "exploratory"
-    out$verdict <- sprintf("exploratory only: %d years is too few for a verdict (the eye, not the p-value)", n)
-    return(out) }
-  sensitivity <- link_trend_sensitivity(g, prior_sign, raw_eligible = !is.na(out$sign_match))
-  for (key in names(sensitivity)) out[[key]] <- sensitivity[[key]]
-  # n >= 6: circular moving-block bootstrap CI for the EFFECT, plus a gap-aware
-  # circular-shift p that is REPORTED but NOT used to gate the tier. Its finite
-  # resolution is 1/(valid null shifts + 1), persisted as p_floor; current short
-  # spans make that diagnostic coarse. So the per-site TIER is a DIRECTION verdict (does the sign match,
-  # and does the block-bootstrap interval exclude zero), NEVER a significance claim; the cross-site
-  # direction screen is reported raw and multiplicity-adjusted by pooled_links(). The tier key "consistent" is kept stable (the CSS
-  # and lookups depend on it) but it now means ALIGNED: sign matches AND the interval excludes
-  # zero. (Cass ruling, 2026-06; see TIER_RULE_VERSION.)
-  perm <- perm_circular_result(g$x, g$y, nperm = nperm)
-  out$p <- perm$p; out$p_floor <- perm$p_floor; out$n_null <- perm$n_null
-  out$series_span <- perm$series_span
-  bs <- circular_block_boot_cor(g$x, g$y, reps = 2000L)
-  ci <- if (any(is.finite(bs))) unname(stats::quantile(bs, c(0.025, 0.975), na.rm = TRUE)) else c(NA_real_, NA_real_)
-  out$lo <- ci[1]; out$hi <- ci[2]
-  # Classify on the unrounded interval.  An endpoint exactly at zero still
-  # includes zero; rounding first (and using strict inequalities) could promote
-  # a boundary-touching interval to a falsely "clean" direction.
-  ci_excl0 <- ci_excludes_zero(ci[1], ci[2])
-  out$ci_excludes_zero <- ci_excl0
-  out$tier <- if (is.na(out$sign_match)) "neutral"
-              else if (isTRUE(out$sign_match) && ci_excl0) "consistent"
-              else if (isTRUE(out$sign_match)) "apparent" else "counter"
-  out$verdict <- switch(out$tier,
-    consistent = "points the stated direction and the block-bootstrap interval excludes zero (a clean per-site direction, NOT a significance claim; cross-site evidence is summarized by the exploratory direction screen)",
-    apparent   = "matches the stated direction, but the block-bootstrap interval still crosses zero at this n",
-    neutral    = "the estimated correlation is effectively zero, so this site casts no direction vote",
-    counter    = "runs counter to the stated direction")
+# Kind of driver for the pooled unit: one response, one kind, one sign, one lag.
+cascade_driver_kind <- function(driver) {
+  driver <- as.character(driver)
+  out <- rep("other", length(driver))
+  out[grepl("^(precip_|wb_)", driver)] <- "water"
+  out[grepl("^temp_", driver)] <- "temperature"
+  out[driver %in% c("swe_max_mm", "melt_doy")] <- "snow"
+  out[driver %in% "monsoon_onset_doy"] <- "monsoon timing"
   out
 }
 
-# all prior links for a site (data.frame), with stats.
-# `biome` is optional grouping context. An "all" prior is vote-eligible everywhere;
-# an explicit "none" prior is context-only everywhere; any other expected_class must
-# match `biome`. Every prior is still COMPUTED where data exist — `expected` only
-# governs direction tallies and pooling. With biome=NULL, legacy non-"none" classes
-# remain eligible, but an explicit context-only row can never become a vote.
-site_links <- function(ann_site, priors, biome = NULL, nperm = 2000) {
-  site_key <- if ("site" %in% names(ann_site)) {
-    x <- unique(as.character(ann_site$site[!is.na(ann_site$site)])); if (length(x)) x[1] else "<unknown-site>"
-  } else "<unknown-site>"
-  ec <- if ("expected_class" %in% names(priors)) priors$expected_class else rep("all", nrow(priors))
-  cf <- if ("conf" %in% names(priors)) priors$conf else rep(NA_character_, nrow(priors))
-  rows <- lapply(seq_len(nrow(priors)), function(i) {
-    seed <- stable_link_seed(site_key, priors$from[i], priors$to[i], priors$lag[i], TIER_RULE_VERSION)
-    s <- with_preserved_rng(seed, function()
-      link_stat(ann_site, priors$from[i], priors$to[i], priors$lag[i], priors$sign[i], nperm))
-    alt <- if (identical(as.character(priors$to[i]), "greenup_doy"))
-      link_outcome_sensitivity(ann_site, priors$from[i], priors$lag[i], priors$sign[i])
-    else list(n_outcome_alt = 0L, r_outcome_alt = NA_real_, sign_match_outcome_alt = NA)
-    expected <- ec[i] != "none" &&
-      (is.null(biome) || ec[i] == "all" || identical(ec[i], biome))
-    data.frame(from=s$from, to=s$to, lag=s$lag, n=s$n, r=s$r, lo=s$lo, hi=s$hi, p=s$p,
-               p_floor=s$p_floor, n_null=s$n_null, series_span=s$series_span,
-               n_detrended=s$n_detrended, r_detrended=s$r_detrended,
-               sign_match_detrended=s$sign_match_detrended,
-               n_change=s$n_change, r_change=s$r_change,
-               sign_match_change=s$sign_match_change,
-               n_outcome_alt=alt$n_outcome_alt, r_outcome_alt=alt$r_outcome_alt,
-               sign_match_outcome_alt=alt$sign_match_outcome_alt,
-               prior_sign=s$prior_sign, sign_match=s$sign_match, ci_excludes_zero=s$ci_excludes_zero,
-               tier=s$tier, verdict=s$verdict,
-               conf=cf[i], expected_class=ec[i], expected=expected,
-               note = priors$note[i], stringsAsFactors = FALSE) })
-  do.call(rbind, rows)
+# Rule (d): the driver comes first. A lag of a year or more always does; the
+# pre-season window ends in the month green-up usually falls by construction
+# (climate_with_onset()); a same-year window must end by the response's usual month.
+cascade_rule_d <- function(response, driver, lag) {
+  if (!is.finite(lag)) return(FALSE)
+  if (lag >= 1L) return(TRUE)
+  if (identical(driver, "temp_preseason") && identical(response, "greenup_doy")) return(TRUE)
+  months <- if (exists("CLIMATE_WINDOW_MONTHS")) CLIMATE_WINDOW_MONTHS[[driver]] else NULL
+  usual <- CASCADE_RESPONSES$usual_month[CASCADE_RESPONSES$response == response]
+  if (is.null(months) || !length(usual) || !is.finite(usual)) return(FALSE)
+  utils::tail(months, 1L) <= usual
 }
 
-# Summarize each registered contrast ACROSS sites (one vote per site). Only rows
-# marked vote-eligible enter this exploratory cross-site direction family, and only when
-# estimable at n>=6. Reports an exploratory exact-binomial reference against 0.5.
-# Returns one row per (from,to,lag); this is a direction screen, not a network test.
-# `min_sites` is a HARD floor: a binomial reference on 1–2 votes is not useful (a single
-# vote always reads k=1/1, p=0.500), so links below the floor get `poolable=FALSE` and
-# NO p — they must not sit in the headline rank beside a 32-site result.
-pooled_links <- function(suite_links, min_sites = 3L) {
-  catalog_cols <- intersect(c("from", "to", "lag", "expected_class"), names(suite_links))
-  catalog <- unique(suite_links[, catalog_cols, drop = FALSE])
-  sl_all <- suite_links
-  exp <- if ("expected" %in% names(sl_all)) sl_all$expected %in% TRUE else rep(TRUE, nrow(sl_all))
-  # A zero effect is still an effect-size datum, but it is an exact-sign-test
-  # tie. Keep it in d_effect/median while omitting it only from d_vote k/n.
-  sl_effect <- sl_all[exp & sl_all$n >= 6 & is.finite(sl_all$r), , drop = FALSE]
-  out <- do.call(rbind, lapply(seq_len(nrow(catalog)), function(i) {
-    pr <- catalog[i, , drop = FALSE]
-    keep <- sl_effect$from == pr$from & sl_effect$to == pr$to & sl_effect$lag == pr$lag
-    if ("expected_class" %in% names(pr) && "expected_class" %in% names(sl_effect))
-      keep <- keep & sl_effect$expected_class == pr$expected_class
-    d_effect <- sl_effect[keep, , drop = FALSE]
-    d_vote <- d_effect[!is.na(d_effect$sign_match), , drop = FALSE]
-    k <- sum(d_vote$sign_match); tot <- nrow(d_vote)
-    sensitivity_count <- function(column) {
-      if (!column %in% names(d_vote)) return(c(sites = 0L, k = 0L))
-      v <- d_vote[[column]]; ok <- !is.na(v)
-      c(sites = as.integer(sum(ok)), k = as.integer(sum(v[ok])))
+CASCADE_LINK_COLS <- c(
+  "site", "setting", "domain", "response", "signal", "role", "driver", "label", "more", "lag",
+  "expected", "n", "r", "p", "p_adj", "lo", "hi", "r_detrended", "tier", "first_year",
+  "last_year", "years", "confidence", "basis", "reason", "waiting_for", "source_label",
+  "source_url", "site_row", "ready", "rule_d", "vote_eligible", "vote", "vote_detrended",
+  "ineligible_reason", "priors_version")
+
+# One site: every response, every stated row. Returns list(links, cards, pairs,
+# preseason). `clim` is the loaded data/climate.rds bundle; `ann_site` the site's
+# annual rows. Needs R/climate.R in scope (build time only).
+cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_character_, nperm = 2000L) {
+  st <- climate_setting(clim, site)
+  if (is.null(st)) stop(sprintf("no climate setting for %s", site), call. = FALSE)
+  version <- unique(clim$priors$version)
+  num <- function(x) suppressWarnings(as.numeric(x))
+  links <- list(); cards <- list(); pairs <- list(); preseason <- NULL
+  for (i in seq_len(nrow(CASCADE_RESPONSES))) {
+    R <- CASCADE_RESPONSES[i, ]
+    vals <- if (R$signal %in% names(ann_site)) num(ann_site[[R$signal]]) else rep(NA_real_, nrow(ann_site))
+    y <- data.frame(year = as.integer(ann_site$year), value = vals)
+    y <- y[is.finite(y$year) & is.finite(y$value), , drop = FALSE]
+    b <- clim
+    if (identical(R$response, "greenup_doy") && nrow(y)) {
+      b <- climate_with_onset(clim, site, stats::median(y$value))
+      s <- b$seasonal[b$seasonal$site == site, c("year", "temp_preseason"), drop = FALSE]
+      preseason <- list(series = s, label = b$settings$preseason_label[b$settings$site == site])
     }
-    det <- sensitivity_count("sign_match_detrended")
-    chg <- sensitivity_count("sign_match_change")
-    outcome <- sensitivity_count("sign_match_outcome_alt")
-    spatial <- domain_majority_counts(d_vote)
-    poolable <- tot >= min_sites
-    p <- if (poolable) stats::binom.test(k, tot, 0.5, alternative = "greater")$p.value else NA_real_
-    data.frame(from=pr$from, to=pr$to, lag=pr$lag,
-               expected_class=if ("expected_class" %in% names(pr)) pr$expected_class else NA_character_,
-               sites=tot, k=k, p=p, poolable=poolable,
-               sites_detrended=unname(det["sites"]), k_detrended=unname(det["k"]),
-               sites_change=unname(chg["sites"]), k_change=unname(chg["k"]),
-               sites_outcome_alt=unname(outcome["sites"]),
-               k_outcome_alt=unname(outcome["k"]),
-               domains=spatial$domains, k_domain=spatial$k_domain,
-               domain_ties=spatial$domain_ties,
-               median_r=if (nrow(d_effect)) stats::median(d_effect$r) else NA_real_,
+    t <- climate_driver_test(b, site, R$response, y, nperm = nperm)
+    if (is.null(t)) next
+    pri <- t$priors
+    measured <- nrow(y) > 0L
+    rows <- list()
+    lk <- t$links
+    has_lead <- !is.null(lk) && any(lk$role == "lead")
+    if (!is.null(t$none) && !has_lead) {
+      nn <- t$none
+      rows[[length(rows) + 1L]] <- data.frame(
+        role = "none", driver = "", label = "", more = "", lag = NA_integer_, expected = "",
+        n = NA_integer_, r = NA_real_, p = NA_real_, p_adj = NA_real_, lo = NA_real_,
+        hi = NA_real_, r_detrended = NA_real_, tier = "none", first_year = NA_integer_,
+        last_year = NA_integer_, years = "", confidence = "", basis = nn$basis %||% "",
+        reason = nn$reason %||% "", waiting_for = nn$waiting_for %||% "",
+        source_label = nn$source_label %||% "", source_url = nn$source_url %||% "",
+        site_row = nzchar(nn$site %||% ""), stringsAsFactors = FALSE)
+    }
+    if (!is.null(lk) && nrow(lk)) for (j in seq_len(nrow(lk))) {
+      L <- lk[j, ]
+      pr <- pri[pri$tier == L$role & pri$driver == L$driver, , drop = FALSE][1, ]
+      tier <- L$tier
+      blank <- FALSE
+      if (!isTRUE(R$ready)) { tier <- "not_ready"; blank <- TRUE }
+      else if (!measured) { tier <- "not_measured"; blank <- TRUE }
+      else if (!is.finite(L$n) || L$n < 6L) { tier <- "too_few"; blank <- TRUE }
+      rows[[length(rows) + 1L]] <- data.frame(
+        role = L$role, driver = L$driver, label = L$label, more = L$more, lag = as.integer(L$lag),
+        expected = L$expected, n = as.integer(L$n),
+        r = if (blank) NA_real_ else L$r, p = if (blank) NA_real_ else L$p,
+        p_adj = if (blank) NA_real_ else L$p_adj, lo = if (blank) NA_real_ else L$lo,
+        hi = if (blank) NA_real_ else L$hi,
+        r_detrended = if (blank) NA_real_ else L$r_detrended, tier = tier,
+        first_year = as.integer(L$first_year), last_year = as.integer(L$last_year),
+        years = L$years, confidence = pr$confidence %||% "", basis = pr$basis %||% "",
+        reason = pr$reason %||% "", waiting_for = pr$waiting_for %||% "",
+        source_label = pr$source_label %||% "", source_url = pr$source_url %||% "",
+        site_row = nzchar(pr$site %||% ""), stringsAsFactors = FALSE)
+      if (!identical(tier, "not_ready") && measured) {
+        m <- climate_pairs(climate_driver_series(b, site, L$driver), y, as.integer(L$lag))
+        if (nrow(m)) pairs[[length(pairs) + 1L]] <- data.frame(
+          site = site, response = R$response, role = L$role, driver = L$driver,
+          lag = as.integer(L$lag), year = as.integer(m$year),
+          response_year = as.integer(m$response_year), x = m$x, y = m$y,
+          words = vapply(m$year, function(yy) climate_rank_words(b, site, L$driver, yy) %||% "",
+                         character(1)),
+          stringsAsFactors = FALSE)
+      }
+    }
+    if (!length(rows)) next
+    d <- do.call(rbind, rows)
+    d$site <- site; d$setting <- st$setting; d$domain <- domain
+    d$response <- R$response; d$signal <- R$signal
+    d$ready <- isTRUE(R$ready)
+    d$rule_d <- vapply(seq_len(nrow(d)), function(k)
+      d$role[k] != "none" && cascade_rule_d(R$response, d$driver[k], d$lag[k]), logical(1))
+    # Rules (a) to (d). Rule (e), five voting sites, is a property of the pooled unit.
+    why <- ifelse(d$role != "lead", "only a lead votes",
+           ifelse(d$site_row, "a row written for one site does not vote",
+           ifelse(!d$confidence %in% c("moderate", "strong"), "stated with low confidence",
+           ifelse(!d$ready, "response not ready",
+           ifelse(!d$rule_d, "the driver window does not end before the measurement", "")))))
+    d$vote_eligible <- !nzchar(why)
+    d$ineligible_reason <- why
+    sgn <- ifelse(d$expected == "+", 1, ifelse(d$expected == "-", -1, NA_real_))
+    voteable <- d$role == "lead" & !d$site_row & d$tier %in% c("supported", "suggestive", "no_clear_link", "opposite")
+    d$vote <- ifelse(voteable & is.finite(d$r), sign(d$r) * sgn, NA_real_)
+    d$vote_detrended <- ifelse(voteable & is.finite(d$r_detrended), sign(d$r_detrended) * sgn, NA_real_)
+    d$vote <- as.integer(d$vote); d$vote_detrended <- as.integer(d$vote_detrended)
+    d$priors_version <- version
+    links[[length(links) + 1L]] <- d[, CASCADE_LINK_COLS]
+    # The card: three lines from climate_card_lines(), the suite wording.
+    cl <- climate_card_lines(t, R$noun, R$plural, R$up, R$down)
+    lead_row <- d[d$role == "lead", , drop = FALSE]
+    tier <- if (nrow(lead_row)) lead_row$tier[1] else "none"
+    driver_line <- cl$driver %||% ""
+    caveat_line <- cl$caveat %||% ""
+    if (identical(tier, "not_ready")) {
+      driver_line <- sprintf("Expected main driver: %s%s.", lead_row$label[1],
+                             if (lead_row$lag[1] == 1L) ", the year before" else "")
+      caveat_line <- R$ready_reason
+    } else if (identical(tier, "not_measured")) {
+      caveat_line <- sprintf("The Atlas holds no yearly value for %s at this site.", R$plural)
+    }
+    conf <- if (nrow(lead_row)) lead_row$confidence[1] else ""
+    cards[[length(cards) + 1L]] <- data.frame(
+      site = site, response = R$response, tier = tier,
+      setting_line = cl$setting %||% st$fact, driver_line = driver_line,
+      caveat_line = caveat_line,
+      confidence_line = if (identical(conf, "low") && tier != "none")
+        "Stated with low confidence, so it is not counted in any tested verdict." else "",
+      stringsAsFactors = FALSE)
+  }
+  list(links = do.call(rbind, links), cards = do.call(rbind, cards),
+       pairs = if (length(pairs)) do.call(rbind, pairs) else NULL, preseason = preseason)
+}
+
+# Words for one pooled unit: "Green-up came earlier after a warmer pre-season".
+# Built from the stored driver labels, so the app needs no climate code. A unit
+# whose sites use different windows is named by its kind.
+cascade_unit_phrase <- function(response, kind, expected, lag, labels) {
+  R <- CASCADE_RESPONSES[CASCADE_RESPONSES$response == response, , drop = FALSE]
+  if (!nrow(R)) return("")
+  # The window is the months: "October to May rain" and "October to May rain and
+  # snow" (a site where snow lies) are one window, so they share one phrase.
+  labels <- labels[!is.na(labels) & nzchar(labels)]
+  labels <- unique(sub(" (rain( and snow)?|temperature)$", "", labels))
+  more <- if (identical(kind, "water")) {
+    if (length(labels) == 1L) paste("a wetter", labels)
+    else "more rain in each site's stated season"
+  } else if (identical(kind, "temperature")) {
+    if (length(labels) == 1L) paste("a warmer", labels)
+    else if (identical(response, "greenup_doy")) "a warmer pre-season"
+    else "a warmer stated season"
+  } else if (identical(kind, "snow")) "a later or deeper snow season"
+  else "a later monsoon onset"
+  when <- if (isTRUE(lag >= 1L)) "the year after" else if (identical(kind, "temperature") &&
+    identical(response, "greenup_doy")) "after" else "in years with"
+  sprintf("%s %s %s %s", R$noun, if (identical(expected, "-")) R$down else R$up, when, more)
+}
+
+# The count across sites (design section 4, lead decisions D1, D2 and D8).
+# One row per stated link and class. A stated link is one response, one kind of
+# driver, one sign and one lag; the same link stated in several settings pools.
+# Classes: "eligible" (rows passing rules a to d), "low_confidence" (rule b) and
+# "not_ready" (rule c or d). Only eligible rows with five or more voting sites get
+# a p, and Holm runs across those. Low-confidence rows get an exploratory p for
+# the export only; the page never prints it.
+CASCADE_POOLED_MIN_SITES <- 5L
+CASCADE_POOLED_COLS <- c(
+  "unit", "class", "display", "response", "kind", "expected", "lag", "phrase", "drivers",
+  "labels", "settings", "confidence", "sites_stated", "sites_measured", "sites_waiting",
+  "sites_voting", "went", "against", "abstain", "voting_detrended", "went_detrended",
+  "domains", "domains_went", "domain_ties", "p_sign", "p_holm", "family_size", "holds",
+  "p_exploratory", "voting_sites", "against_sites", "setting_counts", "why", "priors_version")
+cascade_pooled_stated <- function(links, setting_labels = NULL) {
+  lead <- links[links$role == "lead" & !links$site_row, , drop = FALSE]
+  if (!nrow(lead)) return(data.frame())
+  lead$kind <- cascade_driver_kind(lead$driver)
+  lead$class <- ifelse(lead$vote_eligible, "eligible",
+                ifelse(lead$confidence == "low", "low_confidence", "not_ready"))
+  lead$unit <- paste(lead$response, lead$kind, lead$expected, lead$lag, sep = "|")
+  set_word <- function(id) {
+    w <- if (is.null(setting_labels)) NA_character_ else unname(setting_labels[id])
+    if (is.na(w)) id else w
+  }
+  key <- unique(lead[, c("unit", "class")])
+  key <- key[order(key$unit, match(key$class, c("eligible", "low_confidence", "not_ready"))), , drop = FALSE]
+  rows <- lapply(seq_len(nrow(key)), function(i) {
+    d <- lead[lead$unit == key$unit[i] & lead$class == key$class[i], , drop = FALSE]
+    d <- d[order(d$site), , drop = FALSE]
+    v <- d[!is.na(d$vote) & d$vote != 0L, , drop = FALSE]
+    went <- sum(v$vote == 1L); voting <- nrow(v)
+    vd <- v[!is.na(v$vote_detrended) & v$vote_detrended != 0L, , drop = FALSE]
+    dom <- domain_majority_counts(transform(v, sign_match = v$vote == 1L))
+    p_one <- if (voting >= CASCADE_POOLED_MIN_SITES)
+      stats::binom.test(went, voting, 0.5, alternative = "greater")$p.value else NA_real_
+    # Under each count, the count per setting. A setting with no vote says why:
+    # the response is not ready, it is not measured there, or no site has six years.
+    by_setting <- vapply(split(d, d$setting), function(s) {
+      sv <- s[!is.na(s$vote) & s$vote != 0L, , drop = FALSE]
+      word <- set_word(s$setting[1])
+      if (nrow(sv)) sprintf("%s %d of %d", word, sum(sv$vote == 1L), nrow(sv))
+      else if (all(s$tier == "not_ready")) sprintf("%s not ready", word)
+      else if (all(s$tier == "not_measured")) sprintf("%s not measured", word)
+      else sprintf("%s none with six years yet", word)
+    }, character(1))
+    data.frame(
+      unit = key$unit[i], class = key$class[i], display = NA_character_,
+      response = d$response[1], kind = d$kind[1], expected = d$expected[1], lag = d$lag[1],
+      phrase = cascade_unit_phrase(d$response[1], d$kind[1], d$expected[1], d$lag[1], d$label),
+      drivers = paste(sort(unique(d$driver)), collapse = ","),
+      labels = paste(unique(d$label), collapse = "; "),
+      settings = paste(sort(unique(d$setting)), collapse = ","),
+      confidence = paste(sort(unique(d$confidence)), collapse = ","),
+      sites_stated = nrow(d),
+      sites_measured = sum(d$tier != "not_measured"),
+      sites_waiting = sum(d$tier == "too_few"),
+      sites_voting = voting, went = went, against = voting - went,
+      abstain = sum(!is.na(d$vote) & d$vote == 0L),
+      voting_detrended = nrow(vd), went_detrended = sum(vd$vote_detrended == 1L),
+      domains = dom$domains, domains_went = dom$k_domain, domain_ties = dom$domain_ties,
+      p_sign = if (key$class[i] == "eligible") p_one else NA_real_,
+      p_holm = NA_real_, family_size = NA_integer_, holds = FALSE,
+      p_exploratory = if (key$class[i] == "low_confidence") p_one else NA_real_,
+      voting_sites = paste(sprintf("%s (%s)", v$site, v$tier), collapse = ", "),
+      against_sites = paste(v$site[v$vote == -1L], collapse = ", "),
+      setting_counts = paste(by_setting, collapse = "; "),
+      why = if (key$class[i] == "eligible") "" else
+        paste(sort(unique(d$ineligible_reason[nzchar(d$ineligible_reason)])), collapse = "; "),
+      stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  fam <- out$class == "eligible" & out$sites_voting >= CASCADE_POOLED_MIN_SITES
+  out$family_size <- as.integer(sum(fam))
+  if (any(fam)) out$p_holm[fam] <- stats::p.adjust(out$p_sign[fam], "holm")
+  out$display <- ifelse(out$class != "eligible", out$class,
+                 ifelse(out$sites_voting >= CASCADE_POOLED_MIN_SITES, "tested",
+                 ifelse(out$sites_voting >= 3L, "counted",
+                 ifelse(out$sites_voting >= 1L, "named", "waiting"))))
+  # "Holds across sites" needs all four: five voting sites, a corrected p under
+  # 0.05, a majority with the trend removed and a majority of NEON domains.
+  out$holds <- out$display == "tested" & is.finite(out$p_holm) & out$p_holm < 0.05 &
+    2L * out$went_detrended > out$voting_detrended & 2L * out$domains_went > out$domains
+  out$priors_version <- unique(links$priors_version)[1]
+  out <- out[order(match(out$display, c("tested", "counted", "named", "waiting", "low_confidence", "not_ready")),
+                   match(out$response, CASCADE_RESPONSES$response), out$kind), CASCADE_POOLED_COLS, drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+# The same count with some response years left out, for the sites that vote in a
+# tested unit. A site whose remaining pairs fall under six does not vote. r is
+# rounded to two places before its sign is read, as in the main count. No p: this
+# is a count beside the verdict (NEON sampled less in 2020 and 2021).
+cascade_leave_out_counts <- function(links, pairs, unit, drop_years) {
+  lead <- links[links$role == "lead" & !links$site_row & links$vote_eligible, , drop = FALSE]
+  lead$unit <- paste(lead$response, cascade_driver_kind(lead$driver), lead$expected, lead$lag, sep = "|")
+  lead <- lead[lead$unit == unit & !is.na(lead$vote) & lead$vote != 0L, , drop = FALSE]
+  votes <- vapply(seq_len(nrow(lead)), function(i) {
+    L <- lead[i, ]
+    m <- pairs[pairs$site == L$site & pairs$response == L$response & pairs$role == "lead" &
+                 pairs$driver == L$driver & pairs$lag == L$lag &
+                 !pairs$response_year %in% drop_years, , drop = FALSE]
+    if (nrow(m) < 6L) return(NA_integer_)
+    r <- round(suppressWarnings(stats::cor(m$x, m$y)), 2)
+    if (!is.finite(r)) return(NA_integer_)
+    as.integer(sign(r) * if (identical(L$expected, "-")) -1 else 1)
+  }, integer(1))
+  list(years = as.integer(drop_years), sites = nrow(lead),
+       under_six = sum(is.na(votes)), abstain = sum(votes %in% 0L),
+       voting = sum(votes %in% c(-1L, 1L)), went = sum(votes %in% 1L),
+       against_sites = paste(lead$site[votes %in% -1L], collapse = ","))
+}
+
+# Per response: how many sites have a stated driver, how many have six or more
+# pairs, how many went the stated way, and how many state no weather driver.
+cascade_response_summary <- function(links, annual) {
+  all_sites <- sort(unique(annual$site))
+  do.call(rbind, lapply(seq_len(nrow(CASCADE_RESPONSES)), function(i) {
+    R <- CASCADE_RESPONSES[i, ]
+    d <- links[links$response == R$response, , drop = FALSE]
+    lead <- d[d$role == "lead", , drop = FALSE]
+    v <- suppressWarnings(as.numeric(annual[[R$signal]]))
+    data.frame(response = R$response, measure = R$measure, n_sites = length(all_sites),
+               sites_measured = length(unique(annual$site[is.finite(v)])),
+               sites_lead = length(unique(lead$site)),
+               sites_six = sum(lead$tier %in% c("supported", "suggestive", "no_clear_link", "opposite")),
+               sites_went = sum(lead$vote %in% 1L),
+               sites_against = sum(lead$vote %in% -1L),
+               sites_waiting = sum(lead$tier %in% "too_few"),
+               sites_unmeasured = sum(lead$tier %in% "not_measured"),
+               sites_not_ready = sum(lead$tier %in% "not_ready"),
+               sites_no_lead = length(setdiff(all_sites, unique(lead$site))),
+               sites_none_row = length(unique(d$site[d$role == "none"])),
                stringsAsFactors = FALSE)
   }))
-  # The network exposes the current literature-motivated family together, so
-  # report raw exact-binomial p-values plus familywise/FDR adjustments across
-  # poolable rows. These remain exploratory because the family was refined while
-  # the analyzed data were being inspected (see PRIOR_FAMILY_STATUS).
-  finite <- is.finite(out$p)
-  out$p_holm <- out$p_fdr <- NA_real_
-  out$p_holm[finite] <- stats::p.adjust(out$p[finite], method = "holm")
-  out$p_fdr[finite] <- stats::p.adjust(out$p[finite], method = "BH")
-  # poolable rows first (ranked by Holm p, raw p, coverage); unsupported priors stay visible.
-  out[order(!out$poolable, out$p_holm, out$p, -out$sites), , drop = FALSE]
 }
 
-# Descriptive sign-match tally across TESTABLE links only (n>=6 — the same
-# n-floor the verdicts use). Links within one site reuse drivers and responses,
-# so they are not independent Bernoulli trials; a within-site binomial p would
-# be false precision. pooled_links() carries the exploratory cross-site direction
-# reference, where one site contributes one vote; spatial independence is an assumption.
-signmatch_score <- function(links) {
-  exp <- if ("expected" %in% names(links)) links$expected %in% TRUE else rep(TRUE, nrow(links))
-  ok <- links[exp & links$n >= 6 & !is.na(links$sign_match), , drop = FALSE]
-  k <- sum(ok$sign_match); tot <- nrow(ok)
-  if (tot == 0) return(list(k=0, n=0, p=NA_real_, txt="no links have enough years (n&ge;6) to test here yet"))
-  list(k = k, n = tot, p = NA_real_,
-       txt = sprintf("%d of %d eligible links (n&ge;6) match their stated direction (descriptive tally; links within a site are not independent)",
-                     k, tot))
+# ---- the page's sentences, computed from the bundle tables ----------------------
+cascade_fmt_r <- function(r) ifelse(is.finite(r), sprintf("r = %s%.2f", ifelse(r >= 0, "+", "−"), abs(r)), "")
+# "p under 0.001", never "p = 0": the smallest p a count or a shuffle can give is not zero.
+cascade_fmt_p <- function(p) {
+  vapply(p, function(v) if (!is.finite(v)) "p not available"
+    else if (v < 0.001) "p under 0.001"
+    else paste("p =", formatC(v, format = "f", digits = if (v < 0.1) 3 else 2)), character(1))
+}
+cascade_num_word <- function(n) {
+  w <- c("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+  if (is.finite(n) && n >= 0 && n <= 12) w[n + 1L] else as.character(n)
+}
+cascade_join_words <- function(x, last = "and") {
+  if (length(x) <= 1L) return(paste(x, collapse = ""))
+  paste0(paste(x[-length(x)], collapse = ", "), " ", last, " ", x[length(x)])
+}
+cascade_cap <- function(x) paste0(toupper(substr(x, 1, 1)), substr(x, 2, nchar(x)))
+
+# One row per site and response: the state of the all-sites grid cell. A site
+# and response has exactly one lead row or one "none" row; the state is the lead
+# row's tier, or "none". `direction` says which way a lead with six or more
+# pairs went against the stated sign. The grid is never sorted or coloured by r.
+cascade_site_grid <- function(links) {
+  key <- unique(links[, c("site", "response")])
+  rows <- lapply(seq_len(nrow(key)), function(i) {
+    d <- links[links$site == key$site[i] & links$response == key$response[i], , drop = FALSE]
+    lead <- d[d$role == "lead", , drop = FALSE]
+    R <- CASCADE_RESPONSES[CASCADE_RESPONSES$response == key$response[i], , drop = FALSE]
+    base <- data.frame(site = key$site[i], setting = d$setting[1], response = key$response[i],
+                       measure = R$measure, stringsAsFactors = FALSE)
+    if (!nrow(lead)) return(cbind(base, data.frame(
+      state = "none", direction = "", driver = "", label = "", lag = NA_integer_, n = NA_integer_,
+      r = NA_real_, p = NA_real_, confidence = "", vote_eligible = FALSE,
+      has_second = any(d$role == "second"), stringsAsFactors = FALSE)))
+    L <- lead[1, ]
+    cbind(base, data.frame(
+      state = L$tier,
+      direction = if (is.na(L$vote)) "" else c("other way", "flat", "as stated")[L$vote + 2L],
+      driver = L$driver, label = L$label, lag = L$lag, n = L$n, r = L$r, p = L$p,
+      confidence = L$confidence, vote_eligible = L$vote_eligible,
+      has_second = any(d$role == "second"), stringsAsFactors = FALSE))
+  })
+  out <- do.call(rbind, rows)
+  out <- out[order(out$site, match(out$response, CASCADE_RESPONSES$response)), , drop = FALSE]
+  rownames(out) <- NULL
+  out
 }
 
-# ---- Lag Experimenter helpers ----
-# Registered seasonal-proxy/context setting (fixed choices, not a free search knob).
-exp_driver_col <- function(from, season, to = NULL) {
-  if (season != "seasonal") return(from)
-  if (from == "precip") {
-    if (!is.null(to) && to %in% c("mammal_cpue","mammal_mnka","bird_index","fruiting_pct")) return("precip_monsoon")
-    return("precip_winter")
+# The site's first screen under its climate line: how many of the yearly measures
+# have a weather driver stated in advance, then what each group shows. "None
+# stated" is a result and gets its own sentence, never a footnote.
+cascade_site_summary <- function(grid_site) {
+  if (is.null(grid_site) || !nrow(grid_site)) return(character())
+  g <- grid_site[order(match(grid_site$response, CASCADE_RESPONSES$response)), , drop = FALSE]
+  reg <- CASCADE_RESPONSES[match(g$response, CASCADE_RESPONSES$response), , drop = FALSE]
+  total <- nrow(g); stated <- sum(g$state != "none")
+  first <- if (!stated) sprintf("No weather driver is stated in advance for any of the %s yearly measures here.",
+                                cascade_num_word(total))
+    else sprintf("%s of the %s yearly measures here %s a weather driver stated in advance.",
+                 cascade_cap(cascade_num_word(stated)), cascade_num_word(total),
+                 if (stated == 1L) "has" else "have")
+  say <- function(state, one, many) {
+    hit <- which(g$state == state)
+    if (!length(hit)) return(NULL)
+    plural <- length(hit) > 1L || reg$is_plural[hit[1]]
+    sprintf(if (plural) many else one, cascade_cap(cascade_join_words(reg$plural[hit])))
   }
-  if (from == "temp") return("temp_spring")
-  from
+  results <- c(
+    say("supported", "%s is supported at this site.", "%s are supported at this site."),
+    say("suggestive", "%s went the expected way: suggestive, not settled.",
+        "%s went the expected way: suggestive, not settled."),
+    say("no_clear_link", "%s shows no clear link yet.", "%s show no clear link yet."),
+    say("opposite", "%s ran opposite to what was expected.", "%s ran opposite to what was expected."),
+    say("too_few", "%s has under six years so far.", "%s have under six years so far."),
+    say("not_measured", "%s has no yearly value here.", "%s have no yearly value here."),
+    say("not_ready", "%s is not ready to read yet.", "%s are not ready to read yet."))
+  none <- which(g$state == "none")
+  none_line <- if (length(none) && stated)
+    sprintf("No weather driver is stated for %s.", cascade_join_words(reg$plural[none], "or")) else NULL
+  c(first, results, none_line)
 }
-# r at each candidate lag for the curve (plain cor; n per point)
-exp_curve <- function(ann_site, from, to, lags = 0:3) {
-  do.call(rbind, lapply(lags, function(L) {
-    m <- lag_pairs(ann_site, from, to, L); n <- nrow(m)
-    r <- if (n >= 3) suppressWarnings(stats::cor(m$x, m$y)) else NA_real_
-    data.frame(lag = L, r = if (is.finite(r)) round(r, 2) else NA_real_, n = n)
-  }))
-}
-# best-of-K, autocorrelation-preserving adjusted p for the SELECTED (driver_col, lag).
-# Null = circular-shift the response series (preserves serial structure), RE-SCAN every
-# candidate (col,lag) combo, take max|r|; p_adj = P(null best |r| >= observed). Penalizes
-# both the lag/season search AND the annual autocorrelation that makes a free-shuffle p
-# anti-conservative. combos = list(list(col=, lag=), ...).
-exp_adj_p <- function(ann_site, to, combos, observed_r, nperm = 2000) {
-  if (is.null(ann_site) || !nrow(ann_site) || !to %in% names(ann_site)) return(NA_real_)
-  yrs <- suppressWarnings(as.integer(ann_site$year))
-  response <- suppressWarnings(as.numeric(ann_site[[to]]))
-  support <- yrs[is.finite(yrs) & is.finite(response)]
-  if (!length(support)) return(NA_real_)
-  # Bound the null by the response's finite support envelope. Site-wide years
-  # belonging only to another product are structural padding, not response gaps;
-  # genuine missing years inside the response envelope remain explicit.
-  a_grid <- merge(data.frame(year = seq.int(min(support), max(support))), ann_site,
-                  by = "year", all.x = TRUE, sort = TRUE)
-  y <- a_grid[[to]]; ny <- length(y)
-  if (ny < 4 || !is.finite(observed_r)) return(NA_real_)
-  scan_max <- function(a) {
-    rs <- vapply(combos, function(cb) {
-      m <- lag_pairs(a, cb$col, to, cb$lag)
-      if (nrow(m) >= 3) { r <- suppressWarnings(stats::cor(m$x, m$y)); if (is.finite(r)) abs(r) else NA_real_ } else NA_real_
-    }, numeric(1))
-    if (all(is.na(rs))) NA_real_ else max(rs, na.rm = TRUE)
+
+# The network's first screen. Returns a list of sentences by block; the page and
+# the tests read the same strings. A low-confidence row never carries a p here.
+# A link is written as a finding ("catch rate was higher ... at 10 of 13 sites")
+# only where sites are counted. Where nothing can be counted yet it is written as
+# the stated expectation ("catch rate higher ..."), never as a result.
+cascade_network_lines <- function(pooled, summary, companion = NULL) {
+  tier_word <- c(supported = "supported", suggestive = "suggestive", no_clear_link = "no clear link",
+                 opposite = "opposite", too_few = "too few years")
+  low1 <- function(x) paste0(tolower(substr(x, 1, 1)), substr(x, 2, nchar(x)))
+  stated <- function(x) sub(" (was|came) (higher|lower|earlier|later) ", " \\2 ", low1(x))
+  site_s <- function(n) ifelse(n == 1L, "site", "sites")
+  rows <- function(display) pooled[pooled$display == display, , drop = FALSE]
+  tested <- rows("tested")
+  tested_lines <- lapply(seq_len(nrow(tested)), function(i) {
+    u <- tested[i, ]
+    left <- NULL
+    cm <- if (!is.null(companion)) Filter(function(x) identical(x$unit, u$unit), companion) else list()
+    if (length(cm)) left <- vapply(cm[[1]]$leave_out, function(lo)
+      sprintf("%d of %d with %s left out", lo$went, lo$voting,
+              cascade_join_words(as.character(lo$years))), character(1))
+    family <- sprintf("corrected for %d pooled test%s", u$family_size, if (u$family_size == 1L) "" else "s")
+    p_txt <- if (u$family_size == 1L) sprintf("one-sided sign test %s, %s", cascade_fmt_p(u$p_sign), family)
+      else sprintf("one-sided sign test %s, and %s %s", cascade_fmt_p(u$p_sign), cascade_fmt_p(u$p_holm), family)
+    against <- trimws(strsplit(u$against_sites, ",", fixed = TRUE)[[1]])
+    list(unit = u$unit, response = u$response,
+      headline = sprintf("%s at %d of %d sites", u$phrase, u$went, u$sites_voting),
+      detail = sprintf("with six or more years, in the settings where that link was stated with moderate or strong confidence (%s).",
+        paste(c(p_txt, sprintf("%d of %d NEON domains", u$domains_went, u$domains),
+                sprintf("%d of %d with the trend removed", u$went_detrended, u$voting_detrended),
+                left), collapse = "; ")),
+      verdict = if (isTRUE(u$holds)) "Holds across sites: the corrected p is under 0.05, and most sites with the trend removed and most NEON domains go the same way."
+        else sprintf("%d of %d sites, not enough to say.", u$went, u$sites_voting),
+      against = if (length(against)) sprintf("Went the other way: %s.", cascade_join_words(against)) else NULL,
+      waiting = c(
+        if (u$sites_waiting > 0L) sprintf("%s more %s under six years.", cascade_cap(cascade_num_word(u$sites_waiting)),
+                                          if (u$sites_waiting == 1L) "site has" else "sites have"),
+        if (u$sites_stated > u$sites_measured) sprintf("At %s more the Atlas holds no yearly value.",
+                                                        cascade_num_word(u$sites_stated - u$sites_measured))),
+      by_setting = u$setting_counts)
+  })
+  counted <- rows("counted")
+  named <- rows("named")
+  waiting <- rows("waiting")
+  low <- rows("low_confidence")
+  not_ready <- rows("not_ready")
+  # "JORN (suggestive), SRER (no clear link, stated way)": each site with its own result.
+  name_sites <- function(x, against) {
+    parts <- regmatches(x, gregexpr("[A-Z0-9]{4} \\([a-z_]+\\)", x))[[1]]
+    against <- trimws(strsplit(against, ",", fixed = TRUE)[[1]])
+    paste(vapply(parts, function(p) {
+      site <- substr(p, 1, 4)
+      tier <- sub("^.*\\(([a-z_]+)\\)$", "\\1", p)
+      word <- if (tier %in% names(tier_word)) tier_word[[tier]] else tier
+      if (identical(tier, "no_clear_link"))
+        word <- paste0(word, if (site %in% against) ", other way" else ", stated way")
+      sprintf("%s (%s)", site, word)
+    }, character(1)), collapse = ", ")
   }
-  # There are only ny-1 distinct non-trivial circular shifts. Enumerate them
-  # exactly instead of sampling the same handful 2,000 times, and use the same
-  # add-one correction as perm_p_circular(). This makes the explorer honest
-  # about its finite p-value floor too.
-  shifts <- seq_len(ny - 1L)
-  perm_max <- vapply(shifts, function(k) {
-    a2 <- a_grid; a2[[to]] <- y[((seq_len(ny) - 1L + k) %% ny) + 1L]
-    scan_max(a2)
-  }, numeric(1))
-  if (!any(is.finite(perm_max))) return(NA_real_)
-  b <- sum(perm_max >= abs(observed_r) - 1e-9, na.rm = TRUE)
-  (b + 1) / (sum(is.finite(perm_max)) + 1)
+  none_parts <- sprintf("%s for %s", ifelse(seq_len(nrow(summary)) == 1L,
+                          sprintf("%d of %d sites", summary$sites_no_lead, summary$n_sites),
+                          as.character(summary$sites_no_lead)),
+                        CASCADE_RESPONSES$plural[match(summary$response, CASCADE_RESPONSES$response)])
+  list(
+    tested = tested_lines,
+    only = if (nrow(tested) == 1L) "It is the only stated link with enough sites to test."
+      else if (!nrow(tested)) "No stated link has five voting sites yet, so none is tested." else NULL,
+    counted = if (nrow(counted)) sprintf("%s at %d of %d sites", low1(counted$phrase), counted$went, counted$sites_voting) else character(),
+    named = if (nrow(named)) vapply(seq_len(nrow(named)), function(i)
+      sprintf("%s: %s", stated(named$phrase[i]), name_sites(named$voting_sites[i], named$against_sites[i])),
+      character(1)) else character(),
+    waiting = if (nrow(waiting)) sprintf("%s: stated at %d %s, none with six years yet", stated(waiting$phrase),
+                                          waiting$sites_stated, site_s(waiting$sites_stated)) else character(),
+    low = if (nrow(low)) vapply(seq_len(nrow(low)), function(i) {
+      u <- low[i, ]
+      if (u$sites_voting > 0L) sprintf("%s at %d of %d %s", low1(u$phrase), u$went, u$sites_voting, site_s(u$sites_voting))
+      else sprintf("%s: stated at %d %s, none readable yet", stated(u$phrase), u$sites_stated, site_s(u$sites_stated))
+    }, character(1)) else character(),
+    not_ready = if (nrow(not_ready)) sprintf("%s: stated at %d %s", stated(not_ready$phrase), not_ready$sites_stated,
+                                              site_s(not_ready$sites_stated)) else character(),
+    # "None stated" is a result with its own line, outside every count above.
+    none_line = sprintf("No weather driver leads at %s.", cascade_join_words(none_parts)),
+    none = sprintf("No weather driver leads for %s at %d of %d sites.",
+                   CASCADE_RESPONSES$plural[match(summary$response, CASCADE_RESPONSES$response)],
+                   summary$sites_no_lead, summary$n_sites))
 }
 
 # which measurement layers have any data at a site
@@ -661,12 +731,40 @@ layers_present <- function(ann_site, signals) {
   }, logical(1))
 }
 
-# tidy z-scored long frame for the ladder (one layer), only signals with >=2 finite years.
-# Seasonal climate signals (ladder=FALSE) are kept off the main ladder to avoid clutter —
-# they drive the desert priors and the dedicated Seasonal Climate panel instead.
-ladder_layer <- function(ann_site, signals, layer) {
+# Where to put each point's text label so labels of close points do not sit on
+# top of each other. x and y are the plotted values; a label is about `w` of the
+# x range wide and `h` of the y range tall. Each point takes the first of top,
+# bottom, right, left whose label box clears every label already placed and
+# every other point; with no clear side it keeps the one with the least overlap.
+# from NEON-Small-Mammal-Tracker-App@c3c4b6e R/helpers.R
+label_positions <- function(x, y, w = 0.13, h = 0.09) {
+  n <- length(x); if (!n) return(character(0))
+  nx <- (x - min(x)) / max(diff(range(x)), 1e-9); ny <- (y - min(y)) / max(diff(range(y)), 1e-9)
+  side <- c("top center", "bottom center", "middle right", "middle left")
+  off <- list(c(0, h), c(0, -h), c(w / 2 + 0.03, 0), c(-w / 2 - 0.03, 0))
+  # a label's text is a little shorter than the step that lifts it off its point
+  th <- 0.8 * h
+  hit <- function(cx, cy, bx, by, bw = w, bh = th) abs(cx - bx) < (w + bw) / 2 & abs(cy - by) < (th + bh) / 2
+  out <- character(n); lx <- ly <- rep(NA_real_, n)
+  for (i in order(-ny, nx)) {
+    cost <- vapply(seq_along(side), function(k) {
+      cx <- nx[i] + off[[k]][1]; cy <- ny[i] + off[[k]][2]
+      placed <- which(!is.na(lx))
+      sum(hit(cx, cy, lx[placed], ly[placed])) + sum(hit(cx, cy, nx[-i], ny[-i], 0.03, 0.05)) +
+        (cx < -0.02 || cx > 1.02) + 0.01 * (k - 1)
+    }, numeric(1))
+    k <- which.min(cost); out[i] <- side[k]; lx[i] <- nx[i] + off[[k]][1]; ly[i] <- ny[i] + off[[k]][2]
+  }
+  out
+}
+
+# Tidy z-scored long frame for the ladder (one layer), only signals with three or
+# more finite years. `keys` overrides the signal table's ladder flag: the weather
+# strip shows the windows stated for the site's climate setting, main driver first.
+ladder_layer <- function(ann_site, signals, layer, keys = NULL) {
   lad <- if ("ladder" %in% names(signals)) signals$ladder %in% TRUE else rep(TRUE, nrow(signals))
-  ks <- signals$key[signals$layer == layer & lad]
+  ks <- if (is.null(keys)) signals$key[signals$layer == layer & lad]
+        else keys[keys %in% signals$key[signals$layer == layer] & keys %in% names(ann_site)]
   out <- lapply(ks, function(k) {
     # need >=3 finite years: a z-score of exactly 2 points is always {-0.71,+0.71}
     # regardless of the values — a meaningless straight line on the ladder.
@@ -685,16 +783,19 @@ LAYER_META <- list(
   phenology = list(title = "GREEN-UP TIMING",  icon = "flower2",    col = "#9bd24a"),
   producer  = list(title = "PLANT OBSERVATIONS", icon = "tree",      col = "#5fb56a"),
   consumer  = list(title = "ANIMAL OBSERVATIONS", icon = "bug",      col = "#fb8a7e"))
-# Verdict tiers are DIRECTION verdicts, NOT significance claims. The "consistent"
-# key is kept for CSS/lookup stability but now means ALIGNED:
-# sign matches AND the block-bootstrap interval excludes zero. teal/gold/coral preserved.
+# Evidence tiers from climate_evidence_tier() plus the four states that carry no
+# number. The four empty states never share one colour: "none" is a result (no
+# weather driver is stated), "too_few" is waiting, "not_measured" means no
+# records here, "not_ready" means the number is not yet per unit of effort.
 TIER_META <- list(
-  consistent  = list(lab = "Aligned (clean direction)", col = "#2dd4bf", text_col = "#0b6f68", ink = "#063b35", icon = "check-circle-fill"),
-  apparent    = list(lab = "Apparent only",             col = "#e0b43a", text_col = "#755900", ink = "#2e2406", icon = "dash-circle-fill"),
-  neutral     = list(lab = "No usable direction",        col = "#7b8798", text_col = "#4f5d70", ink = "#ffffff", icon = "dash-circle"),
-  counter     = list(lab = "Counter to prior",          col = "#fb8a7e", text_col = "#a6332b", ink = "#3a0e08", icon = "x-circle-fill"),
-  exploratory = list(lab = "Exploratory (n<6)",         col = "#4a5d78", text_col = "#4a5d78", ink = "#ffffff", icon = "hourglass-split"),
-  insufficient= list(lab = "Too few years",             col = "#5d6b79", text_col = "#53606d", ink = "#ffffff", icon = "slash-circle"))
+  supported     = list(lab = "Supported at this site",      col = "#2dd4bf", text_col = "#0b6f68", ink = "#063b35", icon = "check-circle-fill"),
+  suggestive    = list(lab = "Suggestive, not settled",     col = "#e0b43a", text_col = "#755900", ink = "#2e2406", icon = "dash-circle-fill"),
+  no_clear_link = list(lab = "No clear link",               col = "#9aa5b4", text_col = "#4f5d70", ink = "#1d2733", icon = "dash-circle"),
+  opposite      = list(lab = "Opposite to expected",        col = "#fb8a7e", text_col = "#a6332b", ink = "#3a0e08", icon = "x-circle-fill"),
+  too_few       = list(lab = "Too few years (under 6)",     col = "#4a5d78", text_col = "#4a5d78", ink = "#ffffff", icon = "hourglass-split"),
+  none          = list(lab = "No weather driver stated",    col = "#8f7fd6", text_col = "#5a49a8", ink = "#ffffff", icon = "info-circle"),
+  not_measured  = list(lab = "Not measured here",           col = "#e6e9ee", text_col = "#5d6b79", ink = "#3b4652", icon = "slash-circle"),
+  not_ready     = list(lab = "Not ready (not per effort)",  col = "#b8875a", text_col = "#7a4f24", ink = "#ffffff", icon = "tools"))
 
 # ===========================================================================
 # QC-flag panel (the suite gold standard, §7) — ranked "VERIFY, not wrong"
@@ -702,10 +803,11 @@ TIER_META <- list(
 #   flags = ranked list (high > warn > info) each with key/level/title/n/detail,
 #   sets  = the EXACT offending rows behind each flag (key -> data.frame), so the
 #           UI can expand a chip to the records that earned it.
-# Every flag is a thing to LOOK AT, never a thing that's "broken" — the cascade's
-# QC choices (the connected recurrent-species green-up gate, the within-site MAD temp NA, the
-# CI-spans-zero "apparent" guard) are CORRECT; this panel surfaces where they bit.
-# Computed entirely from the bundle (annual rows + cached links) — no recompute.
+# Every flag is a thing to LOOK AT, never a thing that's "broken": the choices
+# behind them (the connected recurrent-species green-up gate, the six-pair rule
+# for a stated link, the "not ready" hold on a number that is not yet per unit of
+# effort) are deliberate; this panel shows where they bit.
+# Computed entirely from the bundle (annual rows + cached links), no recompute.
 cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
   flags <- list(); sets <- list()
   add <- function(key, level, title, detail, set = NULL) {
@@ -717,43 +819,19 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
   a <- if (is.null(ann_site)) data.frame() else ann_site
   lk <- if (is.null(links_site)) data.frame() else links_site
 
-  # (1) Climate missing where biology is present: the gaps that thin every link
-  # n. An annual temperature needs all 12 calendar months (build ann_env()). A
-  # year with no climate month at all is a sampling gap (info, climate_not_sampled).
-  # A year with 1 to 11 valid months, or with 12 months whose annual value the
-  # within-site MAD screen removed, is a warn (climate_na). temp_n_months splits them.
+  # (1) Weather comes from Daymet (data/climate.rds), which has every month for
+  # every site from 1991 to 2025, so there is no weather-gap flag. A year with a
+  # biological signal after the last Daymet year cannot enter a link.
   if (nrow(a) && "temp" %in% names(a)) {
     bio_keys <- intersect(c("greenup_doy", "plant_richness", "mammal_cpue", "bird_index",
                             "mosq_activity", "beetle_activity"), names(a))
     has_bio  <- if (length(bio_keys)) rowSums(!is.na(a[, bio_keys, drop = FALSE])) > 0 else rep(FALSE, nrow(a))
-    gap <- a[has_bio & is.na(a$temp), , drop = FALSE]
-    if (nrow(gap)) {
-      show <- intersect(c("year", "temp_n_months", "precip_n_months", "temp", "precip",
-                          "greenup_doy", "plant_richness", "mammal_cpue", "bird_index"),
-                        names(gap))
-      months <- if ("temp_n_months" %in% names(gap))
-        suppressWarnings(as.numeric(gap$temp_n_months)) else rep(NA_real_, nrow(gap))
-      unsampled <- !is.finite(months) | months == 0
-      nulled <- is.finite(months) & months >= 12
-      partial <- !unsampled
-      s <- function(n) if (n == 1) "" else "s"
-      if (any(partial)) {
-        np <- sum(partial & !nulled)
-        nn <- sum(nulled)
-        add("climate_na", "warn", "Climate missing where biology is present",
-            paste0("Annual temperature is NA in ", sum(partial), " year", s(sum(partial)),
-                   " that have a biological signal and some climate months. ",
-                   if (np) paste0(np, " year", s(np), " had 1 to 11 valid months, and an annual value needs all 12. ") else "",
-                   if (nn) paste0(nn, " year", s(nn), " had all 12 months, but the within-site MAD screen removed the annual value as an implausible sensor read. ") else "",
-                   "Those years cannot enter a link. Check the month counts before reading the gap as no climate effect."),
-            gap[partial, show, drop = FALSE])
-      }
-      if (any(unsampled))
-        add("climate_not_sampled", "info", "No climate months where biology is present",
-            paste0(sum(unsampled), " year", s(sum(unsampled)),
-                   " with a biological signal have no climate month at all (not sampled), so they cannot enter a link. This is missing coverage, not a weak climate effect."),
-            gap[unsampled, show, drop = FALSE])
-    }
+    gap <- a[has_bio & is.na(a$temp), intersect(c("year", bio_keys), names(a)), drop = FALSE]
+    if (nrow(gap))
+      add("weather_after_record", "info", "Years after the weather record ends",
+          paste0(nrow(gap), " year", if (nrow(gap) == 1) "" else "s",
+                 " with a biological signal fall after the last Daymet year, so they cannot enter a link yet."),
+          gap)
   }
 
   # (2) Phenology audit — the annual index needs >=2 resolved recurrent species,
@@ -874,32 +952,25 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
     }
   }
 
-  # A lack of interval-bearing links is an absence of usable evidence, not a
-  # reason to display the all-clear path.
-  if (nrow(lk) && all(c("n", "lo", "hi") %in% names(lk))) {
-    interval_rows <- lk[lk$n >= 6 & is.finite(lk$lo) & is.finite(lk$hi), , drop = FALSE]
-    if (!nrow(interval_rows))
-      add("interval_absent", "info", "No link has a usable uncertainty interval",
-          "No link at this site currently has both enough overlapping years and a finite block-bootstrap interval. Direction evidence is absent here; it did not pass every check.")
-  }
-
-  # (3) WARN: vote-eligible "apparent" links. link_stat() assigns "apparent" only
-  # when the sign matches the stated direction and the 95% block-bootstrap interval
-  # does not exclude zero, so no second interval test is applied here. Only rows
-  # that enter the cross-site vote (expected = TRUE) are listed: out-of-prior rows
-  # never count toward a tally. Surface them so a reader does not promote an
-  # "apparent" to a result.
-  if (nrow(lk) && "tier" %in% names(lk)) {
-    vote_eligible <- if ("expected" %in% names(lk)) lk$expected %in% TRUE else rep(TRUE, nrow(lk))
-    ap <- lk[lk$tier %in% "apparent" & vote_eligible, , drop = FALSE]
-    if (nrow(ap)) {
-      lab <- function(k) if (!is.null(signals) && k %in% signals$key) signals$label[signals$key == k][1] else k
-      ap$link <- vapply(seq_len(nrow(ap)), function(i) sprintf("%s -> %s", lab(ap$from[i]), lab(ap$to[i])), character(1))
-      show <- intersect(c("link","lag","n","r","lo","hi","p"), names(ap))
-      add("apparent_ci0", "warn", "“Apparent” links whose CI spans zero",
-          paste0(nrow(ap), " vote-eligible link", if (nrow(ap) == 1) "" else "s",
-                 " point in the stated direction but the 95% circular block-bootstrap interval does not exclude 0; the sign is not yet clean at this site's n. Compare the raw, adjusted, trend, and outcome-estimator cross-site summaries on Across NEON. Tap to inspect each pairing."),
-          ap[, show, drop = FALSE])
+  # (3) Stated links that cannot be read yet. A lead under six year-pairs shows
+  # no correlation anywhere; list them so the gap reads as waiting, not as no link.
+  if (nrow(lk) && all(c("role", "tier", "n") %in% names(lk))) {
+    few <- lk[lk$role == "lead" & lk$tier %in% "too_few", , drop = FALSE]
+    if (nrow(few)) {
+      show <- intersect(c("response", "label", "lag", "n", "confidence"), names(few))
+      add("lead_too_few", "info", "Stated drivers with under six year-pairs",
+          paste0(nrow(few), " stated main driver", if (nrow(few) == 1) " has" else "s have",
+                 " fewer than six year-pairs here, so no correlation is shown for ",
+                 if (nrow(few) == 1) "it" else "them", ". Six are needed."),
+          few[, show, drop = FALSE])
+    }
+    nr <- lk[lk$role == "lead" & lk$tier %in% "not_ready", , drop = FALSE]
+    if (nrow(nr)) {
+      show <- intersect(c("response", "label", "lag", "n"), names(nr))
+      add("lead_not_ready", "info", "Stated drivers whose response is not ready",
+          paste0(nrow(nr), " stated main driver", if (nrow(nr) == 1) " pairs" else "s pair",
+                 " with a yearly number that is not yet per unit of effort or not the measure the row is written for, so no result is shown."),
+          nr[, show, drop = FALSE])
     }
   }
 
@@ -915,15 +986,10 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
     mammal_cpue = list(total = "mammal_captures", effort = "mammal_trap_nights", log = TRUE),
     greenup_doy = list(total = "greenup_n_individuals", effort = "greenup_n_onsets", log = FALSE))
   enters_link <- function(key, yr) {
-    if (!nrow(lk) || !all(c("from", "to", "lag", "n") %in% names(lk))) return(FALSE)
-    rows <- lk[which((lk$from == key | lk$to == key) & lk$n >= 3), , drop = FALSE]
-    any(vapply(seq_len(nrow(rows)), function(i) {
-      as_response <- identical(rows$to[i], key)
-      other <- if (as_response) rows$from[i] else rows$to[i]
-      lag <- as.integer(rows$lag[i])
-      other_year <- if (as_response) yr - lag else yr + lag
-      other %in% names(a) && any(is.finite(suppressWarnings(as.numeric(a[[other]][a$year %in% other_year]))))
-    }, logical(1)))
+    if (!nrow(lk) || !all(c("signal", "years", "n") %in% names(lk))) return(FALSE)
+    rows <- lk[lk$signal == key & is.finite(lk$n) & lk$n >= 6 &
+                 !lk$tier %in% c("not_ready", "not_measured", "too_few"), , drop = FALSE]
+    any(vapply(strsplit(rows$years, ",", fixed = TRUE), function(v) yr %in% as.integer(v), logical(1)))
   }
   outlier_rows <- do.call(rbind, lapply(names(outlier_specs), function(key) {
     spec <- outlier_specs[[key]]

@@ -1,9 +1,11 @@
 # ===========================================================================
-# NEON Driver Cascade — build_cascade.R
-# Assemble a per-site ANNUAL signal table from the seven sibling bundles + the
-# small-mammal env overlays. Reads existing .rds only — NO neonUtilities, so
-# plain R-4.5.x runs it. Output: data/cascade.rds plus the generated codebook.
-# Run from the NEON-Driver-Cascade dir.
+# NEON Cross-Product Response Atlas, build_cascade.R
+# Assembles the per-site yearly table from the seven sibling bundles, takes the
+# weather windows from the suite climate bundle (data/climate.rds, Daymet), and
+# tests the driver stated for each site's climate setting with the suite method
+# (R/climate.R). Reads existing .rds only; no neonUtilities and no download.
+# Output: data/cascade.rds plus the generated codebook.
+# Run through scripts/rebuild_all.R only.
 # ===========================================================================
 source("scripts/generation_guard.R", local = TRUE)
 suppressPackageStartupMessages({ library(dplyr) })
@@ -13,7 +15,8 @@ suppressPackageStartupMessages({ library(dplyr) })
 LOCAL_BUILD_INPUT_PATHS <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
-  "R/site_metadata.R", "R/source_adapters.R")
+  "R/site_metadata.R", "R/source_adapters.R", "R/climate.R",
+  "data/climate.rds", "data/driver_priors.csv")
 cascade_local_input_inventory <- function(paths) {
   if (any(!file.exists(paths)))
     stop(sprintf("local build input(s) missing: %s",
@@ -35,12 +38,26 @@ BUILD_SCRIPT_MD5 <- LOCAL_BUILD_INPUTS$md5[
 SOURCE_ADAPTERS_MD5 <- LOCAL_BUILD_INPUTS$md5[
   match("R/source_adapters.R", LOCAL_BUILD_INPUTS$relative_path)]
 
-# helpers for the cross-site direct-pair precompute (eligibility-aware site_links + pooling) and the
-# bundle/search schema constants; the builder must not carry a second version source.
-eval(parse(file = "R/cascade_helpers.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)   # %||%, site_links(), pooled_links()
-eval(parse(file = "R/site_metadata.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)     # neon_sites, biome_class(), biome_of(), biome_label()
+# helpers for the stated-link join and the count across sites (one vote per site, the
+# eligibility rules) and the bundle/search schema constants; the builder must not carry a
+# second version source.
+eval(parse(file = "R/cascade_helpers.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)   # %||%, the stated-link join and the count across sites
+eval(parse(file = "R/site_metadata.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)     # neon_sites, site_bio()
 eval(parse(file = "R/source_adapters.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)   # reviewed local adapters; never execute sibling code
 source("scripts/source_snapshot.R") # archive and verify exact recorded Git objects
+# The suite's shared weather and stated-driver method (copied byte for byte from
+# the suite climate package; never edited here). Build time only: the app reads
+# the precomputed links, cards and pairs from cascade.rds.
+eval(parse(file = "R/climate.R", encoding = "UTF-8", keep.source = FALSE), envir = .GlobalEnv)
+CLIM <- climate_load("data/climate.rds")
+if (is.null(CLIM) || !identical(CLIM$meta$schema, CASCADE_CLIMATE_SCHEMA))
+  stop("data/climate.rds is missing or not the suite climate schema", call. = FALSE)
+CLIM_PRIORS_FILE <- climate_read_priors("data/driver_priors.csv")
+CLIM_PRIORS_MD5 <- unname(tools::md5sum("data/driver_priors.csv"))
+if (!identical(CLIM_PRIORS_MD5, CLIM$meta$priors_md5) ||
+    !identical(unique(CLIM_PRIORS_FILE$version), CLIM$meta$priors_version) ||
+    !identical(unique(CLIM$priors$version), CLIM$meta$priors_version))
+  stop("data/driver_priors.csv does not match the table inside data/climate.rds", call. = FALSE)
 assert_local_build_inputs_unchanged()
 # Where the sibling repos live. Locally that's the VGS-R folder; in CI the refresh
 # workflow clones each sibling into a workspace and sets CASCADE_ROOT to it. The
@@ -291,12 +308,14 @@ assert_unique_year <- function(df, label) {
 }
 
 # ---- per-product annual extractors (return data.frame site,year,<signals>) ----
-ann_env <- function(site) {                       # climate + coarse NEON phenology %
+ann_env <- function(site) {                       # coarse NEON phenology % from the mammal overlay
+  # Weather no longer comes from this overlay (see ann_daymet()). Only the
+  # opportunistic fruiting peak is read here; it is retired in a later phase.
   e <- rd(file.path(APP$mammal, "data/env", paste0(site, ".rds"))); if (is.null(e)) return(NULL)
-  required <- c("temp_c", "precip_mm", "fruiting_pct", "fruiting_pct_n")
+  required <- c("fruiting_pct", "fruiting_pct_n")
   missing <- setdiff(required, names(e))
   if (length(missing) || !any(c("date", "ym") %in% names(e)))
-    stop(sprintf("%s climate overlay lacks required field(s): %s", site,
+    stop(sprintf("%s phenology overlay lacks required field(s): %s", site,
                  paste(c(missing,
                          if (!any(c("date", "ym") %in% names(e))) "date/ym"),
                        collapse = ", ")), call. = FALSE)
@@ -308,21 +327,10 @@ ann_env <- function(site) {                       # climate + coarse NEON phenol
   if (!nrow(e)) return(NULL)
   ym <- paste(e$year, e$month, sep = "-")
   if (anyDuplicated(ym))
-    stop(sprintf("%s climate overlay has duplicate year-month rows; aggregate upstream before building", site), call. = FALSE)
-  # An annual mean/total requires all 12 distinct calendar months.  The previous
-  # 8/10-month gates admitted seasonally biased means and unscaled partial sums.
-  # Keep the support counts in the bundle so every NA is auditable downstream.
-  agg <- e %>% filter(!is.na(.data$year)) %>% group_by(year) %>% summarise(
-    temp_n_months = sum(is.finite(.data$temp_c) & .data$temp_c > -40 & .data$temp_c < 50),
-    precip_n_months = sum(is.finite(.data$precip_mm) & .data$precip_mm >= 0 & .data$precip_mm < 2000),
-    temp = { ok <- is.finite(.data$temp_c) & .data$temp_c > -40 & .data$temp_c < 50
-             if (sum(ok) == 12L) mean(.data$temp_c[ok]) else NA_real_ },
-    precip = { ok <- is.finite(.data$precip_mm) & .data$precip_mm >= 0 & .data$precip_mm < 2000
-               if (sum(ok) == 12L) sum(.data$precip_mm[ok]) else NA_real_ },
-    # This is an opportunistic observed-month peak, not a fixed-season annual
-    # fruiting estimate. Months enter only with >=5 observed individuals. Persist
-    # both opportunity count and conservative support (minimum n among tied peak
-    # months); the link remains context-only because opportunity varies by year.
+    stop(sprintf("%s overlay has duplicate year-month rows; aggregate upstream before building", site), call. = FALSE)
+  e %>% filter(!is.na(.data$year)) %>% group_by(year) %>% summarise(
+    # An opportunistic observed-month peak, not a fixed-season annual fruiting
+    # estimate. Months enter only with >=5 observed individuals.
     fruiting_n_eligible_months = sum(is.finite(.data$fruiting_pct) &
       is.finite(.data$fruiting_pct_n) & .data$fruiting_pct_n >= 5),
     fruiting_peak_n_individuals = {
@@ -339,58 +347,29 @@ ann_env <- function(site) {                       # climate + coarse NEON phenol
     fruiting_pct = { ok <- is.finite(.data$fruiting_pct) &
                        is.finite(.data$fruiting_pct_n) & .data$fruiting_pct_n >= 5
                      if (any(ok)) max(.data$fruiting_pct[ok]) else NA_real_ },
-    .groups="drop")
-  # Within-site temp outlier: NA any year whose annual mean is implausibly far from
-  # this SITE's own median — catches a corrupted-sensor year (e.g. SCBI 2018, whose
-  # summer months read deeply negative) that a fixed window/median can't, since ~40%
-  # of its months are bad. Needs >=4 finite years to anchor a robust median.
-  tv <- agg$temp[is.finite(agg$temp)]
-  if (length(tv) >= 4) { med <- stats::median(tv); thr <- max(6, 3 * stats::mad(tv))
-    agg$temp[is.finite(agg$temp) & abs(agg$temp - med) > thr] <- NA_real_ }
-  agg %>% mutate(site = site, .before = 1)
+    .groups = "drop") %>% mutate(site = site, .before = 1)
 }
-ann_env_seasonal <- function(site) {              # registered seasonal climate proxies/context windows
-  # Annual precipitation can blur distinct seasonal water inputs, so retain fixed
-  # Oct-Mar, Jul-Sep, and Mar-May context windows from the same monthly overlay.
-  # Except for spring temperature paired with green-up, these are contextual proxy
-  # contrasts, not measured mechanisms. Completeness gates prevent partial windows
-  # from being mistaken for comparable seasonal summaries.
-  e <- rd(file.path(APP$mammal, "data/env", paste0(site, ".rds"))); if (is.null(e)) return(NULL)
-  e$date <- as.Date(e$date %||% paste0(e$ym, "-01"))
-  e$year <- yr_of(e$date); e$mo <- suppressWarnings(as.integer(format(e$date, "%m")))
-  e <- e[is.finite(e$year) & is.finite(e$mo), , drop = FALSE]; if (!nrow(e)) return(NULL)
-  if (anyDuplicated(paste(e$year, e$mo, sep = "-")))
-    stop(sprintf("%s seasonal climate overlay has duplicate year-month rows", site), call. = FALSE)
-  e$precip_mm[!(is.finite(e$precip_mm) & e$precip_mm >= 0 & e$precip_mm < 2000)] <- NA
-  e$temp_c[!(is.finite(e$temp_c) & e$temp_c > -40 & e$temp_c < 50)] <- NA
-  e$wy <- ifelse(e$mo >= 10, e$year + 1L, e$year)   # Oct-Dec credited to the year winter ENDS
-  # Complete-window gates: missing a shoulder month can bias a seasonal sum/mean
-  # just as badly as a missing month biases the annual metric. Persist support.
-  win <- e %>% filter(.data$mo %in% c(10,11,12,1,2,3)) %>% group_by(year = .data$wy) %>%
-    summarise(precip_winter_n_months = sum(!is.na(.data$precip_mm)),
-              precip_winter = if (precip_winter_n_months == 6L) sum(.data$precip_mm) else NA_real_,
-              .groups = "drop")
-  mon <- e %>% filter(.data$mo %in% c(7,8,9)) %>% group_by(year = .data$year) %>%
-    summarise(precip_monsoon_n_months = sum(!is.na(.data$precip_mm)),
-              precip_monsoon = if (precip_monsoon_n_months == 3L) sum(.data$precip_mm) else NA_real_,
-              .groups = "drop")
-  spr <- e %>% filter(.data$mo %in% c(3,4,5)) %>% group_by(year = .data$year) %>%
-    summarise(temp_spring_n_months = sum(!is.na(.data$temp_c)),
-              temp_spring = if (temp_spring_n_months == 3L) mean(.data$temp_c) else NA_real_,
-              .groups = "drop")
-  assert_unique_year(win, paste0(site, " winter climate")); assert_unique_year(mon, paste0(site, " monsoon climate")); assert_unique_year(spr, paste0(site, " spring temp"));
-  out <- Reduce(function(a, b) full_join(a, b, by = "year", relationship = "one-to-one"), list(win, mon, spr))
-  # Crop output years before MAD: shoulder months may come from the preceding
-  # calendar year, but future/out-of-window summaries must never set QC thresholds.
-  out <- out[is.finite(out$year) & out$year >= MIN_YEAR &
-               out$year <= LAST_COMPLETE_YEAR, , drop = FALSE]
-  if (!nrow(out)) return(NULL)
-  # same within-site MAD outlier QC the annual temp path uses (catches the SCBI-2018
-  # corrupted-sensor year a naive seasonal recompute would let through).
-  tv <- out$temp_spring[is.finite(out$temp_spring)]
-  if (length(tv) >= 4) { med <- stats::median(tv); thr <- max(6, 3 * stats::mad(tv))
-    out$temp_spring[is.finite(out$temp_spring) & abs(out$temp_spring - med) > thr] <- NA_real_ }
-  out %>% mutate(site = site, .before = 1)
+# Weather for every site from Daymet v4 R1 (data/climate.rds, seasonal table):
+# every month is present, so no completeness gate or outlier screen is needed.
+# NEON's own tower and gauge stay in the product apps' monthly overlays.
+# temp_preseason here is the setting's default window; the stated-link block
+# replaces it at sites with green-up years by the window ending in the month
+# green-up usually falls, the series green-up is tested against.
+DAYMET_COLS <- c(precip = "precip_cal", temp = "temp_cal", precip_winter = "precip_winter",
+                 precip_monsoon = "precip_monsoon", temp_spring = "temp_spring",
+                 temp_preseason = "temp_preseason", precip_cool = "precip_cool",
+                 precip_gs = "precip_gs", temp_summer = "temp_summer",
+                 precip_wet_trop = "precip_wet_trop", swe_max_mm = "swe_max_mm",
+                 melt_doy = "melt_doy")
+ann_daymet <- function(site) {
+  x <- CLIM$seasonal[CLIM$seasonal$site == site, , drop = FALSE]
+  if (!nrow(x)) stop(sprintf("data/climate.rds has no Daymet rows for %s", site), call. = FALSE)
+  x <- x[x$year >= MIN_YEAR & x$year <= LAST_COMPLETE_YEAR, , drop = FALSE]
+  if (!nrow(x)) return(NULL)
+  out <- data.frame(site = site, year = as.integer(x$year), stringsAsFactors = FALSE)
+  for (k in names(DAYMET_COLS)) out[[k]] <- as.numeric(x[[DAYMET_COLS[[k]]]])
+  assert_unique_year(out, paste0(site, " Daymet weather"))
+  out
 }
 ann_phe <- function(site) {                       # composition-adjusted green-up timing
   b <- rd(file.path(APP$phe, "data/sites", paste0(site, ".rds"))); if (is.null(b)) return(NULL)
@@ -960,7 +939,7 @@ ann_veg <- function(site, b, shape) {             # producer standing stock -- a
 }
 # ---- Driver site scope: the reviewed 46-site universe, fixed by decision ----
 # Siblings may add sites upstream (Mosquito added PUUM, Hawaii, in 2026-08). A new
-# site changes the atlas universe, the published site count, biome groupings and
+# site changes the atlas universe, the published site count, climate-setting groups and
 # pooled-vote eligibility, so it is a coverage decision, not a lookup repair.
 # Owner disposition 2026-09-24: HOLD at 46. Sites outside this list are excluded
 # and reported, never silently absorbed. Expanding it needs a coverage review and
@@ -994,7 +973,7 @@ MAMMAL_SHAPE <- cascade_mammal_resolve_shape(setNames(lapply(all_sites, function
 cat("\nsmall-mammal bundle shape:", MAMMAL_SHAPE, "\n")
 MAMMAL_INDEX <- identical(MAMMAL_SHAPE, "schema2")
 join_all <- function(site) {
-  parts <- Filter(Negate(is.null), list(ann_env(site), ann_env_seasonal(site), ann_phe(site), ann_plant(site), ann_mammal(site, MAMMAL_SHAPE), ann_bird(site), ann_mosq(site), ann_beetle(site)))
+  parts <- Filter(Negate(is.null), list(ann_daymet(site), ann_env(site), ann_phe(site), ann_plant(site), ann_mammal(site, MAMMAL_SHAPE), ann_bird(site), ann_mosq(site), ann_beetle(site)))
   if (!length(parts)) return(NULL)
   invisible(lapply(seq_along(parts), function(i) assert_unique_year(parts[[i]], paste0(site, " part ", i))));
   Reduce(function(a,b) full_join(a,b,by=c("site","year"), relationship = "one-to-one"), parts)
@@ -1005,11 +984,9 @@ annual <- annual[!is.na(annual$year) & annual$year >= MIN_YEAR &
 annual <- annual %>% arrange(.data$site, .data$year)
 
 # ensure every signal column exists even if no site had it
-SIGCOLS <- c("precip","temp","precip_winter","precip_monsoon","temp_spring","fruiting_pct","greenup_doy","plant_richness","plant_q1","plant_q2","plant_intro_pct","mammal_cpue","mammal_mnka","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness")
+SIGCOLS <- c(names(DAYMET_COLS),"fruiting_pct","greenup_doy","plant_richness","plant_q1","plant_q2","plant_intro_pct","mammal_cpue","mammal_mnka","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness")
 for (col in SIGCOLS) if (!col %in% names(annual)) annual[[col]] <- NA_real_
 SUPPORT_COLS <- c(
-  "temp_n_months", "precip_n_months", "precip_winter_n_months",
-  "precip_monsoon_n_months", "temp_spring_n_months",
   "fruiting_n_eligible_months", "fruiting_peak_n_individuals",
   "greenup_n_onsets", "greenup_n_left_censored", "greenup_n_taxon_excluded",
   "greenup_n_individuals", "greenup_n_species", "greenup_reference_doy",
@@ -1026,16 +1003,23 @@ SUPPORT_COLS <- c(
 for (col in SUPPORT_COLS) if (!col %in% names(annual)) annual[[col]] <- NA_real_
 
 # ---- signal metadata: trophic layer + display + direction-of-"more" ----
-# `ladder` = show on the main stacked ladder. Seasonal climate signals are ladder=FALSE:
-# they provide registered context proxies (and spring-temperature green-up sensitivity)
-# without crowding the main display.
+# `ladder` = may be drawn on the timeline. The weather strip of the timeline shows
+# only the windows stated for the site's climate setting (see the app's ladder);
+# the calendar-year totals and the modelled snow values stay off it.
 signals <- tibble::tribble(
   ~key,            ~label,                         ~layer,       ~unit,        ~higher_is,     ~ladder,
-  "precip",        "Precipitation (annual)",       "climate",    "mm/yr",      "wetter",        TRUE,
-  "temp",          "Mean temperature",             "climate",    "°C",         "warmer",        TRUE,
-  "precip_winter", "Winter rain (Oct–Mar)",        "climate",    "mm",         "wetter winter", FALSE,
-  "precip_monsoon","Monsoon rain (Jul–Sep)",       "climate",    "mm",         "wetter monsoon",FALSE,
-  "temp_spring",   "March to May temperature",     "climate",    "°C",         "warmer Mar-May", FALSE,
+  "precip",        "Rain and snow, January to December", "climate", "mm",   "wetter",        FALSE,
+  "temp",          "Temperature, January to December",   "climate", "°C", "warmer",        FALSE,
+  "precip_winter", "October to March rain",        "climate",    "mm",         "wetter",        TRUE,
+  "precip_monsoon","July to September rain",       "climate",    "mm",         "wetter",        TRUE,
+  "temp_spring",   "March to May temperature",     "climate",    "°C",    "warmer",        FALSE,
+  "temp_preseason","Pre-season temperature",       "climate",    "°C",    "warmer",        TRUE,
+  "precip_cool",   "October to May rain",          "climate",    "mm",         "wetter",        TRUE,
+  "precip_gs",     "April to September rain",      "climate",    "mm",         "wetter",        TRUE,
+  "temp_summer",   "June to August temperature",   "climate",    "°C",    "warmer",        TRUE,
+  "precip_wet_trop","August to November rain",     "climate",    "mm",         "wetter",        TRUE,
+  "swe_max_mm",    "Peak snow water (modelled)",   "climate",    "mm",         "deeper snow",   FALSE,
+  "melt_doy",      "Snow-free date (modelled)",    "climate",    "day of year","later",         FALSE,
   "greenup_doy",   "Green-up onset index",         "phenology",  "DOY-anchored index","later", TRUE,
   "fruiting_pct",  "Opportunistic observed-month fruiting peak",                "producer",   "% plants",   "more fruit",    TRUE,
   "plant_richness","Plant richness",               "producer",   "species",    "more diverse",  TRUE,
@@ -1058,45 +1042,12 @@ if (MAMMAL_INDEX) {
   signals$higher_is[mammal_row] <- CASCADE_MAMMAL_INDEX_SIGNAL[["higher_is"]]
 }
 
-# ---- Literature-motivated direct association contrasts. `expected_class` is the
-# inferential eligibility switch: "all" casts a site vote; "none" remains visible
-# as contextual analysis but never enters a site tally, binomial p-value, or meta
-# headline. After the 2026-07 construct audit, only the two temperature–green-up
-# associations are vote-eligible. The annual panel does not contain a defensible
-# productivity/seed-resource rung or a mediation test, mosquito response windows do
-# not match their named seasonal drivers, and beetle effort is conditioned on a
-# positive catch. Keeping those rows contextual is more honest than drawing a
-# synthetic cascade from adjacent arrows. `conf` describes the literature motivation,
-# not evidence from this selected dataset. All current estimates come from the bundle.
-priors <- tibble::tribble(
-  ~from,            ~to,              ~sign, ~lag, ~conf,      ~expected_class,       ~note,
-  "temp",           "greenup_doy",     -1L, 0L, "strong",   "all",                 "Warmer conditions are literature-motivated to accompany earlier leaf-out. This row pairs complete annual mean temperature with a left-censor-screened, composition-adjusted green-up timing index. Excluding already-active-at-first-visit records is not interval-censored modeling and can select contributors by visit timing/cadence. Annual temperature is a contemporaneous broad proxy—not an antecedent spring exposure or trigger—so interpret the raw-level direction together with detrended, consecutive-year-change, estimator, and NEON-domain sensitivities.",
-  "temp_spring",    "greenup_doy",     -1L, 0L, "strong",   "all",                 "Warmer spring conditions are literature-motivated to accompany earlier leaf-out. This row uses the complete March to May mean temperature, but at every vote-eligible site the median green-up index falls before May 1 (2026-10 build: 18 sites, site medians day 41 to 119, 134 of 135 site-years before May 1), so the window always includes weather after green-up. It is a contemporaneous proxy sensitivity, not a test of the trigger; compare raw-level, detrended, and consecutive-year-change directions.",
-  "precip",         "plant_richness",  +1L, 0L, "weak",     "none",                "More rain can mean more plant growth, but raw observed richness is dominated by changing sampled plots/scales and is composition, not productivity. Computed and shown as context only: expected_class='none' excludes it from every site tally and pooled inference until richness is coverage-standardized. plant_n_plots and plant_n_sampling_units expose the effort behind each year.",
-  "precip",         "mammal_cpue",     +1L, 1L, "moderate", "none",                "Rain–rodent dynamics can be delayed, nonlinear, and guild-specific; the annual catch-per-effort index is not a population count and no annual seed-resource mediator is available here. The +1 one-year pairing is retained as literature-motivated context only, excluded from site tallies and pooled inference.",
-  "precip_winter",  "plant_richness",  +1L, 0L, "moderate", "none",                "Cool-season rain can germinate desert spring forbs, but the available raw richness changes strongly with sampled plots/scales. Computed and shown as context only: expected_class='none' excludes this effort-confounded proxy from site tallies and pooled inference until richness is coverage-standardized.",
-  "precip_monsoon", "mammal_cpue",     +1L, 1L, "moderate", "none",                "Some dryland granivores track delayed resource pulses after summer rain, but the atlas lacks a measured seed-crop mediator and pools a mixed small-mammal catch index. The monsoon-to-next-year pairing is an illustrative contextual contrast only—not a generic linear desert response and not an inferential vote.",
-  "fruiting_pct",   "mammal_cpue",     +1L, 1L, "weak",     "none",                "The annual fruiting signal is the peak monthly share of observed plants marked in fruit, not fruit quantity or a measured seed crop, while mammal CPUE mixes guilds. The one-year pairing is retained as context only and excluded from every site tally and cross-site direction screen.",
-  "plant_richness", "mammal_cpue",     +1L, 1L, "none",     "none",                "More varied plant communities might support more animals the next year, but observed richness varies with sampled plots, subplots, and scales and is only a rough food proxy. Computed and shown as context only: expected_class='none' excludes this effort-confounded link from site tallies and pooled inference until richness is coverage-standardized.",
-  "precip_monsoon", "mosq_activity",   +1L, 0L, "moderate", "none",                "Rain can create larval habitat, but the response here is a whole-year mosquito catch-per-trap-night index rather than a Jul–Sep matched-window response, and rainfall effects can be delayed and taxon-specific. Shown as context only; it does not cast a same-season or pooled vote.",
-  "temp_spring",    "mosq_activity",   +1L, 0L, "moderate", "none",                "Temperature affects mosquito development, survival, longevity, and fecundity in different ways; the response here is whole-year catch rather than a March–May matched-window index. A universally positive linear spring-temperature response is not established, so this row is context only.",
-  "temp_spring",    "beetle_activity", +1L, 0L, "moderate", "none",                "Ground-beetle catch mixes abundance and movement across diverse guilds. More importantly, the source bundle includes effort only for catch-bearing events and omits zero-catch deployments, making the denominator outcome-conditioned. This annual association is descriptive context only and cannot cast a vote.",
-  "precip_monsoon", "beetle_activity", +1L, 0L, "weak",     "none",                "Ground-beetle moisture responses are guild-specific, and the catch-only source omits zero-catch effort events. Because the denominator is conditioned on a positive outcome—and the annual response is not a Jul–Sep matched window—this association is descriptive context only and cannot cast a vote.")
-# NOTE: no green-up -> bird prior. The trophic-mismatch literature (Both; Visser;
-# Mayor 2017; Youngflesh 2021) is about SYNCHRONY between bird breeding and the food
-# peak — not "later green-up DOY -> more birds", and the direction reverses by region.
-# We can't compute a defensible mismatch from a detection index, so we post no prior
-# rather than one the cited literature doesn't support. bird_index still shows on the
-# ladder as a descriptive consumer signal.
-# NOTE: no producer -> beetle prior. Carabids are a guild mix (predators, granivores,
-# detritivores); plant productivity feeds some and not others, and dense vegetation can
-# LOWER surface activity/catch — so the literature gives no single defensible sign for
-# plants -> beetle activity. Routing a richness proxy (already weak: composition, not
-# productivity) into an activity-density index would stack two confounds. We post no
-# prior rather than one the literature won't sign; beetle_activity still shows on the
-# ladder and is testable in Driver Lab. (Cass + Cara, 2026-06.)
+# ---- No driver list lives here. The drivers stated for each site come from the
+# suite table (data/driver_priors.csv, inside data/climate.rds) through the site's
+# climate setting; see the stated-link block below. The Atlas's old twelve-row
+# prior family and its circular-shift null were removed in December 2026.
 
-# ---- per-site biome classification (the throughline) ----
+# ---- per-site climate setting and NEON domain ----
 ALL_SITES <- sort(unique(annual$site))
 if (anyDuplicated(neon_sites$site))
   stop("neon_sites has duplicate site codes; domain mapping is not one-to-one", call. = FALSE)
@@ -1108,14 +1059,18 @@ if (anyNA(domain_row) || anyNA(neon_sites$domain[domain_row]) ||
                  is.na(neon_sites$domain[domain_row]) |
                  !nzchar(as.character(neon_sites$domain[domain_row]))], collapse = ", ")),
        call. = FALSE)
+set_row <- match(ALL_SITES, CLIM$settings$site)
+if (anyNA(set_row))
+  stop(sprintf("data/climate.rds has no climate setting for: %s",
+               paste(ALL_SITES[is.na(set_row)], collapse = ", ")), call. = FALSE)
 site_meta <- data.frame(
-  site        = ALL_SITES,
-  domain      = as.character(neon_sites$domain[domain_row]),
-  biome       = vapply(ALL_SITES, biome_of, character(1)),
-  biome_class = vapply(ALL_SITES, biome_class, character(1)),
-  biome_label = vapply(ALL_SITES, biome_label, character(1)),
-  biome_class_basis = vapply(ALL_SITES, biome_class_basis, character(1)),
-  biome_class_method = BIOME_CLASS_METHOD,
+  site            = ALL_SITES,
+  domain          = as.character(neon_sites$domain[domain_row]),
+  setting         = as.character(CLIM$settings$setting[set_row]),
+  setting_label   = as.character(CLIM$settings$setting_label[set_row]),
+  setting_fact    = as.character(CLIM$settings$fact[set_row]),
+  setting_rule    = as.character(CLIM$settings$rule[set_row]),
+  preseason_label = as.character(CLIM$settings$preseason_label[set_row]),
   stringsAsFactors = FALSE)
 # producer standing stock (live basal area m2/ha) — per-site context, not an annual signal
 # One bundle set resolves to one shape (legacy one-row-per-plot, contract v2 or v3);
@@ -1142,37 +1097,47 @@ for (col in c("veg_type", "veg_stand_basis", "veg_class_basis",
   if (!col %in% names(site_meta)) site_meta[[col]] <- NA_character_
 cat("\nveg standing stock computed for", sum(is.finite(site_meta$veg_ba_ha)), "of", nrow(site_meta), "sites\n")
 
-# ---- PRECOMPUTE the cross-site scoreboard + pooled exploratory summary.
-# Per-site series are short; pooling each link across the sites where it is expected
-# gives one site one binomial direction vote. It is an explicit suite-level summary,
-# not a confirmatory headline: it depends on the imperfect site-independence assumption
-# and the prior family was co-developed while these data were inspected. This
-# is also a perf win: the app reads SUITE_LINKS/POOLED from the bundle instead of
-# recomputing site_links() across every current-family prior on each site switch.
-cat("\nprecomputing cross-site direct-pair rows (vote-eligible vs context-only)...\n")
-suite_links <- do.call(rbind, lapply(ALL_SITES, function(s) {
-  a  <- annual[annual$site == s, , drop = FALSE]
-  bc <- site_meta$biome_class[site_meta$site == s]
-  lk <- site_links(a, priors, biome = bc, nperm = 2000)
-  lk$site <- s
-  lk$domain <- site_meta$domain[site_meta$site == s]
-  lk$biome <- site_meta$biome[site_meta$site == s]
-  lk$biome_class <- bc
-  lk
-}))
-pooled <- pooled_links(suite_links)
-# Carry the pooling-floor flag in the bundle so the server's headline can split the
-# multi-site rank from the under-floor (1–2 vote) rows WITHOUT re-deriving the rule
-# (a binomial reference on 1–2 site votes is not a useful direction screen). pooled_links() already sets
-# this; we re-assert it here so a future change to that helper can't silently drop
-# the column the server prefers (it falls back to sites>=3 only if absent).
-pooled$poolable <- pooled$sites >= 3
-# Build-time guard: EVERY selectable site must be in the precomputed scoreboard, or the
-# app's site_links_cached() fallback would run a live 2000-permutation fit on the reactive
-# path (a multi-second freeze). The site dropdown is keyed on unique(annual$site); assert
-# parity here so a coverage gap fails the BUILD, not the user.
+# ---- Stated links: every site, every response in the suite table ----
+# climate_driver_test() (R/climate.R) on the yearly series the Atlas holds today.
+# Green-up uses the pre-season window ending in the month green-up usually falls
+# at the site (climate_with_onset(), median of the site's green-up index).
+cat("\ntesting the stated drivers at every site...\n")
+built <- lapply(ALL_SITES, function(s) {
+  a <- annual[annual$site == s, , drop = FALSE]
+  cascade_site_stated_links(CLIM, s, a, domain = site_meta$domain[site_meta$site == s],
+                            nperm = 2000L)
+})
+names(built) <- ALL_SITES
+suite_links <- do.call(rbind, lapply(built, `[[`, "links"))
+rownames(suite_links) <- NULL
+cards <- do.call(rbind, lapply(built, `[[`, "cards"))
+rownames(cards) <- NULL
+link_pairs <- do.call(rbind, lapply(built, `[[`, "pairs"))
+rownames(link_pairs) <- NULL
+# The pre-season window green-up was tested against, kept in the annual table so
+# the chart and the export show the same numbers as the test.
+for (s in ALL_SITES) {
+  pre <- built[[s]]$preseason
+  if (is.null(pre)) next
+  rows <- which(annual$site == s)
+  annual$temp_preseason[rows] <- pre$series$temp_preseason[match(annual$year[rows], pre$series$year)]
+  site_meta$preseason_label[site_meta$site == s] <- pre$label
+}
+rm(built)
+.settings_here <- CLIM$settings[CLIM$settings$site %in% ALL_SITES, , drop = FALSE]
+.setting_labels <- stats::setNames(as.character(.settings_here$setting_label), as.character(.settings_here$setting))
+pooled <- cascade_pooled_stated(suite_links, setting_labels = .setting_labels[!duplicated(names(.setting_labels))])
+response_summary <- cascade_response_summary(suite_links, annual)
 stopifnot("suite_links is missing sites that appear in annual" =
   setequal(unique(suite_links$site), unique(annual$site)))
+# Every site and response has exactly one lead row or one "none" row, and the
+# link key (site, response, role, driver, lag) is unique.
+.lead_or_none <- table(paste(suite_links$site, suite_links$response)[suite_links$role %in% c("lead", "none")])
+if (length(.lead_or_none) != length(ALL_SITES) * nrow(CASCADE_RESPONSES) || any(.lead_or_none != 1L))
+  stop("suite_links must hold exactly one lead or none row for every site and response", call. = FALSE)
+if (anyDuplicated(suite_links[, c("site", "response", "role", "driver", "lag")]))
+  stop("suite_links has a duplicated site, response, role, driver and lag key", call. = FALSE)
+rm(.lead_or_none, .settings_here, .setting_labels)
 
 # Close the provenance time-of-check/time-of-use window before emitting outputs.
 assert_sources_unchanged()
@@ -1183,11 +1148,18 @@ assert_local_build_inputs_unchanged()
 # Columns: key,label,layer,unit,higher_is,na_meaning,n_gate. na_meaning documents WHY
 # a cell is NA (the QC gate that produced it); n_gate is the per-signal coverage gate.
 na_meaning <- c(
-  precip          = "NA unless all 12 distinct calendar months have valid precipitation; partial-year totals are never summed. NA at sites with no precipitation source (not sampled).",
-  temp            = "NA unless all 12 distinct calendar months have valid temperature, or when the within-site MAD outlier filter NA'd a corrupted-sensor year.",
-  precip_winter   = "NA unless all 6 Oct-Mar months are present.",
-  precip_monsoon  = "NA when any of the 3 Jul-Sep months is missing.",
-  temp_spring     = "NA unless all 3 Mar-May months are present, or when within-site MAD outlier QC flags an implausible March to May temperature year.",
+  precip          = "Daymet v4 R1 total for January to December at the site's 1 km grid cell. Context only; never a stated driver. NA only after the last Daymet year.",
+  temp            = "Daymet v4 R1 mean daily temperature for January to December. Context only; never a stated driver. NA only after the last Daymet year.",
+  precip_winter   = "Daymet total for October to March, credited to the year the window ends. NA only outside the Daymet years.",
+  precip_monsoon  = "Daymet total for July to September. NA only after the last Daymet year.",
+  temp_spring     = "Daymet mean for March to May. Kept as another timing only: it falls after green-up at most sites.",
+  temp_preseason  = "Daymet mean for the month green-up usually falls in at this site and the two months before (from the median of the site's green-up index); at sites without green-up years, the window from the climate setting. NA only outside the Daymet years.",
+  precip_cool     = "Daymet total for October to May, credited to the year the window ends.",
+  precip_gs       = "Daymet total for April to September.",
+  temp_summer     = "Daymet mean for June to August.",
+  precip_wet_trop = "Daymet total for August to November.",
+  swe_max_mm      = "Largest modelled snow water equivalent of the winter (Daymet). Zero where no snow is modelled.",
+  melt_doy        = "First day of year with no modelled snow left (Daymet). NA where snow does not lie.",
   greenup_doy     = paste("DOY-anchored composition-adjusted onset index; NA unless >=2 recurrent species contribute, each with >=3 left-censor-screened individuals (therefore >=6 contributors). Exclusion of left-censored records is not interval-censored modeling and can select contributors by visit timing/cadence. It is not an observed pooled-median onset date. NEON phenology sampling changed during the record (DP1.10055.001 change log): 2020-11-19, COVID-19 reduced sampling from 2020-03-23 to 2021-12-31; 2024-08-09, gradient sites reduced to one observation a week; 2026-01-28, phenology observations now at core sites only. Fewer visits widen onset intervals and can leave a year NA.", GREENUP_INDEX_NOTE),
   fruiting_pct    = "Opportunistic maximum among observed months with >=5 individuals, not a fixed-season annual estimate. NA when no month qualifies; opportunity varies and is exposed in fruiting_n_eligible_months.",
   plant_richness  = "NA when the plant-diversity bundle has no plot data that year.",
@@ -1205,8 +1177,12 @@ na_meaning <- c(
   beetle_activity = "NA when no catch-bearing pitfall event effort is available that year; source bundles omit zero-catch events, so the denominator is incomplete. Activity-density (per 100 recorded trap-nights), not abundance.",
   beetle_richness = "Species-level carabids only (taxonRank species/subspecies/speciesGroup); genus/family IDs excluded. NA when no identified carabid catch that year.")
 n_gate <- c(
-  precip = "12 of 12 distinct months", temp = "12 of 12 distinct months", precip_winter = "6 of 6 months",
-  precip_monsoon = "3 of 3 months", temp_spring = "3 of 3 months",
+  precip = "Daymet: every month present", temp = "Daymet: every month present",
+  precip_winter = "Daymet: every month present", precip_monsoon = "Daymet: every month present",
+  temp_spring = "Daymet: every month present", temp_preseason = "Daymet: every month present",
+  precip_cool = "Daymet: every month present", precip_gs = "Daymet: every month present",
+  temp_summer = "Daymet: every month present", precip_wet_trop = "Daymet: every month present",
+  swe_max_mm = "Daymet: every day present", melt_doy = "Daymet: every day present",
   greenup_doy = ">=2 recurrent species/yr and >=3 individuals/species-year (therefore >=6 contributors); species eligible in >=3 years",
   fruiting_pct = "context only; >=5 individuals in each eligible observed month; no fixed annual coverage gate",
   plant_richness = "1+ plot/yr", plant_q1 = ">=2 species/yr", plant_q2 = ">=2 species/yr", plant_intro_pct = "total scored cover > 0",
@@ -1224,11 +1200,6 @@ signal_codebook <- data.frame(
   stringsAsFactors = FALSE)
 support_codebook <- tibble::tribble(
   ~key, ~label, ~layer, ~unit, ~higher_is, ~na_meaning, ~n_gate,
-  "temp_n_months", "Valid annual-temperature months", "climate", "months", "more coverage", "NA when no climate rows exist for the site-year; otherwise counts distinct valid calendar months after range QC.", "0-12; temp requires 12",
-  "precip_n_months", "Valid annual-precipitation months", "climate", "months", "more coverage", "NA when no climate rows exist for the site-year; otherwise counts distinct valid calendar months after range QC.", "0-12; precip requires 12",
-  "precip_winter_n_months", "Valid winter-rain months", "climate", "months", "more coverage", "NA when no Oct-Mar water-year rows exist; otherwise counts valid months in the six-month window.", "0-6; precip_winter requires 6",
-  "precip_monsoon_n_months", "Valid monsoon-rain months", "climate", "months", "more coverage", "NA when no Jul-Sep rows exist; otherwise counts valid months in the three-month window.", "0-3; precip_monsoon requires 3",
-  "temp_spring_n_months", "Valid March to May temperature months", "climate", "months", "more coverage", "NA when no Mar-May rows exist; otherwise counts valid months in the three-month window.", "0-3; temp_spring requires 3",
   "fruiting_n_eligible_months", "Eligible observed fruiting months", "producer", "months", "more opportunity", "Zero when monthly rows exist but none has finite fruiting status supported by >=5 individuals; counts observed opportunities, not fixed seasonal coverage.", "0-12 audit; fruiting remains context-only",
   "fruiting_peak_n_individuals", "Individuals behind observed-month fruiting peak", "producer", "individuals", "more support", "NA when no fruiting month qualifies; otherwise the minimum observed-individual count among months tied at the annual observed maximum.", ">=5 by construction; audit only",
   "greenup_n_onsets", "Candidate green-up individual-years", "phenology", "individuals", "more source support", "NA when no finite earliest green-up record exists that year. Includes left-censored first-visit-already-yes records before exclusions.", "audit total; must equal censored + taxon-excluded + contributors",
@@ -1275,26 +1246,13 @@ product_coverage <- do.call(rbind, lapply(names(coverage_signals), function(prod
              n_sites = length(unique(annual$site[is.finite(annual[[key]])])),
              stringsAsFactors = FALSE)
 }))
-climate_signals <- c("temp", "precip", "temp_spring")
+climate_signals <- names(DAYMET_COLS)
 product_coverage <- rbind(product_coverage, do.call(rbind, lapply(climate_signals, function(key) {
-  data.frame(product = "mammal", signal = key,
+  data.frame(product = "climate", signal = key,
              n_nonmissing = sum(is.finite(annual[[key]])),
              n_sites = length(unique(annual$site[is.finite(annual[[key]])])),
              stringsAsFactors = FALSE)
 })))
-eligible_site_count <- function(from, to) {
-  paired <- tapply(is.finite(annual[[from]]) & is.finite(annual[[to]]),
-                   annual$site, sum)
-  sum(paired >= 6L)
-}
-vote_overlap <- data.frame(from = c("temp", "temp_spring"), to = "greenup_doy",
-  n_sites_eligible = c(eligible_site_count("temp", "greenup_doy"),
-                       eligible_site_count("temp_spring", "greenup_doy")),
-  stringsAsFactors = FALSE)
-if (any(vote_overlap$n_sites_eligible < 1L))
-  stop(sprintf("vote-eligible climate/green-up overlap is empty for: %s",
-               paste(vote_overlap$from[vote_overlap$n_sites_eligible < 1L],
-                     collapse = ", ")), call. = FALSE)
 product_coverage <- rbind(product_coverage, data.frame(
   product = "veg", signal = "veg_ba_ha",
   n_nonmissing = sum(is.finite(site_meta$veg_ba_ha)),
@@ -1323,7 +1281,7 @@ build_toolchain <- data.frame(
 
 meta <- list(
   schema_version = CASCADE_BUNDLE_SCHEMA_VERSION,
-  built = "complete-month annual/seasonal climate signals from seven sibling bundles; explicit exploratory prior family; cross-site precompute",
+  built = "Daymet weather windows; yearly numbers from seven sibling bundles; drivers stated in the suite table, tested with climate_driver_test(); count across sites",
   n_sites = length(ALL_SITES),
   built_when = format(as.POSIXct(max(source_products$commit_epoch),
                                  origin = "1970-01-01", tz = "UTC"),
@@ -1335,14 +1293,17 @@ meta <- list(
   build_script_md5 = BUILD_SCRIPT_MD5,
   source_adapters_md5 = SOURCE_ADAPTERS_MD5,
   tier_rule = TIER_RULE_VERSION,
-  prior_family_version = PRIOR_FAMILY_VERSION,
-  prior_family_status = PRIOR_FAMILY_STATUS,
+  priors_version = CLIM$meta$priors_version,
+  priors_md5 = CLIM_PRIORS_MD5,
+  priors_status = PRIOR_TABLE_STATUS,
+  climate_schema = CLIM$meta$schema,
+  climate_doi = CLIM$meta$doi,
+  climate_years = as.integer(CLIM$meta$years),
+  climate_md5 = unname(tools::md5sum("data/climate.rds")),
   greenup_index_version = GREENUP_INDEX_VERSION,
   greenup_index_note = GREENUP_INDEX_NOTE,
   trend_sensitivity_version = TREND_SENSITIVITY_VERSION,
   trend_sensitivity_note = TREND_SENSITIVITY_NOTE,
-  estimator_sensitivity_version = ESTIMATOR_SENSITIVITY_VERSION,
-  estimator_sensitivity_note = ESTIMATOR_SENSITIVITY_NOTE,
   spatial_sensitivity_version = SPATIAL_SENSITIVITY_VERSION,
   spatial_sensitivity_note = SPATIAL_SENSITIVITY_NOTE,
   source_snapshot_method = source_snapshot$method,
@@ -1351,9 +1312,12 @@ meta <- list(
   local_build_inputs = LOCAL_BUILD_INPUTS,
   build_toolchain = build_toolchain,
   product_coverage = product_coverage,
-  vote_overlap = vote_overlap,
   data_caveats = c(
-    biome_class = BIOME_CLASS_METHOD,
+    weather = sprintf(paste(
+      "Weather is %s (%s), a modelled grid, for %d to %d. The yearly windows are held",
+      "to two decimals in the suite climate bundle. NEON's own tower and gauge stay in",
+      "the product apps' monthly overlays. Snow values are modelled."),
+      CLIM$meta$source, CLIM$meta$doi, as.integer(CLIM$meta$years[1]), as.integer(CLIM$meta$years[2])),
     spatial_sensitivity = SPATIAL_SENSITIVITY_NOTE,
     fruiting_pct = "Opportunistic maximum across observed months with >=5 individuals, not a fixed-season annual estimate. fruiting_n_eligible_months and fruiting_peak_n_individuals expose unequal opportunity/support; context-only and excluded from pooled inference.",
     veg_ba_ha = if (VEG_SHAPE %in% c("v2", "v3")) cascade_veg_event_text(VEG_SHAPE)$stand else
@@ -1377,11 +1341,14 @@ meta <- list(
       CASCADE_RELEASE_LATEST, " observational coverage ends in ", CASCADE_RELEASE_OS_THROUGH,
       " (provisional_from). Months after that cannot be in ", CASCADE_RELEASE_LATEST,
       ", so they are provisional and may change in the next release. A period prints as YYYY when the ",
-      "bundle carries only a year. The climate overlays are not covered by these rows.")))
+      "bundle carries only a year. Daymet weather is not covered by these rows.")))
 assert_local_build_inputs_unchanged()
 cascade_bundle <- cascade_normalize_artifact_text(list(
-  annual = annual, signals = signals, priors = priors, codebook = codebook,
-  suite_links = suite_links, pooled = pooled, site_meta = site_meta, meta = meta))
+  annual = annual, signals = signals, priors = CLIM$priors,
+  settings = CLIM$settings[CLIM$settings$site %in% ALL_SITES, , drop = FALSE],
+  codebook = codebook, suite_links = suite_links, pooled = pooled,
+  response_summary = response_summary, cards = cards, link_pairs = link_pairs,
+  site_meta = site_meta, meta = meta))
 cascade_assert_artifact_text(cascade_bundle, "data/cascade.rds")
 saveRDS(cascade_bundle, "data/cascade.rds")
 
@@ -1396,8 +1363,10 @@ covg <- annual %>% group_by(site) %>% summarise(
 cat("\nTop atlas sites (by measurement layers present):\n")
 print(as.data.frame(head(covg[covg$layers>=3,], 12)))
 
-cat("\n==== POOLED cross-site exploratory direction summary ====\n")
-print(pooled, row.names = FALSE)
+cat("\n==== Stated links counted across sites ====\n")
+print(pooled[, c("display", "response", "kind", "expected", "lag", "sites_stated",
+                 "sites_voting", "went", "p_sign", "p_holm", "went_detrended",
+                 "voting_detrended", "domains_went", "domains", "holds")], row.names = FALSE)
 cat("\nSRER seasonal climate audit columns:\n")
 print(as.data.frame(annual[annual$site == "SRER", c("year","precip","precip_winter","precip_monsoon","temp","greenup_doy","plant_richness","mammal_cpue")]), row.names = FALSE)
 
