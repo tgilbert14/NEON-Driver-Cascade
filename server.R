@@ -64,7 +64,9 @@ server <- function(input, output, session) {
   driver_cell <- function(label, lag) sprintf("%s%s", label,
     if (isTRUE(lag == 1L)) ", the year before" else if (isTRUE(lag > 1L)) sprintf(", %d years before", lag) else "")
   plain_unit <- function(k) switch(sig_unit(k),
-    "per 100 TN" = "per 100 trap-nights", "per trap-nt" = "per trap-night",
+    "per 100 TN" = "per 100 trap-nights", "per 24 trap-hr" = "per 24 trap-hours",
+    "species per m\u00b2" = "species per 1 m\u00b2 quadrat", "birds/count" = "birds per six-minute count",
+    "species (rarefied)" = "species (rarefied, fixed effort per site)",
     "DOY-anchored index" = "(day-of-year index)",
     "CPUE anomaly" = "per 100 trap-nights from the site's usual for those months", sig_unit(k))
   # Short lower-case names for sentences; the tables keep the bundle's labels.
@@ -124,6 +126,7 @@ server <- function(input, output, session) {
   # ---- pin cards: one site-year per card (www/cascade.js draws and anchors them) ----
   # The support behind one signal in one year: the effort or coverage field that
   # gates it, as plain text, or NULL when the bundle carries none.
+  fmt_eff <- function(v) format(round(v, if (v >= 100) 0 else 1), big.mark = ",", trim = TRUE)
   support_text <- function(k, row) {
     g <- function(col) if (col %in% names(row) && nrow(row) && is.finite(row[[col]][1])) row[[col]][1] else NA_real_
     v <- NA_real_
@@ -135,14 +138,10 @@ server <- function(input, output, session) {
         if (is.finite(sp)) sprintf(", %d species", as.integer(sp)) else ""))
     } else if (k == "fruiting_pct") {
       v <- g("fruiting_n_eligible_months"); if (is.finite(v)) return(sprintf("%d eligible months", as.integer(v)))
-    } else if (grepl("^plant_", k)) {
-      v <- g("plant_n_plots"); if (is.finite(v)) return(sprintf("%d plots", as.integer(v)))
-    } else if (grepl("^mammal_", k)) {
-      v <- g("mammal_trap_nights"); if (is.finite(v)) return(sprintf("%s trap-nights", fmt_int(v)))
-    } else if (grepl("^bird_", k)) {
-      v <- g("bird_observed_point_visits"); if (is.finite(v)) return(sprintf("%s point-count visits", fmt_int(v)))
-    } else if (grepl("^mosq_", k)) {
-      v <- g("mosq_trap_nights"); if (is.finite(v)) return(sprintf("%s trap-nights", fmt_int(v)))
+    } else if (identical(sig_source(k), "feed")) {
+      # the feed's own effort for the year, in the feed's own unit
+      v <- g(paste0(k, "_effort")); u <- sig_effort_unit(k)
+      if (is.finite(v) && nzchar(u)) return(sprintf("%s %s", fmt_eff(v), u))
     } else if (grepl("^beetle_", k)) {
       v <- g("beetle_catch_event_trap_nights")
       if (is.finite(v)) return(sprintf("%s trap-nights, catch-bearing events only", fmt_int(v)))
@@ -243,14 +242,19 @@ server <- function(input, output, session) {
   output$dataThrough <- renderUI({
     ri <- source_release_info(); if (is.null(ri)) return(NULL)
     rel <- unique(release_label(ri$release))
+    # a feed states the NEON release it was built from; a source that predates the feeds records none
+    known <- rel[rel != "release not recorded"]
+    rel_txt <- if (length(rel) > 1L && length(known))
+      sprintf("NEON %s for the products that state one; release not recorded for the others", paste(known, collapse = ", "))
+    else sprintf("NEON %s", paste(rel, collapse = ", "))
     ends <- ri$data_through[order(through_key(ri$data_through))]
     first <- ends[1]; last <- ends[length(ends)]
     span_txt <- if (identical(first, last)) through_label(first)
       else sprintf("%s to %s, depending on the product", through_label(first), through_label(last))
     prov <- ri[!is.na(ri$provisional_from) & nzchar(ri$provisional_from), , drop = FALSE]
     p(class = "data-through", bs_icon("calendar-check"),
-      sprintf(" Data through %s (NEON %s)%s.",
-              span_txt, paste(rel, collapse = ", "),
+      sprintf(" Data through %s (%s)%s.",
+              span_txt, rel_txt,
               if (nrow(prov)) paste0("; ", paste(sprintf("%s provisional from %s", tolower(prov$label),
                 through_label(prov$provisional_from)), collapse = "; ")) else ""))
   })
@@ -326,6 +330,12 @@ server <- function(input, output, session) {
       tags$span(class = "ss-note", paste0(coverage,
         " Zero-stem and unobserved plots were not imputed; this is structural context, not productivity.")))
   })
+  # Where a yearly number comes from, and how many of this site's years the product app marks thin.
+  sig_source_text <- function(k) switch(sig_source(k), feed = "the app's own feed", Daymet = "Daymet", "computed in the Atlas")
+  thin_note <- function(k) {
+    n <- if (is.null(ANNUAL_LONG)) 0L else sum(ANNUAL_LONG$site == input$site & ANNUAL_LONG$key == k & ANNUAL_LONG$thin)
+    if (n > 0L) sprintf(" + %d thin", n) else ""
+  }
   output$signalTable <- renderUI({
     a <- ann(); req(nrow(a)); wk <- site_weather_keys(links()); st <- setting()
     rows <- lapply(c("climate","phenology","producer","consumer"), function(L){
@@ -333,18 +343,20 @@ server <- function(input, output, session) {
       lm <- LAYER_META[[L]]
       lapply(ks, function(k){ v <- a[[k]]; nf <- sum(is.finite(v)); if (nf < 1) return(NULL)
         yrs <- range(a$year[is.finite(v)])
-        tags$tr(tags$td(
+        tags$tr(tags$td(`data-label`="Layer",
             span(class=paste0("sig-dot sig-", L), `aria-hidden`="true"),
             span(class="sig-layer-name", lm$title)),
-          tags$td(if (L == "climate") unname(wk[[k]]) else sig_label(k)),
-          tags$td(class="st-unit", sig_unit(k)), tags$td(sprintf("%d yr", nf)),
-          tags$td(class="st-yr", sprintf("%s to %s", yrs[1], yrs[2]))) }) })
+          tags$td(`data-label`="Signal", if (L == "climate") unname(wk[[k]]) else sig_label(k)),
+          tags$td(class="st-unit", `data-label`="Unit", sig_unit(k)),
+          tags$td(class="st-src", `data-label`="Number from", sig_source_text(k)),
+          tags$td(`data-label`="Years", sprintf("%d yr%s", nf, thin_note(k))),
+          tags$td(class="st-yr", `data-label`="Span", sprintf("%s to %s", yrs[1], yrs[2]))) }) })
     rows <- Filter(Negate(is.null), unlist(rows, recursive=FALSE))
     tagList(
-      tags$table(class="inspect-tbl sig-tbl",
+      tags$table(class="inspect-tbl sig-tbl stack-tbl",
         tags$caption(class="visually-hidden", "Signals measured at the selected NEON site"),
         tags$thead(tags$tr(tags$th(scope="col", "Layer"), tags$th(scope="col", "Signal"),
-          tags$th(scope="col", "Unit"), tags$th(scope="col", "Years"), tags$th(scope="col", "Span"))),
+          tags$th(scope="col", "Unit"), tags$th(scope="col", "Number from"), tags$th(scope="col", "Years"), tags$th(scope="col", "Span"))),
         tags$tbody(rows)),
       p(class = "pt-note", "The weather rows are the windows stated for this site's climate setting. ", weather_source_sentence()),
       p(class = "pt-note", tags$b("Climate setting: "), sprintf("%s, set by rule from the 1991 to 2020 normals (%s). Aridity is a year's precipitation divided by evaporative demand.",
@@ -372,7 +384,7 @@ server <- function(input, output, session) {
         none = if (nrow(none)) sprintf("%s.", sub("\\.$", "", none$reason[1])) else "No weather driver is stated.",
         too_few = "Six are needed before a direction is stated.",
         not_measured = sprintf("The Atlas holds no yearly value for %s at this site.", R$plural),
-        not_ready = cascade_cap(sub("^Not ready: ", "", R$ready_reason)),
+        not_ready = cascade_cap(sub("^Not ready:? ?(here: )?", "", if (nrow(card)) card$caveat_line[1] else R$ready_reason)),
         sprintf("%s, %s%s.", cascade_fmt_r(r$r), cascade_fmt_p(r$p), direction_note(r$state, r$direction)))
       low <- nrow(card) && nzchar(card$confidence_line[1])
       tags$tr(class = "pt-row", role = "button", tabindex = "0",
@@ -409,6 +421,9 @@ server <- function(input, output, session) {
     dl <- lapply(layers, function(L) ladder_layer(a, SIGNALS, L, keys = if (L == "climate") names(wk) else NULL))
     names(dl) <- layers
     if (!is.null(dl$climate) && nrow(dl$climate)) dl$climate$label <- unname(wk[dl$climate$key])
+    # thin years the product app marks too thinly sampled: drawn hollow, never tested
+    thin_dl <- lapply(layers, function(L) ladder_thin(ANNUAL_LONG, input$site, dl[[L]]))
+    names(thin_dl) <- layers
     present <- layers[vapply(dl, function(x) !is.null(x) && nrow(x)>0, logical(1))]
     if (!length(present)) return(note_plot("No multi-year signals to align at this site"))
     # Per-LAYER hue ramp (one encoding): every line in a strip shares its layer's
@@ -435,10 +450,20 @@ server <- function(input, output, session) {
         col <- dark_hex(ramp[(j-1) %% length(ramp) + 1])
         nfin <- sum(is.finite(sub$raw))   # surface coverage: a 3-yr line must not look as solid as a 12-yr one
         sub$pin <- paste(k, sub$year, sep = "|")
+        th <- thin_dl[[L]]; th <- if (is.null(th)) th else th[th$key == k, , drop = FALSE]
+        nthin <- if (is.null(th)) 0L else nrow(th)
         p <- p %>% plotly::add_trace(data=sub, x=~year, y=~z, customdata=~pin, type="scatter", mode="lines+markers",
-          name=sprintf("%s (n=%d)", sub$label[1], nfin), legendgroup=L, line=list(width=2.6, color=col),
+          name=sprintf("%s (n=%d%s)", sub$label[1], nfin, if (nthin) sprintf(", %d thin", nthin) else ""),
+          legendgroup=L, line=list(width=2.6, color=col),
           marker=list(size=6, color=col),
-          hovertemplate=paste0("<b>",sub$label[1],"</b> (n=",nfin,")<br>%{x}: %{y:.2f}, where 0 is its average year (",lm$title,")<extra></extra>")) }
+          hovertemplate=paste0("<b>",sub$label[1],"</b> (n=",nfin,")<br>%{x}: %{y:.2f}, where 0 is its average year (",lm$title,")<extra></extra>"))
+        if (nthin) {
+          th$pin <- paste(k, th$year, sep = "|")
+          p <- p %>% plotly::add_trace(data=th, x=~year, y=~z, customdata=~pin, type="scatter", mode="markers",
+            name=paste0(sub$label[1], ", thin years"), legendgroup=L, showlegend=FALSE,
+            marker=list(symbol="circle-open", size=9, color=col, line=list(width=2, color=col)),
+            hovertemplate=paste0("<b>",sub$label[1],"</b>, thin year<br>%{x}: left out of every test<extra></extra>"))
+        } }
       p %>% plotly::layout(yaxis=list(title=list(text=""),
         zeroline=TRUE, zerolinecolor=if(is_dark())"rgba(220,230,240,0.25)" else "rgba(31,42,48,0.18)",
         gridcolor=if(is_dark())"rgba(220,230,240,0.07)" else "rgba(31,42,48,0.06)", tickfont=list(size=9)))
@@ -472,6 +497,22 @@ server <- function(input, output, session) {
         c("Effort", support_text(k, row) %||% "not recorded"),
         c("Year enters", in_links))))
     }), paste(zs$key, zs$year, sep = "|"))
+    # one card per thin point too: the value the app computed, the effort behind it and why
+    # the app marks it thin; a thin year is never part of a stated link
+    ths <- do.call(rbind, thin_dl[present])
+    if (!is.null(ths) && nrow(ths)) {
+      tc <- stats::setNames(lapply(seq_len(nrow(ths)), function(i) {
+        k <- ths$key[i]
+        list(x = ths$year[i], y = ths$z[i], html = pin_card_html(sprintf("%d · %s", ths$year[i], input$site), list(
+          c("Signal", ths$label[i]),
+          c("Value", fmt_val(ths$raw[i], k)),
+          c("Against its average year", sprintf("%+.2f standard deviations, from the years that enter the tests", ths$z[i])),
+          c("Effort", if (nzchar(ths$effort_unit[i])) sprintf("%s %s", fmt_eff(ths$effort[i]), ths$effort_unit[i]) else "not recorded"),
+          c("Year enters", "No stated link: the product app marks this year too thinly sampled"),
+          c("Why thin", if (nzchar(ths$note[i])) ths$note[i] else "not given"))))
+      }), paste(ths$key, ths$year, sep = "|"))
+      cards <- c(cards, tc)
+    }
     lpz <- plotly::subplot(plist, nrows=length(present), shareX=TRUE, titleY=FALSE, margin=c(0, 0, 0.055, 0.02)) %>%
       theme_plotly() %>%
       plotly::layout(showlegend = TRUE, legend=list(orientation="h", y=if (narrow) -0.14 else -0.1, yanchor="top", font=list(size=if (narrow) 9 else 10)),
@@ -501,8 +542,12 @@ server <- function(input, output, session) {
     keys <- c(clim, setdiff(LADDER_KEYS, SIGNALS$key[SIGNALS$layer == "climate"]))
     keys <- keys[vapply(keys, function(k) k %in% names(a) && sum(is.finite(a[[k]])) >= 2, logical(1))]
     prods <- unique(vapply(keys, sig_product, character(1)))
+    # a hollow point is a year a product app marks too thinly sampled (drawn, never tested)
+    n_thin <- if (is.null(ANNUAL_LONG)) 0L else
+      sum(ANNUAL_LONG$site == input$site & ANNUAL_LONG$thin & is.finite(ANNUAL_LONG$value) & ANNUAL_LONG$key %in% keys)
+    thin_sentence <- if (n_thin > 0L) " A hollow point is a year the product app marks too thinly sampled: it is drawn, and left out of every test." else ""
     plain_lines(
-      shows = "Each line is one measurement, scaled to its own average year at this site: 0 is that signal's average. The weather strip holds the windows stated for this site's climate setting. Compare when lines rise and fall, not how high they sit.",
+      shows = paste0("Each line is one measurement, scaled to its own average year at this site: 0 is that signal's average. The weather strip holds the windows stated for this site's climate setting. Compare when lines rise and fall, not how high they sit.", thin_sentence),
       example = example,
       from = sprintf("%s, %s to %s.", paste(prods, collapse = "; "), f$yrs[1], f$yrs[2]),
       cannot = "Show that one line moves another. Heights are not comparable across lines.")
@@ -557,8 +602,9 @@ server <- function(input, output, session) {
   outputOptions(output, "linkHasSecond", suspendWhenHidden = FALSE)
   readable <- function(L) !is.null(L) && L$tier %in% RESULT_TIERS && isTRUE(L$n >= 6L)
   axis_unit <- function(k) switch(sig_unit(k),
-    "per 100 TN" = "per 100 trap-nights", "per trap-nt" = "per trap-night",
-    "DOY-anchored index" = "day-of-year index", "birds/point" = "birds per point count", sig_unit(k))
+    "per 100 TN" = "per 100 trap-nights", "per 24 trap-hr" = "per 24 trap-hours",
+    "species per m\u00b2" = "species per 1 m\u00b2 quadrat", "birds/count" = "birds per six-minute count",
+    "DOY-anchored index" = "day-of-year index", sig_unit(k))
   pair_words <- function(row, driver) if (nzchar(row$words)) row$words else fmt_val(row$x, driver)
 
   # The card: the suite's three lines (climate_card_lines(), stored at build
@@ -733,7 +779,7 @@ server <- function(input, output, session) {
     tagList(
       div(class = "plain-lines",
         row("Number", R$ready_reason),
-        row("Years", "Every year with a value enters the test. Thinly sampled years, such as 2020 where NEON visited less, are not yet marked or left out here."),
+        row("Years", "Every year with a value enters the test, except a year the product app marks thin (too little sampling, such as 2020 where NEON visited less). A thin year is drawn hollow on the timeline and left out of every test."),
         row("Weather", weather_source_sentence()),
         row("Cannot", "Show that the weather sets this number. r is a within-site number; do not compare it between sites.")),
       div(class = "codebook-dl",
@@ -843,9 +889,10 @@ server <- function(input, output, session) {
       suppressWarnings(utils::write.table(rep, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double")) })
 
   # ---- the site's rows for a table: one per measure, the words on the first screen ----
-  measure_rows <- function(g, lk) {
+  measure_rows <- function(g, lk, cd = cards()) {
     do.call(rbind, lapply(seq_len(nrow(g)), function(i) {
       r <- g[i, ]; R <- reg_row(r$response)
+      card <- cd[cd$response == r$response, , drop = FALSE]
       none <- lk[lk$response == r$response & lk$role == "none", , drop = FALSE]
       data.frame(
         Measure = R$measure,
@@ -855,7 +902,7 @@ server <- function(input, output, session) {
           none = sprintf("No weather driver stated. %s.", if (nrow(none)) sub("\\.$", "", none$reason[1]) else "No reason recorded"),
           too_few = "Too few years. Six are needed.",
           not_measured = sprintf("The Atlas holds no yearly value for %s here.", R$plural),
-          not_ready = R$ready_reason,
+          not_ready = if (nrow(card)) card$caveat_line[1] else R$ready_reason,
           sprintf("%s. %s, %s%s.", tier_lab(r$state), cascade_fmt_r(r$r), cascade_fmt_p(r$p),
                   direction_note(r$state, r$direction))),
         check.names = FALSE, stringsAsFactors = FALSE)
@@ -897,7 +944,7 @@ server <- function(input, output, session) {
       block("Waiting for six years", nl$waiting, "The stated link. No site has six years yet."),
       block("Stated with low confidence, not tested", nl$low,
             "A count of sites only. These rows enter no tested verdict."),
-      block("Not ready", nl$not_ready, "The stated link. The yearly number is not yet the measure the row is written for, so nothing is counted."),
+      block("Not ready", nl$not_ready, "The stated link. Nothing is counted: the yearly number is not yet the measure the row is written for, or the month it is taken in is not stated, so the weather window cannot be shown to come first."),
       div(class = "net-block",
         tags$h4(class = "net-h", "Every measure"),
         tags$table(class = "inspect-tbl net-tbl stack-tbl",
@@ -987,7 +1034,7 @@ server <- function(input, output, session) {
           key("none", "∅", "none stated: the table states no weather driver here, which is a result"),
           key("too_few", "…", "too few years: under six year-pairs, waiting"),
           key("not_measured", "–", "not measured here: the Atlas holds no yearly value"),
-          key("not_ready", "◐", "not ready: the yearly number is not yet per unit of effort"))),
+          key("not_ready", "◐", "not ready: the yearly number is not yet the measure the row is written for, and the card says why"))),
       p(class = "qc-cap-note", "Select a cell to open that link at that site. r is in each cell's tooltip; it is a within-site number, so the grid is never sorted or coloured by it."))
   })
 
@@ -1226,11 +1273,11 @@ server <- function(input, output, session) {
         gloss("The timeline", "Each strip is one measurement layer, scaled to that signal's own average year: up is above average, down is below. Compare timing, not heights; stacking the strips does not test a chain.")),
 
       div(class="about-card", h3(bs_icon("database"), " Data and limits"),
-        p("Each yearly number here is computed in the Atlas from the product explorers' bundles. ",
+        p("Small mammals, plants, birds and mosquitoes are each product app's own yearly number, read from the feed that app publishes; the Atlas does not recompute them. Green-up and ground beetles are still computed in the Atlas from the product bundles. ",
           tags$b(MAMMAL_UI$about_label), MAMMAL_UI$about_text,
-          tags$b("Plant species"), " is held as not ready: the Atlas holds a raw species count, not species per 1 m² quadrat, and in the monsoon desert the stated driver is written for the spring survey, which the bundle does not mark. ",
+          tags$b("Plant species"), " per 1 m\u00b2 quadrat is held as not ready in the monsoon desert: NEON surveys plants twice in some years there, and the feed does not yet say which month its survey falls in. ",
           tags$b("Ground beetles"), " are held as not ready: the trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. ",
-          tags$b("Years"), " with thin sampling are not yet marked or left out of any test here."),
+          tags$b("Years"), " a product app marks thin are drawn hollow and left out of every test."),
         p(bs_icon("envelope"), " ", tags$a(href="mailto:desertdatalabs@gmail.com","desertdatalabs@gmail.com"))),
 
       div(class="about-card", h3(bs_icon("table"), " Codebook and downloads"),
@@ -1384,8 +1431,8 @@ server <- function(input, output, session) {
                              htmlEscape(WEATHER_SOURCE$name), WEATHER_SOURCE$years[1], WEATHER_SOURCE$years[2]))),
         tags$li(HTML("<b>greenup_doy</b> is a legacy key for a full-precision, DOY-anchored composition-adjusted timing index computed in the Atlas, not a pooled observed date. Left-censored earliest records are excluded; retained species need &ge;3 bounded individual midpoint estimates in &ge;3 years. The connected, species-centered/equal-species annual index needs &ge;2 recurrent species and therefore at least 6 contributors. <b>greenup_doy_additive</b> fits an unweighted species+year model over the same eligible cells as an alternate method; it is a sensitivity field, not a second timeline signal. Both are retrospective full-panel standardizations: a refresh can revise historical values when the eligible species&times;year panel changes. Censoring, exclusions, contributor/species support, reference, interval-width diagnostics, and snapshot hashes are exported.")),
         tags$li(HTML(MAMMAL_UI$codebook_note)),
-        tags$li(HTML("<b>plant_richness</b> = observed species count: an effort-sensitive COMPOSITION signal, not productivity and not species per 1 m&sup2; quadrat, so the stated plant-species drivers are held as not ready; <code>plant_n_plots</code>/<code>plant_n_sampling_units</code> expose effort. <b>plant_intro_pct</b> counts only canonical introduced (<code>I</code>) cover; ambiguous <code>NI</code> is unknown, not introduced. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity.")),
-        tags$li(HTML("<b>bird_index</b> = detected cluster size per observed point-count visit after excluding flyovers; zero-detection visits may be absent. Mosquito activity has a complete effort calendar but is annual rather than season-window matched. Beetle effort includes catch-bearing events only, so its outcome-conditioned denominator is not a valid CPUE series and the stated beetle drivers are held as not ready.")),
+        tags$li(HTML("<b>plant_richness</b> = mean species per 1 m&sup2; quadrat in the site's fixed survey bout, and <b>plant_intro_pct</b> = the introduced share of relative cover (canonical <code>I</code> only; ambiguous <code>NI</code> is unknown, not introduced), each the Plant Diversity app's own yearly number read from its feed; <code>plant_richness_effort</code> and <code>plant_intro_pct_effort</code> are quadrat-visits. In the monsoon desert the stated plant rows are held as not ready until the app states the month its survey falls in. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity.")),
+        tags$li(HTML("<b>bird_index</b> = eligible non-flyover birds per valid six-minute count, counts with no detection included; <b>bird_richness</b> = species expected in the site's fixed number of valid counts, so compare years within a site only. <b>mosq_activity</b> = mosquitoes per 24 trap-hours over field-season night intervals; <b>mosq_richness</b> = species per the site's fixed number of trap intervals. Each is the product app's own yearly number read from its feed, NA for a year the app marks thin (the value stays in the bundle's <code>annual_long</code> table). Beetle effort includes catch-bearing events only, so its outcome-conditioned denominator is not a valid CPUE series and the stated beetle drivers are held as not ready.")),
         if (VEG_EVENT_SHAPED)
           tags$li(HTML("<b>Conditional woody structure</b> (per site, not annual) is the mean live basal area m&sup2;/ha over plots whose selected survey has a qualifying live stem. Each plot contributes its latest usable NEON survey, and its stems are divided by that survey's own sampled area. <code>veg_n_plots</code>, <code>veg_area_eligible_plots</code>, and <code>veg_record_plots</code> expose its denominator, and <code>veg_event_year_min</code> to <code>veg_event_year_max</code> give the survey years. The Atlas keeps the conditional estimand: plots whose selected survey has no qualifying live stem, including NEON-recorded absences, are left out rather than counted as zero; this is not a site-wide stock or productivity rate."))
         else

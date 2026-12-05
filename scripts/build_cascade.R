@@ -100,7 +100,21 @@ if (length(missing_repos))
                paste(sprintf("%s='%s'", missing_repos, unlist(APP[missing_repos])), collapse = ", ")),
        call. = FALSE)
 
-site_file_count <- function(path) {
+# What each product reads from its sibling: the feed the app publishes
+# (data/annual_signals.rds, contract neon-annual-signals-v1) or, until a product
+# has one, its per-site bundles (data/sites). Small mammals also read the weather
+# overlays in data/env for the retired fruiting peak. A feed product's data/sites
+# files are not inputs: they are neither archived nor listed.
+input_kind <- function(product)
+  if (product %in% names(CASCADE_FEED_PRODUCTS)) "feed" else "sites"
+input_roots <- function(product)
+  c(if (identical(input_kind(product), "feed")) CASCADE_FEED_FILE else "data/sites",
+    if (identical(product, "mammal")) "data/env")
+# n_site_files counts the product's primary input files: its site bundles, or 1
+# for a feed.
+site_file_count <- function(path, product) {
+  if (identical(input_kind(product), "feed"))
+    return(as.integer(file.exists(file.path(path, CASCADE_FEED_FILE))))
   d <- file.path(path, "data", "sites")
   if (!dir.exists(d)) return(0L)
   length(list.files(d, pattern = "\\.rds$", full.names = FALSE))
@@ -169,10 +183,10 @@ repo_commit_epoch <- function(path) {
          call. = FALSE)
   value
 }
-repo_clean <- function(path) {
+repo_clean <- function(path, product) {
   git <- Sys.which("git")
   if (!nzchar(git)) stop("git is required to verify sibling-source cleanliness", call. = FALSE)
-  # Only committed bytes below these inert data roots can enter the build. Keep
+  # Only committed bytes below the product's input roots can enter the build. Keep
   # that source scope pristine, while unrelated editor metadata elsewhere in a
   # sibling worktree cannot create a false provenance failure.
   err <- tempfile("cascade-git-status-", tmpdir = Sys.getenv(
@@ -181,7 +195,7 @@ repo_clean <- function(path) {
   out <- tryCatch(
     suppressWarnings(git_system2(git, c("-C", shQuote(normalizePath(path, winslash = "/")),
                                         "status", "--porcelain=v1", "--untracked-files=normal",
-                                        "--", "data/sites", "data/env"),
+                                        "--", input_roots(product)),
                                  stdout = TRUE, stderr = err)),
     error = function(e) structure(character(0), status = 1L))
   status <- attr(out, "status") %||% 0L
@@ -196,8 +210,9 @@ source_products <- data.frame(
   origin = vapply(APP, repo_origin, character(1)),
   commit = vapply(APP, repo_sha, character(1)),
   commit_epoch = vapply(APP, repo_commit_epoch, numeric(1)),
-  clean = vapply(APP, repo_clean, logical(1)),
-  n_site_files = vapply(APP, site_file_count, integer(1)),
+  clean = vapply(names(APP), function(p) repo_clean(APP[[p]], p), logical(1)),
+  input_kind = vapply(names(APP), input_kind, character(1)),
+  n_site_files = vapply(names(APP), function(p) site_file_count(APP[[p]], p), integer(1)),
   stringsAsFactors = FALSE)
 bad_origin <- source_products$origin != unname(EXPECTED_ORIGINS[source_products$product])
 if (any(bad_origin))
@@ -209,7 +224,7 @@ if (any(!source_products$clean))
   stop(sprintf("required sibling repo(s) have dirty or untracked archived data inputs: %s; commit/stash them before rebuilding so HEAD provenance is reproducible",
                paste(source_products$product[!source_products$clean], collapse = ", ")), call. = FALSE)
 if (any(source_products$n_site_files < 1L))
-  stop(sprintf("required product(s) have no data/sites/*.rds bundles: %s",
+  stop(sprintf("required product(s) have no input files (a feed or data/sites/*.rds bundles): %s",
                paste(source_products$product[source_products$n_site_files < 1L], collapse = ", ")),
        call. = FALSE)
 
@@ -227,7 +242,9 @@ if (!dir.exists(env_dir) || !length(list.files(env_dir, pattern = "\\.rds$")))
 
 source_input_inventory <- function(product, path) {
   git <- Sys.which("git")
-  files <- list.files(file.path(path, "data", "sites"), pattern = "\\.rds$", full.names = TRUE)
+  files <- if (identical(input_kind(product), "feed"))
+    file.path(path, CASCADE_FEED_FILE)[file.exists(file.path(path, CASCADE_FEED_FILE))] else
+    list.files(file.path(path, "data", "sites"), pattern = "\\.rds$", full.names = TRUE)
   if (identical(product, "mammal"))
     files <- c(files, list.files(file.path(path, "data", "env"), pattern = "\\.rds$", full.names = TRUE))
   files <- sort(unique(normalizePath(files, winslash = "/", mustWork = TRUE)))
@@ -270,8 +287,9 @@ assert_sources_unchanged <- function() {
     origin = vapply(LIVE_APP, repo_origin, character(1)),
     commit = vapply(LIVE_APP, repo_sha, character(1)),
     commit_epoch = vapply(LIVE_APP, repo_commit_epoch, numeric(1)),
-    clean = vapply(LIVE_APP, repo_clean, logical(1)),
-    n_site_files = vapply(LIVE_APP, site_file_count, integer(1)),
+    clean = vapply(names(LIVE_APP), function(p) repo_clean(LIVE_APP[[p]], p), logical(1)),
+    input_kind = vapply(names(LIVE_APP), input_kind, character(1)),
+    n_site_files = vapply(names(LIVE_APP), function(p) site_file_count(LIVE_APP[[p]], p), integer(1)),
     stringsAsFactors = FALSE)
   current_inputs <- do.call(rbind, Map(function(product, path)
     source_input_inventory(product, path), names(LIVE_APP), LIVE_APP))
@@ -295,7 +313,16 @@ rd <- function(p) {
   tryCatch(readRDS(p), error = function(e)
     stop(sprintf("failed to read required sibling bundle '%s': %s", p, conditionMessage(e)), call. = FALSE))
 }
-sites_in <- function(app) { d <- file.path(APP[[app]], "data/sites"); if (!dir.exists(d)) character(0) else sub("\\.rds$","",list.files(d, "\\.rds$")) }
+# The four feed products are read once, from the immutable snapshot and before any
+# value is used; a missing or malformed feed stops the build here.
+FEEDS <- stats::setNames(lapply(names(CASCADE_FEED_PRODUCTS), function(p)
+  cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)),
+  names(CASCADE_FEED_PRODUCTS))
+sites_in <- function(app) {
+  if (app %in% names(FEEDS)) return(sort(unique(FEEDS[[app]]$site)))
+  d <- file.path(APP[[app]], "data/sites")
+  if (!dir.exists(d)) character(0) else sub("\\.rds$","",list.files(d, "\\.rds$"))
+}
 yr_of <- function(x) suppressWarnings(as.integer(format(as.Date(x), "%Y")))
 assert_unique_year <- function(df, label) {
   if (is.null(df) || !nrow(df)) return(invisible(df))
@@ -616,117 +643,6 @@ ann_phe <- function(site) {                       # composition-adjusted green-u
          call. = FALSE)
   out
 }
-ann_plant <- function(site) {                     # producer: richness + introduced cover
-  b <- rd(file.path(APP$plant, "data/sites", paste0(site, ".rds")))
-  if (is.null(b)) return(NULL)
-  oc <- cascade_bundle_table(b, "occ", "plant", site)
-  cascade_require_columns(oc, CASCADE_PLANT_OCC_REQUIRED,
-                          sprintf("%s plant occurrence table", site))
-  if (!nrow(oc)) return(NULL)
-  sp <- oc[oc$is_species %in% TRUE, , drop=FALSE]
-  if (!nrow(sp)) return(NULL)
-  sp %>% group_by(year) %>% summarise(
-    plant_richness = dplyr::n_distinct(.data$scientificName),
-    # Hill numbers q1/q2 (EFFECTIVE species), weighted by cover share. They are less
-    # dominated by rare detections than raw richness, but they are not coverage-standardized
-    # and can still vary with sampling effort. They remain descriptive. Manual formulas
-    # (no vegan dependency): q1 = exp(Shannon), q2 = inverse-Simpson; NA when <2 species.
-    plant_q1 = { ag <- tapply(.data$percentCover, .data$scientificName, sum, na.rm = TRUE)
-                 ag <- ag[is.finite(ag) & ag > 0]
-                 if (length(ag) < 2) NA_real_ else { p <- ag / sum(ag); exp(-sum(p * log(p))) } },
-    plant_q2 = { ag <- tapply(.data$percentCover, .data$scientificName, sum, na.rm = TRUE)
-                 ag <- ag[is.finite(ag) & ag > 0]
-                 if (length(ag) < 2) NA_real_ else { p <- ag / sum(ag); 1 / sum(p^2) } },
-    plant_n_plots = dplyr::n_distinct(.data$plotID),
-    plant_n_sampling_units = dplyr::n_distinct(paste(.data$plotID, .data$subplotID, .data$scale, .data$bout, sep = "|")),
-    plant_intro_pct = { tot <- sum(.data$percentCover, na.rm=TRUE)
-      # NI means ambiguous/unknown in the source bundle, not introduced.
-      if (tot > 0) 100 * sum(.data$percentCover[.data$nativeStatusCode == "I"], na.rm=TRUE) / tot else NA_real_ },
-    plant_unknown_pct = { tot <- sum(.data$percentCover, na.rm=TRUE)
-      unknown <- is.na(.data$nativeStatusCode) | !(.data$nativeStatusCode %in% c("N", "I"))
-      if (tot > 0) 100 * sum(.data$percentCover[unknown], na.rm=TRUE) / tot else NA_real_ },
-    .groups="drop") %>% mutate(site = site, .before = 1)
-}
-ann_mammal <- function(site, shape) {            # consumer: CPUE + minimum known alive
-  # The reviewed adapter resolves physical trap events and fails closed on
-  # unknown duplicate patterns; under schema2 mammal_cpue is the month-adjusted
-  # index and every other column stays pooled per year.
-  d <- rd(file.path(APP$mammal, "data/sites", paste0(site, ".rds"))); if (is.null(d)) return(NULL)
-  cascade_mammal_annual(d, site, shape)
-}
-ann_bird <- function(site) {                      # consumer: detection index + richness
-  b <- rd(file.path(APP$bird, "data/sites", paste0(site, ".rds")))
-  if (is.null(b)) return(NULL)
-  o <- cascade_bundle_table(b, "obs", "bird", site)
-  cascade_require_columns(o, CASCADE_BIRD_OBS_REQUIRED,
-                          sprintf("%s bird observation table", site))
-  if (!nrow(o)) return(NULL)
-  o$.flyover <- grepl("flyover", tolower(as.character(o$detectionMethod)))
-  o$.flyover[is.na(o$.flyover)] <- FALSE
-  # The bundled points table carries only lifetime n_visits, not annual effort.
-  # pointkey x eventID is therefore the best annual denominator available here,
-  # but it includes only occasions with >=1 detection. Persist that lower-bound
-  # denominator and its limitation rather than pretending it includes zero-detect visits.
-  if ("eventID" %in% names(o))
-    o$.observed_visit <- paste(o$pointkey, o$eventID, sep = "|")
-  else if ("bout" %in% names(o))
-    o$.observed_visit <- paste(o$pointkey, o$year, o$bout, sep = "|")
-  else
-    stop(sprintf("%s bird bundle lacks eventID/bout needed for visit normalization", site), call. = FALSE)
-  spo <- o[o$is_species %in% TRUE & !o$.flyover, , drop = FALSE]
-  o %>% group_by(year) %>% summarise(
-    bird_observed_point_visits = dplyr::n_distinct(.data$.observed_visit),
-    bird_nonflyover_birds = sum(.data$clusterSize[!.data$.flyover], na.rm = TRUE),
-    bird_flyover_birds = sum(.data$clusterSize[.data$.flyover], na.rm = TRUE),
-    bird_index = if (bird_observed_point_visits > 0)
-      bird_nonflyover_birds / bird_observed_point_visits else NA_real_,
-    .groups="drop") %>%
-    left_join(spo %>% group_by(year) %>% summarise(bird_richness = dplyr::n_distinct(.data$scientificName), .groups="drop"), by="year") %>%
-    mutate(bird_richness = ifelse(is.na(.data$bird_richness) & .data$bird_observed_point_visits > 0,
-                                  0, .data$bird_richness),
-           site = site) %>%
-    select(site, year, bird_index, bird_richness, bird_observed_point_visits,
-           bird_nonflyover_birds, bird_flyover_birds)
-}
-ann_mosq <- function(site) {                      # consumer/vector: CO2-trap activity index (per trap-night)
-  # A whole-year contextual activity index, NOT a population or a response matched
-  # to any seasonal climate window. Per-year activity = whole-trap
-  # catch / that year's trap-nights (effort_week), honoring the CPUE/per-trap-night
-  # discipline (a 0 is "not trapped," never "extirpated"). Any seasonal pairing
-  # remains illustrative until the response is reconstructed in the same window.
-  b <- rd(file.path(APP$mosq, "data/sites", paste0(site, ".rds")))
-  if (is.null(b)) return(NULL)
-  o <- cascade_bundle_table(b, "obs", "mosquito", site)
-  ew <- cascade_bundle_table(b, "effort_week", "mosquito", site)
-  cascade_require_columns(o, CASCADE_MOSQ_OBS_REQUIRED,
-                          sprintf("%s mosquito observation table", site))
-  eff_field <- cascade_mosq_effort_field(ew,
-                          sprintf("%s mosquito effort table", site))
-  tg <- o[o$is_target %in% TRUE, , drop = FALSE]
-  eff <- ew %>% group_by(year) %>%
-    summarise(tn = sum(.data[[eff_field]], na.rm = TRUE), .groups = "drop")
-  if (!nrow(tg) && !nrow(eff)) return(NULL)
-  catch <- tg %>% group_by(year) %>% summarise(
-    total = sum(.data$count, na.rm=TRUE),
-    culex = sum(.data$count[.data$genus == "Culex"], na.rm=TRUE),
-    mosq_richness = dplyr::n_distinct(.data$scientificName[.data$is_species %in% TRUE]),
-    .groups="drop")
-  if (!is.null(eff)) assert_unique_year(eff, paste0(site, " mosquito effort")); assert_unique_year(catch, paste0(site, " mosquito catch"));
-  # Start from the effort calendar and retain whole years with trapping but zero
-  # target catch as real zeros. A catch-first join silently dropped those years.
-  out <- full_join(eff, catch, by="year", relationship = "one-to-one")
-  out %>% mutate(
-    total = ifelse(is.na(.data$total) & is.finite(.data$tn), 0, .data$total),
-    culex = ifelse(is.na(.data$culex) & is.finite(.data$tn), 0, .data$culex),
-    mosq_richness = ifelse(is.na(.data$mosq_richness) & is.finite(.data$tn), 0, .data$mosq_richness),
-    mosq_activity = ifelse(!is.na(.data$tn) & .data$tn > 0, .data$total / .data$tn, NA_real_),
-    mosq_culex    = ifelse(.data$total > 0, 100 * .data$culex / .data$total, NA_real_),
-    site = site,
-    mosq_trap_nights = .data$tn,
-    mosq_total_catch = .data$total) %>%
-    select(site, year, mosq_activity, mosq_richness, mosq_culex,
-           mosq_trap_nights, mosq_total_catch)
-}
 ann_beetle <- function(site) {                    # consumer: pitfall ACTIVITY-DENSITY (per 100 trap-nights) + richness
   # Ground beetles (Carabidae), NEON DP1.10022.001 (Hoekman et al. 2017, Ecosphere e01744).
   # The sibling bundle is already carabid-only (assemble_beetles filters sampleType=="carabid"
@@ -961,19 +877,15 @@ if (length(out_of_scope))
                   length(out_of_scope), paste(out_of_scope, collapse = ", ")))
 all_sites <- intersect(upstream_sites, DRIVER_SITE_SCOPE)
 cat("assembling", length(all_sites), "sites...\n")
-# One small-mammal bundle set resolves to one shape (schema1 pooled CPUE or
-# schema2 month-adjusted index); a partial or mixed set stops before any value.
-# The shape pass reads each bundle and drops it: the mammal bundles are the
-# largest product, so ann_mammal reads its site again rather than holding all
-# 46 in memory through the assembly.
-MAMMAL_SHAPE <- cascade_mammal_resolve_shape(setNames(lapply(all_sites, function(site) {
-  d <- rd(file.path(APP$mammal, "data/sites", paste0(site, ".rds")))
-  if (is.null(d)) NULL else cascade_mammal_bundle_shape(d, site)
-}), all_sites))
-cat("\nsmall-mammal bundle shape:", MAMMAL_SHAPE, "\n")
-MAMMAL_INDEX <- identical(MAMMAL_SHAPE, "schema2")
+# The feeds' analysis table and long table, for the sites in scope. A thin site-year
+# is NA in the analysis table and kept, value filled, in annual_long.
+FEED_TABLES <- cascade_feed_assemble(FEEDS, all_sites, MIN_YEAR, LAST_COMPLETE_YEAR)
+ann_feeds <- function(site) {
+  w <- FEED_TABLES$wide[FEED_TABLES$wide$site == site, , drop = FALSE]
+  if (!nrow(w)) NULL else w
+}
 join_all <- function(site) {
-  parts <- Filter(Negate(is.null), list(ann_daymet(site), ann_env(site), ann_phe(site), ann_plant(site), ann_mammal(site, MAMMAL_SHAPE), ann_bird(site), ann_mosq(site), ann_beetle(site)))
+  parts <- Filter(Negate(is.null), list(ann_daymet(site), ann_env(site), ann_phe(site), ann_feeds(site), ann_beetle(site)))
   if (!length(parts)) return(NULL)
   invisible(lapply(seq_along(parts), function(i) assert_unique_year(parts[[i]], paste0(site, " part ", i))));
   Reduce(function(a,b) full_join(a,b,by=c("site","year"), relationship = "one-to-one"), parts)
@@ -984,7 +896,10 @@ annual <- annual[!is.na(annual$year) & annual$year >= MIN_YEAR &
 annual <- annual %>% arrange(.data$site, .data$year)
 
 # ensure every signal column exists even if no site had it
-SIGCOLS <- c(names(DAYMET_COLS),"fruiting_pct","greenup_doy","plant_richness","plant_q1","plant_q2","plant_intro_pct","mammal_cpue","mammal_mnka","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness")
+SIGCOLS <- c(names(DAYMET_COLS),"fruiting_pct","greenup_doy","plant_richness","plant_intro_pct","mammal_cpue","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness")
+FEED_WIDE_KEYS <- CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide]
+FEED_EFFORT_COLS <- paste0(FEED_WIDE_KEYS, "_effort")
+stopifnot(all(FEED_WIDE_KEYS %in% SIGCOLS))
 for (col in SIGCOLS) if (!col %in% names(annual)) annual[[col]] <- NA_real_
 SUPPORT_COLS <- c(
   "fruiting_n_eligible_months", "fruiting_peak_n_individuals",
@@ -993,12 +908,7 @@ SUPPORT_COLS <- c(
   "greenup_doy_additive",
   "greenup_onset_interval_median_days", "greenup_onset_interval_p90_days",
   "greenup_onset_interval_max_days",
-  "plant_n_plots", "plant_n_sampling_units",
-  "plant_unknown_pct", "mammal_trap_nights", "mammal_captures",
-  "mammal_placeholder_trap_rows", "mammal_multi_capture_trap_events",
-  "mammal_reviewed_double_trap_events",
-  "bird_observed_point_visits", "bird_nonflyover_birds", "bird_flyover_birds",
-  "mosq_trap_nights", "mosq_total_catch",
+  FEED_EFFORT_COLS,
   "beetle_catch_event_trap_nights", "beetle_total_catch")
 for (col in SUPPORT_COLS) if (!col %in% names(annual)) annual[[col]] <- NA_real_
 
@@ -1023,11 +933,8 @@ signals <- tibble::tribble(
   "greenup_doy",   "Green-up onset index",         "phenology",  "DOY-anchored index","later", TRUE,
   "fruiting_pct",  "Opportunistic observed-month fruiting peak",                "producer",   "% plants",   "more fruit",    TRUE,
   "plant_richness","Plant richness",               "producer",   "species",    "more diverse",  TRUE,
-  "plant_q1",      "Plant diversity (q1)",         "producer",   "eff. species","more diverse",  FALSE,
-  "plant_q2",      "Plant diversity (q2)",         "producer",   "eff. species","more diverse",  FALSE,
   "plant_intro_pct","Introduced plant cover",      "producer",   "% cover",    "more invaded",  TRUE,
   "mammal_cpue",   "Small-mammal catch rate",      "consumer",   "per 100 TN", "more rodents",  TRUE,
-  "mammal_mnka",   "Small mammals (indiv.)",       "consumer",   "individuals","more rodents",  TRUE,
   "bird_index",    "Bird detection index",         "consumer",   "birds/point","more birds",    TRUE,
   "bird_richness", "Bird richness",                "consumer",   "species",    "more species",  TRUE,
   "mosq_activity", "Mosquito activity",            "consumer",   "per trap-nt","more mosquitoes",TRUE,
@@ -1035,12 +942,33 @@ signals <- tibble::tribble(
   "mosq_culex",    "Culex share (WNV group)",      "consumer",   "% of catch", "more Culex",    FALSE,
   "beetle_activity","Ground-beetle activity",       "consumer",   "per 100 TN", "more active beetles", TRUE,
   "beetle_richness","Ground-beetle richness",       "consumer",   "species",    "more species",  FALSE)
-if (MAMMAL_INDEX) {
-  mammal_row <- signals$key == "mammal_cpue"
-  signals$label[mammal_row] <- CASCADE_MAMMAL_INDEX_SIGNAL[["label"]]
-  signals$unit[mammal_row] <- CASCADE_MAMMAL_INDEX_SIGNAL[["unit"]]
-  signals$higher_is[mammal_row] <- CASCADE_MAMMAL_INDEX_SIGNAL[["higher_is"]]
+# Where each number comes from. Weather is Daymet; the four feed products carry the
+# label, short unit and wording the registry holds beside the unit string their feed
+# states and the effort unit; green-up, fruiting and beetles are still computed in the
+# Atlas from the product bundles until those apps publish a feed.
+signals$source <- ifelse(signals$layer == "climate", "Daymet", "computed in the Atlas")
+signals$feed_unit <- NA_character_
+signals$effort_unit <- NA_character_
+for (i in which(CASCADE_FEED_REGISTRY$wide)) {
+  reg <- CASCADE_FEED_REGISTRY[i, ]
+  row <- match(reg$key, signals$key)
+  if (is.na(row)) stop(sprintf("feed key %s has no row in the signal table", reg$key), call. = FALSE)
+  x <- FEEDS[[reg$product]]
+  x <- x[x$signal == reg$feed_signal, , drop = FALSE]
+  units <- sort(unique(x$unit), method = "radix")
+  signals$label[row] <- reg$label
+  signals$layer[row] <- reg$layer
+  signals$unit[row] <- reg$unit
+  signals$higher_is[row] <- reg$higher_is
+  signals$ladder[row] <- reg$ladder
+  signals$source[row] <- "feed"
+  # One string, or, where the unit names a number fixed per site, a template.
+  signals$feed_unit[row] <- if (length(units) == 1L) units else
+    sub("[0-9]+", "N", units[1])
+  signals$effort_unit[row] <- unique(x$effort_unit)
 }
+stopifnot(!anyNA(signals$source),
+          all(signals$source[signals$key %in% FEED_WIDE_KEYS] == "feed"))
 
 # ---- No driver list lives here. The drivers stated for each site come from the
 # suite table (data/driver_priors.csv, inside data/climate.rds) through the site's
@@ -1147,6 +1075,13 @@ assert_local_build_inputs_unchanged()
 # undocumented implementation details).
 # Columns: key,label,layer,unit,higher_is,na_meaning,n_gate. na_meaning documents WHY
 # a cell is NA (the QC gate that produced it); n_gate is the per-signal coverage gate.
+# The wording each feed product's cells share: what the number is, and that a thin
+# site-year is NA in the analysis table (its value stays in annual_long).
+feed_na <- function(product, what)
+  paste(what, "NA when the", product_name(product), "feed marks the site-year thin or has no row for it.",
+        attr(FEEDS[[product]], "thin_rule"))
+product_name <- function(product) switch(product, mammal = "Small Mammal", plant = "Plant Diversity",
+                                          bird = "Breeding Birds", mosq = "Mosquito Pulse")
 na_meaning <- c(
   precip          = "Daymet v4 R1 total for January to December at the site's 1 km grid cell. Context only; never a stated driver. NA only after the last Daymet year.",
   temp            = "Daymet v4 R1 mean daily temperature for January to December. Context only; never a stated driver. NA only after the last Daymet year.",
@@ -1162,18 +1097,14 @@ na_meaning <- c(
   melt_doy        = "First day of year with no modelled snow left (Daymet). NA where snow does not lie.",
   greenup_doy     = paste("DOY-anchored composition-adjusted onset index; NA unless >=2 recurrent species contribute, each with >=3 left-censor-screened individuals (therefore >=6 contributors). Exclusion of left-censored records is not interval-censored modeling and can select contributors by visit timing/cadence. It is not an observed pooled-median onset date. NEON phenology sampling changed during the record (DP1.10055.001 change log): 2020-11-19, COVID-19 reduced sampling from 2020-03-23 to 2021-12-31; 2024-08-09, gradient sites reduced to one observation a week; 2026-01-28, phenology observations now at core sites only. Fewer visits widen onset intervals and can leave a year NA.", GREENUP_INDEX_NOTE),
   fruiting_pct    = "Opportunistic maximum among observed months with >=5 individuals, not a fixed-season annual estimate. NA when no month qualifies; opportunity varies and is exposed in fruiting_n_eligible_months.",
-  plant_richness  = "NA when the plant-diversity bundle has no plot data that year.",
-  plant_q1        = "Effective species (exp-Shannon Hill number); NA when fewer than 2 cover-scored species that year.",
-  plant_q2        = "Effective species (inverse-Simpson Hill number); NA when fewer than 2 cover-scored species that year.",
-  plant_intro_pct = "NA when cover is unscored that year; only nativeStatusCode='I' counts as introduced ('NI' remains unknown).",
-  mammal_cpue     = if (MAMMAL_INDEX) paste("NA when the year has no reviewed trapping effort, fewer than 3 distinct sampled calendar months, or fewer than 300 trap-nights.", CASCADE_MAMMAL_INDEX_BASIS, "Canonical trap-event duplicates must match the locked multi-capture or exact source-documented double-trap rules; unreviewed ambiguity aborts the build.") else
-    "NA when no reviewed trapping effort is recorded that year. Canonical trap-event duplicates must match the locked multi-capture or exact source-documented double-trap rules; unreviewed ambiguity aborts the build.",
-  mammal_mnka     = "Zero when trapping rows exist but no tagged individual is captured; NA when no trapping records exist that year.",
-  bird_index      = "NA when no observed point-count occasion that year. Flyovers are excluded. Annual source effort omits zero-detection visits, so this remains a descriptive lower-denominator index and carries no prior.",
-  bird_richness   = "NA when no observed point-count detection occasion exists; zero when observed rows contain only excluded flyovers/non-species records.",
-  mosq_activity   = "NA when no CO2 trap effort that year.",
-  mosq_richness   = "Zero when recorded effort has no target catch; NA when neither effort nor identified mosquito catch is available.",
-  mosq_culex      = "NA when the catch is zero or unidentified to the Culex group.",
+  plant_richness  = feed_na("plant", "Mean species per 1 m\u00b2 quadrat in the site's fixed survey bout."),
+  plant_intro_pct = feed_na("plant", "Mean over plots of the introduced share of relative cover (only nativeStatusCode 'I' counts as introduced)."),
+  mammal_cpue     = feed_na("mammal", "Month-adjusted catch index: captures per 100 trap-nights minus the site's mean for each trapped calendar month, averaged over the year. Zero is a usual year for the months sampled."),
+  bird_index      = feed_na("bird", "Eligible non-flyover birds per valid six-minute count, counts with no detection included."),
+  bird_richness   = feed_na("bird", "Species expected in the site's fixed number of valid counts (incidence rarefaction); the number is fixed per site, so compare years within a site only."),
+  mosq_activity   = feed_na("mosq", "Mosquitoes per 24 trap-hours over field-season night intervals with a resolved catch."),
+  mosq_richness   = feed_na("mosq", "Species per the site's fixed number of trap intervals (incidence rarefaction); compare years within a site only."),
+  mosq_culex      = feed_na("mosq", "Culex share of the year's whole-trap catch; NA in a year with no catch."),
   beetle_activity = "NA when no catch-bearing pitfall event effort is available that year; source bundles omit zero-catch events, so the denominator is incomplete. Activity-density (per 100 recorded trap-nights), not abundance.",
   beetle_richness = "Species-level carabids only (taxonRank species/subspecies/speciesGroup); genus/family IDs excluded. NA when no identified carabid catch that year.")
 n_gate <- c(
@@ -1185,10 +1116,11 @@ n_gate <- c(
   swe_max_mm = "Daymet: every day present", melt_doy = "Daymet: every day present",
   greenup_doy = ">=2 recurrent species/yr and >=3 individuals/species-year (therefore >=6 contributors); species eligible in >=3 years",
   fruiting_pct = "context only; >=5 individuals in each eligible observed month; no fixed annual coverage gate",
-  plant_richness = "1+ plot/yr", plant_q1 = ">=2 species/yr", plant_q2 = ">=2 species/yr", plant_intro_pct = "total scored cover > 0",
-  mammal_cpue = if (MAMMAL_INDEX) CASCADE_MAMMAL_INDEX_RULE else "effort>0", mammal_mnka = "trapping records present; zero tags allowed", bird_index = "1+ observed point-visit/yr",
-  bird_richness = "1+ observed visit/yr", mosq_activity = "effort>0", mosq_richness = "effort>0; zero catch retained",
-  mosq_culex = "total catch>0", beetle_activity = "effort>0", beetle_richness = "1+ species/yr")
+  plant_richness = "feed: a thin site-year is left out", plant_intro_pct = "feed: a thin site-year is left out",
+  mammal_cpue = "feed: a thin site-year is left out", bird_index = "feed: a thin site-year is left out",
+  bird_richness = "feed: a thin site-year is left out", mosq_activity = "feed: a thin site-year is left out",
+  mosq_richness = "feed: a thin site-year is left out", mosq_culex = "feed: a thin site-year is left out",
+  beetle_activity = "effort>0", beetle_richness = "1+ species/yr")
 signal_codebook <- data.frame(
   key       = signals$key,
   label     = signals$label,
@@ -1212,21 +1144,18 @@ support_codebook <- tibble::tribble(
   "greenup_onset_interval_median_days", "Median contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final uncensored contributor survives the resolved/recurrent-species and connected-panel screens that year. Otherwise the median last-no to first-yes interval width across final contributors; tied earliest phases use the widest tied interval.", "audit only; values >14 days trigger a QC review flag; finite exactly when greenup_n_individuals > 0",
   "greenup_onset_interval_p90_days", "90th-percentile contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final contributor survives. Otherwise the type-7 90th percentile of last-no to first-yes interval widths across final contributors; it is a cadence audit, not an annual-index confidence interval.", "audit only; finite exactly when greenup_n_individuals > 0",
   "greenup_onset_interval_max_days", "Maximum contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final contributor survives. Otherwise the widest last-no to first-yes interval among final contributors; values >30 days trigger a QC review flag.", "audit only; finite exactly when greenup_n_individuals > 0",
-  "plant_n_plots", "Sampled plant plots", "producer", "plots", "more effort", "NA when the plant bundle has no species observations that year.", "audit denominator; no inference gate",
-  "plant_n_sampling_units", "Sampled plant units", "producer", "plot/subplot/scale/bouts", "more effort", "NA when the plant bundle has no species observations that year; nested scale and bout are part of the key.", "audit denominator; no inference gate",
-  "plant_unknown_pct", "Cover with unresolved native status", "producer", "% cover", "more unresolved", "NA when total scored cover is zero; includes NI, UNK, blank, and any code other than N or I.", "total cover > 0",
-  "mammal_trap_nights", "Small-mammal trap effort", "consumer", "trap-nights", "more effort", "NA when no trap records exist. A-J x 1-10 coordinates resolve physical events: reviewed status-4/5 multi-capture groups count once, while exactly two source-documented double-trap groups sum row weights. AX-JX, X1-X10, and XX placeholders remain row-level and can overstate effort when several rows came from one unknown trap; every unreviewed canonical duplicate aborts generation.", ">0 required for mammal_cpue",
-  "mammal_captures", "Small-mammal captures", "consumer", "tagged capture rows", "more captures", "NA when the mammal bundle has no rows that year; each nonblank tagID is one capture row.", "paired with mammal_trap_nights",
-  "mammal_placeholder_trap_rows", "Placeholder-coordinate mammal rows", "consumer", "source rows", "more uncertain effort", "NA when no mammal rows exist that year; otherwise the number of AX-JX, X1-X10, or XX source rows whose physical trap cannot be identified and whose effort therefore remains row-level.", "audit only; each row contributes its locked status weight",
-  "mammal_multi_capture_trap_events", "Resolved multi-capture trap events", "consumer", "trap events", "more reviewed collapses", "NA when no mammal rows exist that year; otherwise canonical-coordinate duplicate groups carrying status 4 (optionally 5), all unique tagged animals, collapsed to one trap-night.", "audit only; exact reviewed structural rule",
-  "mammal_reviewed_double_trap_events", "Source-documented double-trap events", "consumer", "coordinate-nights", "more documented exceptions", "NA when no mammal rows exist that year; otherwise canonical-coordinate two-row groups whose every remark contains the same one of two locked reviewed multi-trap markers; row effort is summed.", "audit only; exact reviewed remark rule",
-  "bird_observed_point_visits", "Observed bird point-count occasions", "consumer", "point-visits", "more observed effort", "NA when the catch-only observation table has no detections that year; zero-detection visits are unavailable.", ">0 required for bird_index",
-  "bird_nonflyover_birds", "Non-flyover bird detections", "consumer", "birds", "more detections", "NA when no observation rows exist that year; cluster sizes exclude detectionMethod=flyover.", "numerator of bird_index",
-  "bird_flyover_birds", "Excluded flyover detections", "consumer", "birds", "more excluded detections", "NA when no observation rows exist that year; retained for audit but excluded from index and richness.", "audit only",
-  "mosq_trap_nights", "Mosquito CO2-trap effort", "consumer", "trap-nights", "more effort", cascade_mosq_effort_text(), ">0 required for mosq_activity",
-  "mosq_total_catch", "Whole-trap mosquito catch", "consumer", "mosquitoes (estimated)", "more catch", "Zero when positive recorded effort has no target catch; NA when neither effort nor catch is available.", "numerator of mosq_activity",
   "beetle_catch_event_trap_nights", "Ground-beetle catch-event effort", "consumer", "trap-nights", "more recorded effort", "NA when no catch-bearing event with effort exists; source bundles omit zero-catch events.", ">0 required for beetle_activity; incomplete denominator",
   "beetle_total_catch", "Ground-beetle catch", "consumer", "individuals", "more catch", "NA when the catch-only beetle bundle has no positive catch that year.", "numerator of beetle_activity")
+# One effort column per feed signal in the analysis table: the feed's own effort,
+# in the feed's own unit, NA where the signal is NA.
+effort_codebook <- do.call(rbind, lapply(FEED_WIDE_KEYS, function(k) {
+  i <- match(k, signals$key)
+  data.frame(key = paste0(k, "_effort"), label = paste(signals$label[i], "effort"),
+             layer = signals$layer[i], unit = signals$effort_unit[i], higher_is = "more effort",
+             na_meaning = paste("The feed's effort behind", k, "for the year. NA where", k, "is NA: a thin site-year (its effort stays in annual_long) or no row in the feed."),
+             n_gate = "audit denominator from the feed; no inference gate", stringsAsFactors = FALSE)
+}))
+support_codebook <- dplyr::bind_rows(support_codebook, tibble::as_tibble(effort_codebook))
 codebook <- dplyr::bind_rows(signal_codebook, support_codebook)
 dir.create("data", showWarnings = FALSE)
 codebook <- cascade_normalize_artifact_text(codebook)
@@ -1264,13 +1193,44 @@ product_coverage <- rbind(product_coverage, data.frame(
 # provenance columns above stay first and unchanged for the source lock.
 release_by_product <- do.call(rbind, lapply(names(APP), function(product)
   cbind(data.frame(product = product, stringsAsFactors = FALSE),
-        cascade_product_release(
-          lapply(file.path(APP[[product]], "data", "sites", paste0(ALL_SITES, ".rds")), rd),
-          MIN_YEAR, LAST_COMPLETE_YEAR))))
+        if (product %in% names(FEEDS)) cascade_feed_release(FEEDS[[product]]) else
+          cascade_product_release(
+            lapply(file.path(APP[[product]], "data", "sites", paste0(ALL_SITES, ".rds")), rd),
+            MIN_YEAR, LAST_COMPLETE_YEAR))))
 source_products_meta <- cbind(
   source_products,
   release_by_product[match(source_products$product, release_by_product$product),
                      c("release", "doi", "schema", "data_through", "provisional_from")])
+
+# What each feed states, and what the Atlas reads from it: one row per product and one
+# row per registered signal, so the bundle shows where every yearly number came from.
+feed_products <- do.call(rbind, lapply(names(FEEDS), function(p) {
+  x <- FEEDS[[p]]
+  data.frame(product = p, dpid = attr(x, "product"), contract = attr(x, "contract"),
+             release = attr(x, "release"), data_through = attr(x, "data_through"),
+             thin_rule = attr(x, "thin_rule"), n_rows = nrow(x),
+             n_sites = length(unique(x$site)),
+             n_sites_in_scope = length(intersect(unique(x$site), ALL_SITES)),
+             stringsAsFactors = FALSE)
+}))
+feed_signals <- do.call(rbind, lapply(seq_len(nrow(CASCADE_FEED_REGISTRY)), function(i) {
+  reg <- CASCADE_FEED_REGISTRY[i, ]
+  x <- FEEDS[[reg$product]]
+  rows <- x[x$signal == reg$feed_signal & x$site %in% ALL_SITES &
+              x$year >= MIN_YEAR & x$year <= LAST_COMPLETE_YEAR, , drop = FALSE]
+  data.frame(product = reg$product, feed_signal = reg$feed_signal, key = reg$key,
+             response = reg$response, wide = reg$wide,
+             description = unname(attr(x, "signals")[[reg$feed_signal]]),
+             effort_unit = if (nrow(rows)) rows$effort_unit[1] else NA_character_,
+             n_site_years = nrow(rows), n_thin = sum(rows$thin),
+             stringsAsFactors = FALSE)
+}))
+annual_long <- FEED_TABLES$long
+annual_long <- annual_long[annual_long$site %in% ALL_SITES, , drop = FALSE]
+stopifnot("annual_long and the analysis table disagree on a thin or finite year" =
+  identical(
+    sum(is.finite(unlist(annual[FEED_WIDE_KEYS]))),
+    sum(annual_long$key %in% FEED_WIDE_KEYS & !annual_long$thin & is.finite(annual_long$value))))
 
 build_toolchain <- data.frame(
   component = c("R", "dplyr", "tibble"),
@@ -1279,9 +1239,14 @@ build_toolchain <- data.frame(
               as.character(utils::packageVersion("tibble"))),
   stringsAsFactors = FALSE)
 
+# The caveat on a feed number is the feed's own thin rule and the app that published it.
+feed_caveat <- function(product)
+  sprintf("Read from the %s app's committed feed (%s, release %s, data through %s), not computed in the Atlas. %s",
+          product_name(product), CASCADE_FEED_FILE, attr(FEEDS[[product]], "release"),
+          attr(FEEDS[[product]], "data_through"), attr(FEEDS[[product]], "thin_rule"))
 meta <- list(
   schema_version = CASCADE_BUNDLE_SCHEMA_VERSION,
-  built = "Daymet weather windows; yearly numbers from seven sibling bundles; drivers stated in the suite table, tested with climate_driver_test(); count across sites",
+  built = "Daymet weather windows; yearly numbers from the product apps' feeds and bundles; drivers stated in the suite table, tested with climate_driver_test(); count across sites",
   n_sites = length(ALL_SITES),
   built_when = format(as.POSIXct(max(source_products$commit_epoch),
                                  origin = "1970-01-01", tz = "UTC"),
@@ -1309,6 +1274,9 @@ meta <- list(
   source_snapshot_method = source_snapshot$method,
   source_products = source_products_meta,
   source_inputs = source_inputs,
+  feeds = feed_products,
+  feed_signals = feed_signals,
+  feed_contract = CASCADE_FEED_CONTRACT,
   local_build_inputs = LOCAL_BUILD_INPUTS,
   build_toolchain = build_toolchain,
   product_coverage = product_coverage,
@@ -1327,13 +1295,13 @@ meta <- list(
     veg_design_support = if (VEG_SHAPE %in% c("v2", "v3")) cascade_veg_event_text(VEG_SHAPE)$design else
       CASCADE_VEG_DESIGN_BASIS,
     veg_later_nonlogistical_hold_plots = CASCADE_VEG_NONLOGISTICAL_HOLD_BASIS,
-    mammal_cpue = paste0(if (MAMMAL_INDEX) paste0(CASCADE_MAMMAL_INDEX_BASIS, " ") else "", "Mammal effort resolves only exact A-J x 1-10 coordinates as physical trap events. Canonical status-4/5 multi-animal groups count one trap-night; two exact source-reviewed remark patterns document double traps and sum their two row weights. AX-JX, X1-X10, and XX are non-unique placeholders retained as row-level effort, which can overstate effort. Every other duplicated canonical event or coordinate token fails closed. Each nonblank tag row remains a capture, including repeated tags at distinct trap events."),
-    bird_index = "Annual bird bundles lack a year-specific all-visits effort table. Denominator is observed pointkey x eventID occasions, so zero-detection visits are absent; flyovers are excluded.",
+    mammal_cpue = feed_caveat("mammal"),
+    plant_richness = feed_caveat("plant"),
+    bird_index = feed_caveat("bird"),
+    mosq_activity = feed_caveat("mosq"),
     beetle_activity = "Beetle site bundles contain catch rows only. Trap-night denominator covers unique catch-bearing plot-dates and omits zero-catch events.",
     greenup_doy = paste("Composition-adjusted DOY-anchored onset index: earliest individual-year green-up records that are left-censored are excluded; this screen is not interval-censored modeling and can select contributors by visit timing/cadence. Resolved species need >=3 individuals in >=3 years; the largest connected species-year panel is within-species centered and equal-species weighted; annual output needs >=2 species and therefore >=6 contributors. Annual median/p90/max last-no to first-yes widths expose contributor timing uncertainty. It is not an observed pooled-median onset date.", GREENUP_INDEX_NOTE),
     greenup_doy_additive = paste("Estimator-choice sensitivity using unweighted OLS species_onset ~ scientificName + factor(year) on the same connected eligible species-year cells, standardized over the full retained species x year grid. It shares the primary index's left-censor screen and its visit-timing/cadence selection caveat. Missing species-years are additive extrapolations. Neither the additive nor median-centered standardization is uniquely true; their differences expose sensitivity to the unbalanced observation panel.", GREENUP_INDEX_NOTE),
-    plant_richness = "Raw annual richness remains sensitive to sampled plots/scales; plant_n_plots and plant_n_sampling_units are persisted for audit.",
-    mosq_activity = cascade_mosq_effort_text(),
     release_basis = paste0(
       "Each source_products row records the NEON release its sibling bundle states (release, ",
       "unrecorded when an in-scope bundle states none), the DOI and schema it states (NA when none), ",
@@ -1344,7 +1312,7 @@ meta <- list(
       "bundle carries only a year. Daymet weather is not covered by these rows.")))
 assert_local_build_inputs_unchanged()
 cascade_bundle <- cascade_normalize_artifact_text(list(
-  annual = annual, signals = signals, priors = CLIM$priors,
+  annual = annual, annual_long = annual_long, signals = signals, priors = CLIM$priors,
   settings = CLIM$settings[CLIM$settings$site %in% ALL_SITES, , drop = FALSE],
   codebook = codebook, suite_links = suite_links, pooled = pooled,
   response_summary = response_summary, cards = cards, link_pairs = link_pairs,

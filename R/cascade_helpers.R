@@ -18,7 +18,7 @@ TIER_RULE_VERSION <- "2026-12-suite-climate-evidence-tier-v1"
 
 # Search and the companion are derived views of cascade.rds. Their schema
 # versions and the source-bundle checksum are checked at app boot.
-CASCADE_BUNDLE_SCHEMA_VERSION <- "2026-12-daymet-stated-links-v8"
+CASCADE_BUNDLE_SCHEMA_VERSION <- "2026-12-daymet-stated-links-feeds-v9"
 SEARCH_INDEX_SCHEMA_VERSION <- "2026-12-stated-links-search-v5"
 CASCADE_META_SCHEMA_VERSION <- "2026-12-stated-link-companion-v5"
 # The schema of the suite climate bundle (data/climate.rds) the build reads. The
@@ -229,22 +229,75 @@ CASCADE_RESPONSES <- data.frame(
          "was higher", "was higher"),
   down = c("was lower", "came earlier", "was lower", "was lower", "was lower",
            "was lower", "was lower"),
-  ready = c(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE),
-  # What the Atlas holds for each response today. Every one is still computed in
-  # the Atlas from the product bundle; the product apps' own yearly feeds replace
-  # them later. A "Not ready" reason is the card's third line for that response.
+  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
+  # What the Atlas holds for each response. Small mammals, plants, birds and
+  # mosquitoes are each product app's own yearly number, read from its feed;
+  # green-up and beetles are still computed in the Atlas from the product bundle
+  # until those apps publish one. A "Not ready" reason is the card's third line.
   ready_reason = c(
-    "Catch per 100 trap-nights, computed in the Atlas from the Small Mammal bundle.",
+    "Catch index per 100 trap-nights, as the Small Mammal app publishes it.",
     "Green-up timing index, computed in the Atlas from the Plant Phenology bundle.",
-    "Not ready: the Atlas holds a raw species count, not species per 1 m² quadrat. Waits for the Plant Diversity explorer's yearly number.",
-    "Share of plant cover that is introduced, computed in the Atlas from the Plant Diversity bundle.",
+    "Species per 1 m² quadrat, as the Plant Diversity app publishes it.",
+    "Share of plant cover that is introduced, as the Plant Diversity app publishes it.",
     "Not ready: the beetle trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. Waits for the Ground Beetle explorer's yearly number.",
-    "Mosquitoes per trap-night, computed in the Atlas from the Mosquito bundle.",
-    "Birds per point count, computed in the Atlas from the Breeding Bird bundle."),
+    "Mosquitoes per 24 trap-hours on field-season nights, as the Mosquito Pulse app publishes it.",
+    "Birds per valid six-minute count, as the Breeding Birds app publishes it."),
   usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L),
   # Whether the lower-case name takes a plural verb in a sentence.
   is_plural = c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE),
   stringsAsFactors = FALSE)
+
+# A response that is ready in general can still be held in one climate setting.
+# NEON surveys plants twice a year at some monsoon-desert sites, and the two
+# surveys follow different rain seasons; the Plant Diversity feed keeps one bout
+# per site and, until it states the month that bout falls in (its survey_month
+# attribute is empty), the stated rain season cannot be matched to it. The Plant
+# Diversity app holds the same rows for the same reason.
+CASCADE_RESPONSE_HOLDS <- data.frame(
+  response = c("plant_richness_m2", "plant_intro_pct"),
+  setting = c("monsoon_desert", "monsoon_desert"),
+  reason = rep(paste("Not ready: NEON surveys plants at monsoon-desert sites twice in some years, and the two",
+                     "surveys follow different rain seasons. The Plant Diversity feed keeps one survey bout and does",
+                     "not yet say which month it falls in. Waits for the survey month."), 2L),
+  stringsAsFactors = FALSE)
+cascade_response_hold <- function(response, setting) {
+  hit <- CASCADE_RESPONSE_HOLDS$response == response & CASCADE_RESPONSE_HOLDS$setting == setting
+  if (any(hit)) CASCADE_RESPONSE_HOLDS$reason[which(hit)[1]] else NULL
+}
+
+# The feed rows the bundle keeps (annual_long): every registered signal of the four
+# feed products for the sites in scope, thin years included with their values. The
+# analysis table (annual) holds the same numbers with thin years left out.
+CASCADE_ANNUAL_LONG_COLS <- c("site", "year", "product", "key", "feed_signal", "value",
+                              "unit", "effort", "effort_unit", "thin", "note")
+# NULL when annual_long is sound and the analysis table is exactly annual_long with
+# thin years set to NA; otherwise one sentence saying what is wrong.
+cascade_annual_long_problem <- function(long, annual) {
+  if (!is.data.frame(long) || !identical(names(long), CASCADE_ANNUAL_LONG_COLS) || !nrow(long))
+    return("annual_long is missing, empty, or does not have the contract's columns")
+  if (anyNA(long[c("site", "year", "product", "key", "feed_signal", "unit", "effort_unit", "thin", "note")]) ||
+      !is.logical(long$thin) || any(!is.finite(long$effort) | long$effort < 0))
+    return("annual_long has a missing key, unit, note or thin flag, or effort that is not finite and at least zero")
+  if (anyDuplicated(long[c("site", "year", "key")]))
+    return("annual_long repeats a site, year and signal")
+  if (any(is.na(long$value) & !long$thin) || any(is.infinite(long$value)))
+    return("annual_long has a missing or infinite value on a year that is not thin")
+  if (!all(long$site %in% annual$site))
+    return("annual_long names a site the analysis table does not hold")
+  slot <- paste(annual$site, annual$year, sep = "\r")
+  for (k in intersect(unique(long$key), names(annual))) {
+    r <- long[long$key == k, , drop = FALSE]
+    hit <- match(paste(r$site, r$year, sep = "\r"), slot)
+    if (anyNA(hit))
+      return(sprintf("annual_long holds a %s year that the analysis table does not", k))
+    want <- ifelse(!r$thin & is.finite(r$value), r$value, NA_real_)
+    got <- annual[[k]][hit]
+    if (!identical(is.na(want), is.na(got)) || any(want[!is.na(want)] != got[!is.na(got)]) ||
+        sum(is.finite(annual[[k]])) != sum(!is.na(want)))
+      return(sprintf("the analysis table's %s is not annual_long with thin years left out", k))
+  }
+  NULL
+}
 
 # Kind of driver for the pooled unit: one response, one kind, one sign, one lag.
 cascade_driver_kind <- function(driver) {
@@ -299,6 +352,8 @@ cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_characte
     }
     t <- climate_driver_test(b, site, R$response, y, nperm = nperm)
     if (is.null(t)) next
+    hold_reason <- cascade_response_hold(R$response, st$setting)
+    ready_here <- isTRUE(R$ready) && is.null(hold_reason)
     pri <- t$priors
     measured <- nrow(y) > 0L
     rows <- list()
@@ -320,7 +375,7 @@ cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_characte
       pr <- pri[pri$tier == L$role & pri$driver == L$driver, , drop = FALSE][1, ]
       tier <- L$tier
       blank <- FALSE
-      if (!isTRUE(R$ready)) { tier <- "not_ready"; blank <- TRUE }
+      if (!ready_here) { tier <- "not_ready"; blank <- TRUE }
       else if (!measured) { tier <- "not_measured"; blank <- TRUE }
       else if (!is.finite(L$n) || L$n < 6L) { tier <- "too_few"; blank <- TRUE }
       rows[[length(rows) + 1L]] <- data.frame(
@@ -350,7 +405,7 @@ cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_characte
     d <- do.call(rbind, rows)
     d$site <- site; d$setting <- st$setting; d$domain <- domain
     d$response <- R$response; d$signal <- R$signal
-    d$ready <- isTRUE(R$ready)
+    d$ready <- ready_here
     d$rule_d <- vapply(seq_len(nrow(d)), function(k)
       d$role[k] != "none" && cascade_rule_d(R$response, d$driver[k], d$lag[k]), logical(1))
     # Rules (a) to (d). Rule (e), five voting sites, is a property of the pooled unit.
@@ -377,7 +432,7 @@ cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_characte
     if (identical(tier, "not_ready")) {
       driver_line <- sprintf("Expected main driver: %s%s.", lead_row$label[1],
                              if (lead_row$lag[1] == 1L) ", the year before" else "")
-      caveat_line <- R$ready_reason
+      caveat_line <- hold_reason %||% R$ready_reason
     } else if (identical(tier, "not_measured")) {
       caveat_line <- sprintf("The Atlas holds no yearly value for %s at this site.", R$plural)
     }
@@ -776,6 +831,27 @@ ladder_layer <- function(ann_site, signals, layer, keys = NULL) {
   do.call(rbind, Filter(Negate(is.null), out))
 }
 
+# Thin years of the signals drawn in one ladder layer: years the product app marks too
+# thinly sampled to enter any test. They are drawn on the same scale as the signal's
+# other years (the mean and standard deviation of the years that do enter the tests)
+# and never tested. `dd` is the ladder_layer() frame for the layer and `long` is
+# annual_long; a thin year the app gives no value for has nothing to draw.
+ladder_thin <- function(long, site, dd) {
+  if (is.null(long) || !nrow(long) || is.null(dd) || !nrow(dd)) return(NULL)
+  out <- lapply(unique(dd$key), function(k) {
+    t <- long[long$site == site & long$key == k & long$thin & is.finite(long$value), , drop = FALSE]
+    if (!nrow(t)) return(NULL)
+    v <- dd$raw[dd$key == k]
+    m <- mean(v, na.rm = TRUE); s <- stats::sd(v, na.rm = TRUE)
+    if (!is.finite(s) || s == 0) return(NULL)
+    data.frame(year = t$year, key = k, label = dd$label[dd$key == k][1], raw = t$value,
+               z = (t$value - m) / s, effort = t$effort, effort_unit = t$effort_unit,
+               note = t$note, stringsAsFactors = FALSE)
+  })
+  out <- Filter(Negate(is.null), out)
+  if (length(out)) do.call(rbind, out) else NULL
+}
+
 # Visual measurement-layer hues: weather sky, phenology lime, plants green,
 # animals coral. The order is a co-display, not an inferred pathway.
 LAYER_META <- list(
@@ -786,7 +862,9 @@ LAYER_META <- list(
 # Evidence tiers from climate_evidence_tier() plus the four states that carry no
 # number. The four empty states never share one colour: "none" is a result (no
 # weather driver is stated), "too_few" is waiting, "not_measured" means no
-# records here, "not_ready" means the number is not yet per unit of effort.
+# records here, "not_ready" means the number is not yet the measure the row is
+# written for (the beetle rate is not per unit of effort; a monsoon-desert plant
+# number does not yet say which survey month it is).
 TIER_META <- list(
   supported     = list(lab = "Supported at this site",      col = "#2dd4bf", text_col = "#0b6f68", ink = "#063b35", icon = "check-circle-fill"),
   suggestive    = list(lab = "Suggestive, not settled",     col = "#e0b43a", text_col = "#755900", ink = "#2e2406", icon = "dash-circle-fill"),
@@ -795,7 +873,7 @@ TIER_META <- list(
   too_few       = list(lab = "Too few years (under 6)",     col = "#4a5d78", text_col = "#4a5d78", ink = "#ffffff", icon = "hourglass-split"),
   none          = list(lab = "No weather driver stated",    col = "#8f7fd6", text_col = "#5a49a8", ink = "#ffffff", icon = "info-circle"),
   not_measured  = list(lab = "Not measured here",           col = "#e6e9ee", text_col = "#5d6b79", ink = "#3b4652", icon = "slash-circle"),
-  not_ready     = list(lab = "Not ready (not per effort)",  col = "#b8875a", text_col = "#7a4f24", ink = "#ffffff", icon = "tools"))
+  not_ready     = list(lab = "Not ready",                   col = "#b8875a", text_col = "#7a4f24", ink = "#ffffff", icon = "tools"))
 
 # ===========================================================================
 # QC-flag panel (the suite gold standard, §7) — ranked "VERIFY, not wrong"
@@ -967,23 +1045,26 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
     nr <- lk[lk$role == "lead" & lk$tier %in% "not_ready", , drop = FALSE]
     if (nrow(nr)) {
       show <- intersect(c("response", "label", "lag", "n"), names(nr))
-      add("lead_not_ready", "info", "Stated drivers whose response is not ready",
+      add("lead_not_ready", "info", "Stated drivers whose yearly number is not ready",
           paste0(nrow(nr), " stated main driver", if (nrow(nr) == 1) " pairs" else "s pair",
-                 " with a yearly number that is not yet per unit of effort or not the measure the row is written for, so no result is shown."),
+                 " with a yearly number that is not yet the measure the row is written for, so no result is shown."),
           nr[, show, drop = FALSE])
     }
   }
 
   # (4) WARN: an unusually high or low year for this site. Within-site robust z
-  # on log1p(index) for the activity indices (green-up DOY on its own scale):
+  # on log1p(index) for the mosquito and beetle activity indices (the mammal catch
+  # index, a difference that goes negative, and green-up DOY on their own scale):
   # z = (x - median) / s with s = max(MAD, IQR/1.349, resolution/2), where the
   # resolution is the smallest gap between distinct site values, so ties and
   # coarse values cannot shrink s to zero. |z| > 3.5 flags the year for a check
-  # against its total and effort. A site needs >=5 finite years for the screen.
+  # against its effort (and its total, where the Atlas holds one). A site needs >=5 finite years for the screen.
   outlier_specs <- list(
-    mosq_activity = list(total = "mosq_total_catch", effort = "mosq_trap_nights", log = TRUE),
+    mosq_activity = list(total = NA_character_, effort = "mosq_activity_effort", log = TRUE),
     beetle_activity = list(total = "beetle_total_catch", effort = "beetle_catch_event_trap_nights", log = TRUE),
-    mammal_cpue = list(total = "mammal_captures", effort = "mammal_trap_nights", log = TRUE),
+    # The catch index is a difference from the site's usual and goes negative, so it is
+    # screened on its own scale, not on log1p.
+    mammal_cpue = list(total = NA_character_, effort = "mammal_cpue_effort", log = FALSE),
     greenup_doy = list(total = "greenup_n_individuals", effort = "greenup_n_onsets", log = FALSE))
   enters_link <- function(key, yr) {
     if (!nrow(lk) || !all(c("signal", "years", "n") %in% names(lk))) return(FALSE)
@@ -1015,7 +1096,7 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
   if (!is.null(outlier_rows) && nrow(outlier_rows))
     add("unusual_year", "warn", "Unusually high or low year for this site",
         paste0(nrow(outlier_rows), " site-year value", if (nrow(outlier_rows) == 1L) " sits" else "s sit",
-               " more than 3.5 robust spreads from this site's typical value (activity indices on a log scale). A real boom or bust and a sampling or entry problem look the same here, so check the total and effort columns. The enters_link column shows whether the year is used in any link."),
+               " more than 3.5 robust spreads from this site's typical value (mosquito and beetle activity on a log scale, the small-mammal catch index and green-up timing on their own scale). A real boom or bust and a sampling or entry problem look the same here, so check the effort column (and the total, where there is one). The enters_link column shows whether the year is used in any link."),
         outlier_rows)
 
   # rank high > warn > info (the gold-standard order); clean path = a green reassurance

@@ -1,7 +1,8 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, global.R
-# Each site's yearly numbers from seven sibling apps' bundles (mammals, birds,
-# plants, veg, phenology, mosquitoes, beetles) beside the weather its climate
+# Each site's yearly numbers from seven sibling apps (small mammals, plants, birds and
+# mosquitoes as each app's own committed feed; vegetation, phenology and beetles from
+# their bundles) beside the weather its climate
 # setting says should matter. The drivers are stated in the suite table before any
 # test; this app holds no driver list of its own and chooses nothing by its
 # correlation. Short annual series, so nothing is read under six year-pairs.
@@ -128,7 +129,7 @@ CASCADE <- tryCatch(readRDS(CASCADE_PATH), error = function(e) {
   stop(sprintf("Cannot read data/cascade.rds: %s", conditionMessage(e)), call. = FALSE)
 })
 cascade_assert_artifact_text(CASCADE, "data/cascade.rds")
-required_bundle_parts <- c("annual", "signals", "priors", "settings", "suite_links", "pooled",
+required_bundle_parts <- c("annual", "annual_long", "signals", "priors", "settings", "suite_links", "pooled",
                            "response_summary", "cards", "link_pairs", "site_meta", "codebook", "meta")
 missing_bundle_parts <- setdiff(required_bundle_parts, names(CASCADE))
 if (length(missing_bundle_parts)) {
@@ -199,7 +200,7 @@ if (!identical(CASCADE$meta$climate_md5, unname(.local_build_hashes[["data/clima
   stop("cascade.rds climate-bundle or driver-table checksum disagrees with its build-input lineage; run scripts/rebuild_all.R.",
        call. = FALSE)
 if (!is.data.frame(.source_products) ||
-    length(setdiff(c("product", "repo", "origin", "commit", "commit_epoch", "clean", "n_site_files"), names(.source_products))) ||
+    length(setdiff(c("product", "repo", "origin", "commit", "commit_epoch", "clean", "input_kind", "n_site_files"), names(.source_products))) ||
     !is.data.frame(.source_inputs) ||
     length(setdiff(c("product", "relative_path", "md5", "bytes"), names(.source_inputs))) ||
     !is.data.frame(.build_toolchain) ||
@@ -219,6 +220,10 @@ if (nrow(.source_products) != length(.expected_source_products) ||
     !all(grepl("^[0-9a-f]{40}$", as.character(.source_products$commit))) ||
     !is.numeric(.source_products$commit_epoch) || anyNA(.source_products$commit_epoch) ||
     !all(is.finite(.source_products$commit_epoch) & .source_products$commit_epoch >= 0) ||
+    anyNA(.source_products$input_kind) ||
+    !identical(unname(as.character(.source_products$input_kind)),
+               unname(ifelse(as.character(.source_products$product) %in% c("mammal", "plant", "bird", "mosq"),
+                             "feed", "sites"))) ||
     !is.numeric(.source_products$n_site_files) || anyNA(.source_products$n_site_files) ||
     !all(is.finite(.source_products$n_site_files) &
          .source_products$n_site_files == floor(.source_products$n_site_files) &
@@ -284,6 +289,7 @@ if (!is.null(CASCADE) && exists("TIER_RULE_VERSION")) {
                  .bundle_rule, TIER_RULE_VERSION), call. = FALSE)
 }
 ANNUAL <- CASCADE$annual
+ANNUAL_LONG <- CASCADE$annual_long   # every feed row, thin years included (drawn hollow, left out of every test)
 SIGNALS <- CASCADE$signals
 # The suite's table of stated drivers (data/driver_priors.csv) and each site's
 # climate setting, as carried inside data/climate.rds at build time.
@@ -411,6 +417,8 @@ if (is.null(.bundle_problem)) {
   } else if (!isTRUE(all.equal(cascade_response_summary(SUITE_LINKS, ANNUAL), RESPONSE_SUMMARY,
                                check.attributes = FALSE))) {
     .bundle_problem <- "the per-response tallies do not reproduce from the stated links"
+  } else if (!is.null(.long_problem <- cascade_annual_long_problem(CASCADE$annual_long, ANNUAL))) {
+    .bundle_problem <- .long_problem
   } else {
     .grid <- cascade_site_grid(SUITE_LINKS)
     .card_state <- as.character(CARDS$tier[match(paste(.grid$site, .grid$response),
@@ -968,8 +976,8 @@ CONCEPT <- list(
   trophic   = list(t = "Measurement layer", b = "A visual group for related yearly signals: weather, green-up timing, plant observations, or animal observations. Stacking these layers does not test a food-web path."),
   climate   = list(t = "Weather windows", b = "Seasonal totals and means from Daymet, a 1 km modelled daily grid read at the site's coordinates. The windows on this chart are the ones stated for this site's climate setting. Snow values are modelled."),
   phenology = list(t = "Green-up timing index", b = "A day-of-year index computed in the Atlas from NEON phenology visits. Repeated species are centred on their own usual timing and weighted equally; smaller means earlier, but the value is not a pooled observed date. Records already active at the first visit are left out, which is not the same as modelling them and can select plants by visit timing."),
-  producer  = list(t = "Plant observations", b = "Plant richness, cover, and fruiting summaries. Richness here is a raw species count, not species per square metre, so the stated plant-species drivers are held as not ready."),
-  consumer  = list(t = "Animal detection and catch summaries", b = "Small-mammal and mosquito summaries use explicit trapping effort. The bird index divides detections by observed point-count occasions and may omit zero-detection visits. The beetle rate leaves out traps that caught nothing, so its stated drivers are held as not ready. These are within-site indices, not headcounts."),
+  producer  = list(t = "Plant observations", b = "Plant richness per 1 m\u00b2 quadrat and introduced cover, each the Plant Diversity app's own yearly number, and a fruiting summary. In the monsoon desert the plant rows are held as not ready until the app states which month its survey falls in."),
+  consumer  = list(t = "Animal detection and catch summaries", b = "Small-mammal, bird and mosquito numbers are each product app's own yearly index per unit of effort (trap-nights, valid six-minute counts, trap-hours). The beetle rate leaves out traps that caught nothing, so its stated drivers are held as not ready. A year the app marks thin is drawn and left out of every test. These are within-site indices, not headcounts."),
   lag       = list(t = "The year before", b = "Some drivers are stated a year ahead: this year's rain is paired with next year's count. The point on the chart is labelled with the year of the count."),
   zscore    = list(t = "Scaled within the site", b = "Each signal is rescaled so 0 is its own average year and +1 is one standard deviation above. Signals in different units can then share one axis, so you compare when lines rise and fall, not how high they sit."),
   setting   = list(t = "Climate setting", b = "One of eleven settings, set by rule from the site's 30-year Daymet normals (aridity, how much of the year's rain falls in July to September, snow). The setting decides which weather driver is stated for each measure before any test. It is never chosen from the site's results."),
@@ -1016,34 +1024,27 @@ sig_unit <- function(k) {
   r <- SIGNALS[SIGNALS$key == k, ]
   if (nrow(r)) r$unit[1] else ""
 }
-# Small Mammal schema 2 bundles let the builder month-adjust mammal_cpue. The
-# committed signal table records which basis it used through the signal's unit,
-# so the UI wording follows the artifact without a separate meta element.
-MAMMAL_INDEX_UNIT <- "CPUE anomaly"
-mammal_signals_month_adjusted <- function(signals) {
-  is.data.frame(signals) && all(c("key", "unit") %in% names(signals)) &&
-    identical(as.character(signals$unit[signals$key == "mammal_cpue"]), MAMMAL_INDEX_UNIT)
+# Where a yearly number comes from ("feed", "Daymet" or "computed in the Atlas") and the
+# effort unit a feed states for it.
+sig_source <- function(k) {
+  r <- SIGNALS[SIGNALS$key == k, ]
+  if (nrow(r) && "source" %in% names(r)) as.character(r$source[1]) else "computed in the Atlas"
 }
-mammal_ui_text <- function(month_adjusted) {
-  if (isTRUE(month_adjusted)) return(list(
-    plain_name = "month-adjusted small-mammal catch",
-    gloss_title = "Catch index (month-adjusted)",
-    gloss_body = "Small mammals caught per 100 trap-nights in each plot and month, minus what the site usually catches in that calendar month, averaged over the year. Zero means a usual year for the months that were trapped. It is a <b>relative index within one site</b>, not a headcount.",
-    about_label = "Small-mammal catch index",
-    about_text = " is a month-adjusted annual index (captures per 100 deployed trap-nights in each plot and month, minus the site's own mean for that calendar month, averaged over the year; blank unless the year has 3+ sampled months and 300+ trap-nights), not effort-standardised across sites, so read within-site trends only. ",
-    export_header = "# Annual + seasonal signals. mammal_cpue is a within-site month-adjusted index (CPUE anomaly: per 100 trap-nights, minus the site's mean for that calendar month), NOT cross-site standardized.",
-    codebook_note = "<b>mammal_cpue</b> = mean over the year's plot-months of (100 &times; captures / deployed trap-nights &minus; the site's mean for that calendar month) (sprung/disturbed traps = &frac12; a trap-night, Nelson &amp; Clark 1973; captures counted by tagID); NA unless the year has &ge;3 sampled calendar months and &ge;300 trap-nights: a within-site relative index, NOT cross-site standardized. <b>mammal_mnka</b> = distinct tagged individuals (minimum known alive, Krebs 1966)."))
-  list(
-    plain_name = "small-mammal catch",
-    gloss_title = "Catch rate (per 100 trap-nights)",
-    gloss_body = "Small mammals caught for every 100 trap-nights of effort, so years with more trapping compare fairly. It is a <b>relative index within one site</b>, not a headcount.",
-    about_label = "Small-mammal catch rate",
-    about_text = " is a relative annual index (captures per 100 deployed trap-nights), not effort-standardised across sites, so read within-site trends only. ",
-    export_header = "# Annual + seasonal signals. mammal_cpue is a within-site relative index (per 100 trap-nights), NOT cross-site standardized.",
-    codebook_note = "<b>mammal_cpue</b> = 100 &times; captures / deployed trap-nights (sprung/disturbed traps = &frac12; a trap-night, Nelson &amp; Clark 1973; captures counted by tagID): a within-site relative index, NOT cross-site standardized. <b>mammal_mnka</b> = distinct tagged individuals (minimum known alive, Krebs 1966).")
+sig_effort_unit <- function(k) {
+  r <- SIGNALS[SIGNALS$key == k, ]
+  if (nrow(r) && "effort_unit" %in% names(r) && !is.na(r$effort_unit[1])) as.character(r$effort_unit[1]) else ""
 }
-MAMMAL_MONTH_ADJUSTED <- mammal_signals_month_adjusted(SIGNALS)
-MAMMAL_UI <- mammal_ui_text(MAMMAL_MONTH_ADJUSTED)
+# The small-mammal number is the Small Mammal app's own yearly catch index, read from
+# its feed. A thin year (under 3 trapped months or 300 trap-nights) is drawn and left
+# out of every test.
+MAMMAL_UI <- list(
+  plain_name = "month-adjusted small-mammal catch",
+  gloss_title = "Catch index (month-adjusted)",
+  gloss_body = "Small mammals caught per 100 trap-nights in each plot and month, minus what the site usually catches in that calendar month, averaged over the year. Zero means a usual year for the months that were trapped. It is a <b>relative index within one site</b>, not a headcount.",
+  about_label = "Small-mammal catch index",
+  about_text = " is the Small Mammal app's own month-adjusted annual index (captures per 100 deployed trap-nights in each plot and month, minus the site's own mean for that calendar month, averaged over the year). That app marks a year thin when it has under 3 trapped months or 300 trap-nights. The index is not effort-standardised across sites, so read within-site trends only. ",
+  export_header = "# Annual + seasonal signals. mammal_cpue is a within-site month-adjusted index (CPUE anomaly: per 100 trap-nights, minus the site's mean for that calendar month), NOT cross-site standardized.",
+  codebook_note = "<b>mammal_cpue</b> = the Small Mammal app's catch index, read from its feed: the mean over the year's plot-months of (100 &times; captures / deployed trap-nights &minus; the site's mean for that calendar month) (sprung/disturbed traps = &frac12; a trap-night, Nelson &amp; Clark 1973; captures counted by tagID). NA for a thin year (under 3 sampled calendar months or 300 trap-nights; the value stays in the bundle's <code>annual_long</code> table). A within-site relative index, NOT cross-site standardized. <code>mammal_cpue_effort</code> is the trap-nights behind it.")
 # site dropdown choices, most measurement layers first ("SRER · Santa Rita … · 4 layers")
 cascade_site_choices <- function() {
   ord <- order(-SITE_LAYERS, ALL_SITES)
