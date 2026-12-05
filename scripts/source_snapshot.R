@@ -18,6 +18,21 @@ CASCADE_SOURCE_SNAPSHOT_METHOD <- "git-archive-recorded-commit-v1"
 .cascade_snapshot_products <- c(
   "mammal", "plant", "veg", "bird", "phe", "mosq", "beetle")
 
+# A product's input is either the one feed file its app publishes or its per-site
+# bundles. Small mammals also read the weather overlays in data/env.
+.cascade_snapshot_feed_file <- "data/annual_signals.rds"
+.cascade_snapshot_kinds <- c("feed", "sites")
+.cascade_snapshot_roots <- function(product, kind) {
+  c(if (identical(kind, "feed")) .cascade_snapshot_feed_file else "data/sites",
+    if (identical(product, "mammal")) "data/env")
+}
+# TRUE for a path that lies inside one of the product's archive roots.
+.cascade_snapshot_in_roots <- function(paths, product, kind) {
+  roots <- .cascade_snapshot_roots(product, kind)
+  Reduce(`|`, lapply(roots, function(root)
+    paths == root | startsWith(paths, paste0(root, "/"))), rep(FALSE, length(paths)))
+}
+
 .cascade_snapshot_path_key <- function(path) {
   path <- gsub("\\\\", "/", path)
   if (.Platform$OS.type == "windows") tolower(path) else path
@@ -86,7 +101,7 @@ CASCADE_SOURCE_SNAPSHOT_METHOD <- "git-archive-recorded-commit-v1"
   unlist(values, use.names = FALSE)
 }
 
-.cascade_snapshot_parse_tree <- function(bytes, product) {
+.cascade_snapshot_parse_tree <- function(bytes, product, kind) {
   records <- .cascade_snapshot_split_nul(
     bytes, sprintf("%s ls-tree output", product))
   if (!length(records))
@@ -117,12 +132,7 @@ CASCADE_SOURCE_SNAPSHOT_METHOD <- "git-archive-recorded-commit-v1"
     .cascade_snapshot_fail(
       "recorded %s tree contains an unsafe or duplicate path", product)
   }
-  allowed_root <- tree$path == "data/sites" |
-    startsWith(tree$path, "data/sites/")
-  if (identical(product, "mammal")) {
-    allowed_root <- allowed_root | tree$path == "data/env" |
-      startsWith(tree$path, "data/env/")
-  }
+  allowed_root <- .cascade_snapshot_in_roots(tree$path, product, kind)
   if (any(!allowed_root))
     .cascade_snapshot_fail(
       "recorded %s tree escaped the requested archive roots", product)
@@ -279,7 +289,7 @@ cascade_materialize_source_snapshot <- function(
     .cascade_snapshot_fail("staged app root is not a canonical real directory")
 
   required_products <- c(
-    "product", "repo", "commit", "clean", "n_site_files")
+    "product", "repo", "commit", "clean", "input_kind", "n_site_files")
   if (!is.data.frame(source_products) ||
       length(setdiff(required_products, names(source_products))) ||
       nrow(source_products) != length(.cascade_snapshot_products) ||
@@ -319,6 +329,9 @@ cascade_materialize_source_snapshot <- function(
       anyNA(source_products$clean) || any(!source_products$clean))
     .cascade_snapshot_fail(
       "source_products must attest a clean worktree for every source")
+  kinds <- as.character(source_products$input_kind)
+  if (anyNA(kinds) || any(!kinds %in% .cascade_snapshot_kinds))
+    .cascade_snapshot_fail("source product input kinds are invalid")
   if (!is.numeric(source_products$n_site_files) ||
       anyNA(source_products$n_site_files) ||
       any(!is.finite(source_products$n_site_files)) ||
@@ -353,19 +366,21 @@ cascade_materialize_source_snapshot <- function(
     .cascade_snapshot_fail("source input inventory is malformed or duplicated")
   }
 
-  direct_site <- grepl("^data/sites/[^/]+[.]rds$", input_path)
+  kind_of <- kinds[match(input_product, as.character(source_products$product))]
+  direct_site <- kind_of == "sites" & grepl("^data/sites/[^/]+[.]rds$", input_path)
+  direct_feed <- kind_of == "feed" & input_path == .cascade_snapshot_feed_file
   direct_env <- grepl("^data/env/[^/]+[.]rds$", input_path)
-  if (any(!direct_site & !(input_product == "mammal" & direct_env)) ||
+  if (any(!direct_site & !direct_feed & !(input_product == "mammal" & direct_env)) ||
       !any(input_product == "mammal" & direct_env)) {
     .cascade_snapshot_fail(
-      "source input inventory must contain only direct site RDS files plus mammal env RDS files")
+      "source input inventory must contain only each product's direct inputs (its feed file or site RDS files) plus mammal env RDS files")
   }
   for (i in seq_along(.cascade_snapshot_products)) {
     product <- .cascade_snapshot_products[i]
-    site_count <- sum(input_product == product & direct_site)
-    if (site_count != as.numeric(source_products$n_site_files[i]))
+    primary_count <- sum(input_product == product & (direct_site | direct_feed))
+    if (primary_count != as.numeric(source_products$n_site_files[i]))
       .cascade_snapshot_fail(
-        "%s site-file inventory count does not match source_products", product)
+        "%s input-file inventory count does not match source_products", product)
   }
   if (.Platform$OS.type == "windows" &&
       anyDuplicated(tolower(paste(input_product, input_path, sep = "|"))))
@@ -487,9 +502,8 @@ cascade_materialize_source_snapshot <- function(
       .cascade_snapshot_fail(
         "recorded %s object is unavailable or is not a commit", product)
 
-    archive_roots <- "data/sites"
-    if (identical(product, "mammal"))
-      archive_roots <- c(archive_roots, "data/env")
+    kind <- kinds[i]
+    archive_roots <- .cascade_snapshot_roots(product, kind)
     dirty <- git_raw(
       repo,
       c("status", "--porcelain=v1", "-z", "--untracked-files=normal",
@@ -503,7 +517,7 @@ cascade_materialize_source_snapshot <- function(
       c("ls-tree", "-r", "-z", "--full-tree", commit, "--",
         archive_roots),
       sprintf("%s immutable tree inventory", product))
-    tree <- .cascade_snapshot_parse_tree(tree_bytes, product)
+    tree <- .cascade_snapshot_parse_tree(tree_bytes, product, kind)
     tree_paths <- sort(tree$path, method = "radix")
 
     expected <- source_inputs[input_product == product, , drop = FALSE]
@@ -549,13 +563,7 @@ cascade_materialize_source_snapshot <- function(
     }
     member_paths <- sub("/$", "", members)
     allowed_member <- member_paths == "data" |
-      member_paths == "data/sites" |
-      startsWith(member_paths, "data/sites/")
-    if (identical(product, "mammal")) {
-      allowed_member <- allowed_member |
-        member_paths == "data/env" |
-        startsWith(member_paths, "data/env/")
-    }
+      .cascade_snapshot_in_roots(member_paths, product, kind)
     if (any(!allowed_member))
       .cascade_snapshot_fail(
         "%s tar archive member escaped its requested roots", product)
