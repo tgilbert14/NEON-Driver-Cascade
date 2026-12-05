@@ -5,7 +5,11 @@ This app follows the NEON-suite standard: **Posit Connect Cloud, git-backed depl
 automation never pushes `master`). See `docs/neonize-playbook.md` §6.
 
 It is a **derived** app: its deployable artifact family is assembled from **seven** sibling
-apps' committed `.rds` bundles (no direct NEON pull). The only supported rebuild entry point is
+apps' committed data (no direct NEON pull). Small mammals, plants, birds and mosquitoes arrive as each
+app's own yearly numbers, in the `data/annual_signals.rds` that app commits (contract
+`neon-annual-signals-v1`; `cascade_feed_read()` in `R/source_adapters.R` checks it, and the Atlas computes
+none of those numbers). Green-up, ground beetles and vegetation structure are still read from each app's
+`data/sites/*.rds`. The only supported rebuild entry point is
 `scripts/rebuild_all.R`. A repo-local single-writer lock rejects concurrent rebuilds. It snapshots the build/deploy code into an isolated generation, builds the
 response, search, and companion-meta artifacts, runs raw-source and artifact contracts, writes and
 verifies the manifest, proves malformed and mixed generations are rejected, boot-loads the staged app,
@@ -35,7 +39,9 @@ that still runs every gate, so set it to `true` to propose a review branch.
 
 Before staging, the rebuild job runs `scripts/check_coverage_regression.R` against the committed
 `data/cascade.rds`. It refuses the candidate when a product signal loses more than 10% of its finite
-site-years or sites, its last year moves back, or it disappears. Climate is checked per signal:
+site-years or sites, its last year moves back, or it disappears. A year a feed marks thin is NA in the
+analysis table, so it is not a finite site-year here (it stays in `annual_long`, which the gate does not
+count). Climate is checked per signal:
 annual temperature and rain, March to May temperature, winter rain (October to March) and monsoon
 rain (July to September). It also refuses per vegetation site
 when basal area moves more than 15%, plots fall below 80% of the committed count, the forest or
@@ -106,6 +112,11 @@ Sibling repo slug → required directory name:
 | `NEON-Vegetation-Structure-Explorer` | `NEON-Veg-Structure` |
 | `NEON-Mosquito-Pulse` | `NEON-Mosquito-Pulse` |
 | `NEON-Ground-Beetle-Tracker` | `NEON-Ground-Beetle-Tracker` |
+
+The four feed apps must be at a commit that holds `data/annual_signals.rds`; a commit from before the
+feed stops the build at the feed read. The `pinned` choice of `regenerate-artifacts.yml` rebuilds from the
+commits the committed bundle recorded, so until the first family built from feeds is promoted use
+`current`; the family it builds then records the feed commits.
 
 Do not run the build/search/meta scripts separately for a deploy: a failed partial run can leave
 artifacts from different source snapshots, and the writers now reject that invocation. The rebuild
