@@ -1,7 +1,15 @@
 # Report-only: compare the freshly rebuilt annual table against the committed
-# one and print every mosquito site-year whose effort, catch, or activity moved.
-# It reads two artifacts and writes a Markdown summary; it never edits, stages,
-# or publishes anything, and it never changes the exit status of a build.
+# one and print every mosquito site-year whose effort or activity moved (and, for a
+# committed table from before the feeds, its catch). It reads two artifacts and
+# writes a Markdown summary; it never edits, stages, or publishes anything, and it
+# never changes the exit status of a build.
+#
+# Mosquito activity is the Mosquito Pulse app's own yearly number, read from its feed:
+# mosq_activity with its effort in mosq_activity_effort (24 trap-hours of field-season
+# night effort). A table built before the feeds held mosq_trap_nights and
+# mosq_total_catch (trap-nights over every interval) instead; either shape is read
+# here, and the report names which each side holds, because a change of basis moves
+# every number it prints.
 #
 # Usage: Rscript --vanilla scripts/report_mosq_effort_delta.R <baseline.rds> <rebuilt.rds> [out.md]
 
@@ -22,12 +30,23 @@ base <- read_annual(args[1], "baseline")
 new <- read_annual(args[2], "rebuilt")
 out_path <- if (length(args) >= 3L) args[3] else ""
 
+# Which effort a table holds: the feed's (mosq_activity_effort) or the older
+# trap-nights over every interval (mosq_trap_nights). The catch exists only in the older one.
+basis_of <- function(d) {
+  if ("mosq_activity_effort" %in% names(d)) return("the feed's field-season night effort, in 24 trap-hours")
+  if ("mosq_trap_nights" %in% names(d)) return("trap-nights over every interval")
+  stop("annual table has neither mosq_activity_effort nor mosq_trap_nights", call. = FALSE)
+}
 keep <- function(d) {
-  missing <- setdiff(c("site", "year", FIELDS), names(d))
+  missing <- setdiff(c("site", "year", "mosq_activity"), names(d))
   if (length(missing))
     stop(sprintf("annual table lacks field(s): %s", paste(missing, collapse = ", ")), call. = FALSE)
+  basis_of(d)
+  d$mosq_trap_nights <- if ("mosq_activity_effort" %in% names(d)) d$mosq_activity_effort else d$mosq_trap_nights
+  if (!"mosq_total_catch" %in% names(d)) d$mosq_total_catch <- NA_real_
   d[, c("site", "year", FIELDS), drop = FALSE]
 }
+base_basis <- basis_of(base); new_basis <- basis_of(new)
 
 m <- merge(keep(base), keep(new), by = c("site", "year"),
            all = TRUE, suffixes = c("_before", "_after"))
@@ -48,6 +67,8 @@ pct <- function(a, b) ifelse(is.na(a) | is.na(b) | a == 0, NA_real_, 100 * (b - 
 
 lines <- c("## Mosquito effort-basis delta", "",
            sprintf("Baseline `%s` vs rebuilt `%s`.", args[1], args[2]), "",
+           sprintf("- effort in the baseline: %s", base_basis),
+           sprintf("- effort in the rebuilt table: %s", new_basis),
            sprintf("- site-years compared: **%d**", nrow(m)),
            sprintf("- site-years with any mosquito field moved: **%d**", nrow(delta)))
 
@@ -58,13 +79,13 @@ if (nrow(delta)) {
   fmt <- function(x) if (all(is.na(x))) "n/a" else sprintf("%+.2f%%", x)
   tnf <- finite_or_na(tn_pct); acf <- finite_or_na(ac_pct)
   lines <- c(lines,
-    sprintf("- trap-nights change: median %s, min %s, max %s",
+    sprintf("- effort change: median %s, min %s, max %s",
             fmt(stats::median(tnf)), fmt(min(tnf)), fmt(max(tnf))),
     sprintf("- activity change: median %s, min %s, max %s",
             fmt(stats::median(acf)), fmt(min(acf)), fmt(max(acf))),
-    sprintf("- site-years where trap-nights fell: **%d**; rose: **%d**",
+    sprintf("- site-years where effort fell: **%d**; rose: **%d**",
             sum(!is.na(tn_pct) & tn_pct < 0), sum(!is.na(tn_pct) & tn_pct > 0)),
-    "", "| site | year | trap-nights before | after | activity before | after |",
+    "", "| site | year | effort before | after | activity before | after |",
     "|---|---:|---:|---:|---:|---:|")
   show <- utils::head(delta, 40L)
   num <- function(x) ifelse(is.na(x), "NA", formatC(x, format = "fg", digits = 6))
