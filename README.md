@@ -240,6 +240,12 @@ Each explorer covers one NEON data product; this Atlas reads the first seven.
 | [Water Chemistry Analyte Viewer](https://tgilbert14.github.io/NEON-WaterChemistry-Analyte-Viewer-App/) | DP1.20093.001 | [open](https://019ebf59-b2ff-a20a-cb35-6d227ca6261a.share.connect.posit.cloud/) |
 | [My Little Inverts](https://tgilbert14.github.io/NEON-My-Little-Inverts/) | DP1.20120.001 | [open](https://019ef4fb-c6c4-7ddf-2667-7e1021b2ef10.share.connect.posit.cloud/) |
 
+## License
+
+The code in this repository is released under the [MIT License](LICENSE): use it, change it and share it, and keep the copyright and license notice with any copy. Copyright (c) 2026 Desert Data Labs LLC.
+
+The NEON data shown here is not covered by that license. It belongs to the National Ecological Observatory Network and is used under [NEON's data policy](https://www.neonscience.org/data-samples/data-policies-citation), which asks that you cite the data product and release you use.
+
 ## Built by Desert Data Labs
 
 desertdatalabs@gmail.com. Not affiliated with NEON, Battelle or the NSF.
