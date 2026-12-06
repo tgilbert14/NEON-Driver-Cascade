@@ -4,12 +4,14 @@ This app follows the NEON-suite standard: **Posit Connect Cloud, git-backed depl
 (Connect Cloud republishes whenever `master` changes, so a reviewed merge to `master` is the deploy;
 automation never pushes `master`). See `docs/neonize-playbook.md` §6.
 
-It is a **derived** app: its deployable artifact family is assembled from **seven** sibling
-apps' committed data (no direct NEON pull). Small mammals, plants, birds and mosquitoes arrive as each
-app's own yearly numbers, in the `data/annual_signals.rds` that app commits (contract
-`neon-annual-signals-v1`; `cascade_feed_read()` in `R/source_adapters.R` checks it, and the Atlas computes
-none of those numbers). Green-up, ground beetles and vegetation structure are still read from each app's
-`data/sites/*.rds`. The only supported rebuild entry point is
+It is a **derived** app: its deployable artifact family is assembled from **nine** sibling
+apps' committed data (no direct NEON pull). Small mammals, plants, tree growth, birds, mosquitoes, water
+chemistry and aquatic invertebrates arrive as each app's own yearly numbers, in the
+`data/annual_signals.rds` that app commits (contract `neon-annual-signals-v1`; `cascade_feed_read()` in
+`R/source_adapters.R` checks it, and the Atlas computes none of those numbers). The two aquatic feeds are
+shown as context at the aquatic sites and never join the land sites' analysis table. Green-up, ground
+beetles and the vegetation stand context are still read from each app's `data/sites/*.rds` (Vegetation
+Structure supplies both its feed and its site bundles). The only supported rebuild entry point is
 `scripts/rebuild_all.R`. A repo-local single-writer lock rejects concurrent rebuilds. It snapshots the build/deploy code into an isolated generation, builds the
 response, search, and companion-meta artifacts, runs raw-source and artifact contracts, writes and
 verifies the manifest, proves malformed and mixed generations are rejected, boot-loads the staged app,
@@ -26,7 +28,7 @@ promotion. Direct artifact writers refuse to run outside that generation context
 ## Automatic refresh
 `.github/workflows/refresh-data.yml` runs the **second Saturday morning** of each month
 (13:17 UTC, 06:17 in Arizona, one week after the siblings refresh on the first Saturday). It clones the
-seven allowlisted origins at detached commits and executes the complete rebuild in a job with no
+nine allowlisted origins at detached commits and executes the complete rebuild in a job with no
 write token. Exactly four data files plus a SHA-256 receipt pass to a fresh read-only validation job.
 Only after that succeeds does a write-enabled publisher verify the receipt without deserializing RDS
 payloads, install those four files, and refresh checksums in the already-reviewed manifest package graph.
@@ -63,7 +65,7 @@ row was written and is never matched.
 A scheduled refresh that fails anywhere opens one issue titled "Atlas refresh failed" (the
 `notify-failure` job; later failures comment on it) carrying the failed job, step and first error; the
 next scheduled run that rebuilds and passes every job closes it. The gate job's step summary also lists
-the open `automation/*` review branches in the seven sibling repos ("waiting on N sibling review
+the open `automation/*` review branches in the nine sibling repos ("waiting on N sibling review
 branches: ..."), since a sibling's unmerged refresh is not yet in its `master`. A weekly dry run was
 considered and decided against: it would change the calendar block every suite repo shares, and
 failures already surface through this issue and the suite watch in TG-Data-Apps #142.
@@ -112,15 +114,20 @@ Sibling repo slug → required directory name:
 | `NEON-Vegetation-Structure-Explorer` | `NEON-Veg-Structure` |
 | `NEON-Mosquito-Pulse` | `NEON-Mosquito-Pulse` |
 | `NEON-Ground-Beetle-Tracker` | `NEON-Ground-Beetle-Tracker` |
+| `NEON-WaterChemistry-Analyte-Viewer-App` | `NEON-WaterChemistry-Analyte-Viewer-App` |
+| `NEON-My-Little-Inverts` | `NEON-My-Little-Inverts` |
 
-The four feed apps must be at a commit that holds `data/annual_signals.rds`; a commit from before the
+The seven feed apps must be at a commit that holds `data/annual_signals.rds`; a commit from before the
 feed stops the build at the feed read. The `pinned` choice of `regenerate-artifacts.yml` rebuilds from the
-commits the committed bundle recorded, so until the first family built from feeds is promoted use
-`current`; the family it builds then records the feed commits.
+commits the committed bundle recorded. The `current` choice fetches each default branch and takes its
+sibling list from the approved origins in `scripts/workflow_guard.R`, not from the committed bundle, so a
+head that adds an approved sibling (Water Chemistry and My Little Inverts joined with the climate layer
+2026-12-3) builds its first family with `current`. The family it builds records all nine commits, and
+`pinned` works again from then on.
 
 Do not run the build/search/meta scripts separately for a deploy: a failed partial run can leave
 artifacts from different source snapshots, and the writers now reject that invocation. The rebuild
-requires seven repositories at their canonical origins with clean archived data scopes, records their commits and every tracked
+requires nine repositories at their canonical origins with clean archived data scopes, records their commits and every tracked
 input hash, and builds only from immutable `git archive` snapshots of those recorded commits after
 verifying the extracted bytes against the inventory. It verifies schemas and scientific invariants,
 refuses promotion if its own code or ordinary live-source state changes while it runs, and verifies

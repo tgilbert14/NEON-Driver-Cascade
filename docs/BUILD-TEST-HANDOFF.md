@@ -6,6 +6,148 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-05 [Claude]: the climate layer 2026-12-3, all nine product apps, the plant holds lifted (branch `drivers/2026-12-3`)
+
+On `master` `8fe971c` (phases A and B merged as PR #88), written 2026-12-05 23:30 MST by a bounded
+build worker for the lead. Classes: scientific-contract, Driver-impacting, suite-platform. Draft pull
+request; **not releasable until the family is regenerated on the CI runner and promoted** (Next
+action). No artifact was committed from this Mac, no workflow was dispatched, and the overrides file,
+its approval columns, PR #86 and the pins and `pin_state` in `docs/driver-v2-compatibility.csv` were
+not touched.
+
+- **Why.** Every product app now carries the suite's climate layer 2026-12-3 (eight merged on their
+  watched branches on 2026-12-05; Breeding Birds still serves 2026-12-1 and its feed does not
+  change). The owner asked for drivers in every app so the Atlas can account for them.
+- **Changed: the layer.** `R/climate.R` (md5 `bb8fc3a7c76767fb7a75c3b961291e2b`),
+  `data/driver_priors.csv` (`1d82047d27a7f57f1f1b57ea79518138`) and `scripts/test_climate.R`
+  (`bd4ad47a67f5c7929a2a35ffaadb25cd`) are the release bytes. `data/climate.rds` is kept
+  (`7996ccc3…`). `data/climate_aquatic.rds` (`6b836831…`) and `data/aquatic_settings.csv`
+  (`4b65e621…`) are new build inputs, not deployed (`.rscignore`), snapshotted by `rebuild_all.R`
+  and recorded in `meta$local_build_inputs`. `ci.yml` runs `climate_ci_check()` over both kinds and
+  the twelve responses after `test_helpers.R`, which runs `test_climate.R`.
+- **Changed: the feeds.** Registry rows for tree growth (`veg_dbh_increment`, Vegetation Structure),
+  `swc_spc` and `swc_doc` (Water Chemistry) and `inv_density` and `inv_ept_share` (My Little
+  Inverts); an aquatic signal is never a column of the land analysis table. `CASCADE_FEED_ATTRS_EXTRA`
+  reads `survey_month` from the plant and inverts feeds. Vegetation reads its feed and its stand
+  bundles (`CASCADE_FEED_AND_SITES`, snapshot kind `feed+sites`). `SOURCE_LOCK` has nine rows and
+  the workflows count nine. `regenerate-artifacts.yml` with `current` now takes its sibling list
+  from `workflow_guard.R approved-sources`, as `refresh-data.yml` does, because `source-lock` refuses
+  a committed family that records seven products; `pinned` is unchanged.
+- **Changed: the bundle.** Schema `2026-12-daymet-stated-links-feeds-v10`; priors version 2026-12-3.
+  New parts `link_thin_pairs` (78 thin year-pairs), `aquatic_long` (1,249 rows), `aquatic_cards` (136)
+  and `aquatic_links`; `suite_links` gains `p_adj_also_counts` and `cards` gains `note_line`;
+  `meta$survey_months`, `meta$climate_aquatic_md5` and `meta$n_aquatic_sites`.
+- **Changed: the method.** The site's survey month chooses the plant season and settles rule (d);
+  `CASCADE_RESPONSE_HOLDS` is removed and the test checks it is gone. At a late survey the season that
+  ended before it is counted in the lead's corrected p and dropped from `suite_links` and the pairs
+  (never listed, never tiered). The layer caps a low-confidence lead at suggestive. Tree growth is
+  `not_tested`: stated driver and years, no r, no vote, outside every count.
+- **Changed: pages.** An eighth measure, tree growth, with its own empty state (glyph ○, its colour,
+  "Five different kinds of empty cell" in the legend); thin years hollow on the scatter with their own
+  pin cards and in the year picker; the Hurricane Maria line on the card, in the measures table and in
+  the grid tooltip; "Each site on its own" with the tally and its chance line in the network panel and
+  in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
+  caveat, four cards, "by water year" or "by year"); About rewritten for nine products; footer DPIDs.
+  No chart reads `session$clientData$output_<id>_width` raw, so the steadied `chart_width()` pattern
+  was not needed.
+- **Measured** (scratch build on this Mac: arm64, R 4.5.2, 2026-12-06 06:21 UTC; siblings at their
+  watched-branch heads, rechecked with `git ls-remote` just before: mammal `8ae6355`, plant `b505b80`,
+  veg `9d025b8`, bird `a80ffff`, phe `c57ad2a`, mosq `d0a9b40`, beetle `7bacf9d`, water `a6429c7`,
+  inv `835aa77`). Results over the site-by-measure cells, `master`'s family against this build:
+
+| Result | Before (322) | After (368) | Why |
+| --- | --- | --- | --- |
+| Supported | 2 | 0 | CPER mosquitoes (+0.75 over 10) and STER small mammals (+0.84 over 10) are low confidence: capped |
+| Suggestive | 18 | 22 | the two capped leads; SRER plant species (monsoon lead, +0.78 over 8, p = 0.019, 0.036 corrected) and JORN plant species (winter lead, +0.74 over 9, p = 0.028), no longer held |
+| No clear link | 84 | 85 | JORN introduced cover (r = -0.01), no longer held |
+| Too few years | 14 | 14 | |
+| Not ready | 6 | 2 | four monsoon-desert plant holds lifted; two beetle rows stay |
+| Not measured | 5 | 5 | |
+| Not tested | 0 | 14 | tree growth where a driver is stated |
+| None stated | 193 | 226 | tree growth at 32 sites; SRER introduced cover (waits for a spring survey) |
+
+  - Second rows 15 to 13: the two held monsoon rows on SRER and JORN plant species are gone.
+  - Count across sites: green-up 22 of 24 (p = 301/2^24, holds) does not move. Named by site: plant
+    species at JORN (new, suggestive) and introduced cover at MOAB and ONAQ (unchanged); the named
+    small-mammal and mosquito links at JORN and SRER dissolve because version 2026-12-3 states them
+    with low confidence. Low confidence: small mammals 10 of 12 to 12 of 14, plant species 6 of 10 to
+    9 of 13, mosquito rain 24 of 32 to 26 of 34, introduced cover at JORN 0 of 1 (held before). The
+    pooled `not_ready` plant row (MOAB, ONAQ) is gone. Table edits that moved classes: SRER and JORN
+    small mammals and mosquitoes, MOAB and ONAQ plant species, moderate to low.
+  - Tally: 107 leads with six or more year-pairs, 0 supported, 22 suggestive, 85 no clear link, 0
+    opposite; chance line "about 3 … and about 3 opposite; none could read supported". All 16 leads
+    with ten or more year-pairs are low confidence, so the supported expectation has no base (k10 = 0).
+  - Aquatic: 136 cards at 34 sites, 38 with a number; suggestive / no clear / too few / none:
+    conductance 3/18/1/12, DOC 1/8/1/24, collection density 1/3/1/29, EPT share 0/4/1/29. A rebuild
+    with the layer call each app makes matches every card (0 mismatches).
+  - Tree growth: 136 site-years at 26 sites, 68 more thin.
+  - Coverage gate dry run (`check_coverage_regression.R`, `master`'s family as baseline): PASS, every
+    signal unchanged; data identity changed for plant (the survey month) and veg (the feed).
+  - Compatibility audit (`audit_suite_compatibility.R`, each of the nine products against the
+    scratch family, repos named by slug): exit 0 for all nine. Every pin is now read from the bundle
+    (water and inverts read `UNMEASURED` before `driver_name_map` named them), and none equals the
+    October audited data commit, so every row stays `byte_stale` in substance. Inverts' consumed-tree
+    check reads TRUE only because the audit still compares `data/sites`, which the Atlas no longer
+    reads for inverts (the audit's `consumed_paths` predate the feeds).
+  - The kept winter row at SRER plant species: its own read is in the climate layer's notes
+    (section 0.10), and by the lead's decision it is counted in the lead's corrected p and never
+    listed or tiered. This build matches: no `suite_links` row, no pairs, `p_adj_also_counts` =
+    `precip_winter` on the lead, and the card prints only the lead and the corrected p.
+- **Pages, measured** (Playwright 1.62.1 Chromium at 1440 and 390 px, the scratch app on port 7417; 28
+  screenshots in `shots/drivers-v3/atlas/` of the polish workspace): no console or page error, no
+  0-width widget, no sideways page scroll at either width; the every-site grid fits its eight columns
+  at 375 px. The lines read at each stop are in the session report.
+- **Test process** (`final_check.sh` in the session scratch; every `ci.yml` first-step command in the
+  scratch stage with `CASCADE_ROOT` empty, then the sibling-backed contracts): parse and boot,
+  `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+  `test_helpers.R` (205 pass, 1 skip without siblings), `climate_ci_check`, `test_suite_synthesis.R`
+  (with the nine pins written into the stage's ledger copy only), `test_manifest_compare.R`,
+  `test_coverage_regression.R`, the source lock (9 lines), `test_climate.R` (110 pass, 4 skip in an
+  app copy), the gate dry run; with siblings `test_helpers.R` (270 pass, 1 skip),
+  `test_boot_integrity.R` and `smoke_app.R` (598 annual rows, 381 stated links at 46 sites, 95 table
+  rows): all rc 0. `verify_manifest.R` rc 1 on this Mac (local package versions, as on `master`).
+  `rebuild_all.R` in a copy of the worktree: stages 1 to 4 pass, stage 5 stops at "RemotePkgPlatform
+  is invalid or untrusted: R6", as before on this Mac.
+- **Learned.**
+  - A head that adds an approved sibling cannot be rebuilt `pinned`: the source lock reads the
+    committed family's seven products. `current` from the approved origins is the way through, and
+    the branch's `ci.yml` stays red at the source-lock count until the family is promoted.
+  - A feed attribute added to lift a hold at two sites settles rule (d) at every site: the survey
+    month turned the same-year plant-species rule true at JORN, MOAB, ONAQ, SOAP and TEAK and made
+    JORN a new link named by site. Diff the eligibility columns over all sites, not only the held ones.
+  - Under version 2026-12-3 the supported tier is empty by construction for this snapshot: every lead
+    with ten or more year-pairs is low confidence. The chance line says so rather than print "fewer
+    than one of 0".
+  - A Playwright element screenshot taller than the viewport drew the off-screen skip link over the
+    aquatic picker; the live viewport did not. Read the live rect before filing an overlap.
+- **Evidence invalidated.** Phase B's tier counts, named links and low-confidence counts (entry
+  below) are superseded by the tables above; the README screenshots still show the 2026-12-1 state
+  (SRER plant species "not ready") and must be retaken from the promoted family.
+- **Artifacts.** None committed. The five-file family on this branch is `master`'s; the manifest
+  checksums of `global.R`, `server.R`, `ui.R`, `www/cascade.css` and `R/cascade_helpers.R` are stale
+  until CI regenerates them, so the boot integrity check and `ci.yml` fail at this head by design.
+- **Failure and cleanup.** The scratch app on port 7417 was stopped. Scratch builds ran outside the
+  worktree; nothing was promoted.
+- **Residual risk.**
+  - Rule (d) now uses each site's survey month for both plant measures at every site; at SRER the
+    monsoon window ends after the August survey, so SRER plant species counts at low confidence even
+    though its window does not end first (low-confidence counts never applied rule (d)).
+  - The coverage gate does not watch tree growth or the aquatic signals, and its "results changed"
+    section still prints nothing (phase C).
+  - Ground beetles and phenology still read their site bundles though both apps now publish feeds;
+    the beetle card still says it waits for the Ground Beetle explorer's yearly number.
+  - The bundle holds no aquatic site names, so the aquatic picker labels by code and water body.
+  - Breeding Birds serves layer 2026-12-1; its feed is unchanged, so no Atlas number depends on it.
+  - `scripts/test_suite_synthesis.R` expects nine `byte_stale` rows and the nine new pins, so it fails
+    at this head until the lead records them, and it encodes that judgement: if another `pin_state`
+    is recorded, its expected counts change with it.
+- **Next action.** The lead dispatches `regenerate-artifacts.yml` on `drivers/2026-12-3` with
+  `siblings: current`, checks the SHA-256 receipt, promotes the five files of
+  `cascade-regenerated-current-<sha>` by a reviewed commit on the branch, records the nine pins in
+  `docs/driver-v2-compatibility.csv` (`current_driver_pin` from the promoted `meta$source_products`;
+  water and inverts `pin_state` from `not_ingested`), lets CI run, retakes the README screenshots and
+  merges; the merge to `master` is the deploy.
+
 ## 2026-12-05 [Claude]: Atlas rework, phase B: the yearly numbers of four products come from the apps' own feeds (branch `effort/2026-12`)
 
 On phase A's tip `99f55b2` (draft PR #88), written 2026-12-05 14:15 MST. Classes: scientific-contract,
