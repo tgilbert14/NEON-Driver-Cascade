@@ -1304,11 +1304,13 @@ product_coverage <- rbind(product_coverage, do.call(rbind, lapply(CASCADE_AQUATI
 # from the immutable snapshot (APP) over the in-scope sites only. The
 # provenance columns above stay first and unchanged for the source lock.
 # Vegetation keeps the release basis of its site bundles (the stand context); its
-# feed's release and data_through are in meta$feeds beside every other feed's.
+# feed's release and data_through are in meta$feeds beside every other feed's. A
+# feed's release is split into its tag (release) and the date its provisional data
+# begin (provisional_from); meta$feeds keeps the feed's own string.
 release_by_product <- do.call(rbind, lapply(names(APP), function(product)
   cbind(data.frame(product = product, stringsAsFactors = FALSE),
         if (product %in% names(FEEDS) && !product %in% CASCADE_FEED_AND_SITES)
-          cascade_feed_release(FEEDS[[product]]) else
+          cascade_feed_release(FEEDS[[product]], product) else
           cascade_product_release(
             lapply(file.path(APP[[product]], "data", "sites", paste0(ALL_SITES, ".rds")), rd),
             MIN_YEAR, LAST_COMPLETE_YEAR))))
@@ -1361,10 +1363,14 @@ build_toolchain <- data.frame(
   stringsAsFactors = FALSE)
 
 # The caveat on a feed number is the feed's own thin rule and the app that published it.
-feed_caveat <- function(product)
-  sprintf("Read from the %s app's committed feed (%s, release %s, data through %s), not computed in the Atlas. %s",
-          product_name(product), CASCADE_FEED_FILE, attr(FEEDS[[product]], "release"),
+feed_caveat <- function(product) {
+  rel <- cascade_feed_release(FEEDS[[product]], product)
+  sprintf("Read from the %s app's committed feed (%s, release %s%s, data through %s), not computed in the Atlas. %s",
+          product_name(product), CASCADE_FEED_FILE, rel$release,
+          if (is.na(rel$provisional_from)) "" else
+            sprintf(", with provisional data from %s", rel$provisional_from),
           attr(FEEDS[[product]], "data_through"), attr(FEEDS[[product]], "thin_rule"))
+}
 meta <- list(
   schema_version = CASCADE_BUNDLE_SCHEMA_VERSION,
   built = "Daymet weather windows; yearly numbers from the product apps' feeds and bundles; drivers stated in the suite table, tested with climate_driver_test(); count across sites",
@@ -1434,8 +1440,13 @@ meta <- list(
     greenup_doy = paste("Composition-adjusted DOY-anchored onset index: earliest individual-year green-up records that are left-censored are excluded; this screen is not interval-censored modeling and can select contributors by visit timing/cadence. Resolved species need >=3 individuals in >=3 years; the largest connected species-year panel is within-species centered and equal-species weighted; annual output needs >=2 species and therefore >=6 contributors. Annual median/p90/max last-no to first-yes widths expose contributor timing uncertainty. It is not an observed pooled-median onset date.", GREENUP_INDEX_NOTE),
     greenup_doy_additive = paste("Estimator-choice sensitivity using unweighted OLS species_onset ~ scientificName + factor(year) on the same connected eligible species-year cells, standardized over the full retained species x year grid. It shares the primary index's left-censor screen and its visit-timing/cadence selection caveat. Missing species-years are additive extrapolations. Neither the additive nor median-centered standardization is uniquely true; their differences expose sensitivity to the unbalanced observation panel.", GREENUP_INDEX_NOTE),
     release_basis = paste0(
-      "Each source_products row records the NEON release its sibling bundle states (release, ",
-      "unrecorded when an in-scope bundle states none), the DOI and schema it states (NA when none), ",
+      "Each source_products row records the NEON release its source states. A product read from ",
+      "its app's feed takes the release tag the feed states (release), the date the feed says its ",
+      "data run to (data_through) and, when the feed says its data run past that release, the date ",
+      "its provisional data begin (provisional_from); its schema is the feed contract and it carries ",
+      "no DOI. A product read from site bundles (plant phenology, ground beetles and the vegetation ",
+      "stand context) records the release its sibling bundles state (release, ",
+      "unrecorded when an in-scope bundle states none), the DOI and schema they state (NA when none), ",
       "the latest collection month it contributes (data_through) and the first contributed month after ",
       CASCADE_RELEASE_LATEST, " observational coverage ends in ", CASCADE_RELEASE_OS_THROUGH,
       " (provisional_from). Months after that cannot be in ", CASCADE_RELEASE_LATEST,

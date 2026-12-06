@@ -819,14 +819,29 @@ scope_chip <- function(id) {
     tags$span(class = "visually-hidden", "Showing site: "), textOutput(id, inline = TRUE)))
 }
 
+# Products measured at NEON's aquatic sites (water chemistry, aquatic invertebrates).
+# A land site's lines leave them out; the aquatic card carries their line for its site.
+AQUATIC_PRODUCTS <- unique(CASCADE_AQUATIC_RESPONSES$product)
+LAND_PRODUCTS <- setdiff(SOURCE_PRODUCTS$product, AQUATIC_PRODUCTS)
+
 # ---- per-product release disclosure (shown only when the bundle carries it) ----
 # A bundle built with release-aware sources stamps meta$source_products with
 # `release`, `data_through` and (optionally) `provisional_from`. Older bundles
 # lack these columns, so every display below returns NULL rather than guessing.
+# A product read from a feed has one release tag (RELEASE-2026) and, when its feed
+# says its data run past that release, the date its provisional data begin. A
+# product read from site bundles lists the tags its bundles state, with
+# "unrecorded" when one states none.
 release_month <- function(x) {
   if (inherits(x, c("Date", "POSIXt"))) return(format(x, "%Y-%m"))
   x <- as.character(x)
   ifelse(!is.na(x) & grepl("^\\d{4}-\\d{2}", x), substr(x, 1L, 7L), x)
+}
+release_date_text <- function(x) {
+  if (inherits(x, c("Date", "POSIXt"))) return(format(x, "%Y-%m-%d"))
+  x <- trimws(as.character(x))
+  x[!is.na(x) & !nzchar(x)] <- NA_character_
+  x
 }
 # On screen, "2024-11" reads "Nov 2024" and a bare year stays a year. month.abb is
 # R's English constant, so the label does not change with the server locale.
@@ -848,7 +863,8 @@ source_release_info <- function(sp = CASCADE$meta$source_products) {
     dpid = ifelse(is.na(m), NA_character_, SOURCE_PRODUCTS$dpid[m]),
     release = as.character(sp$release),
     data_through = release_month(sp$data_through),
-    provisional_from = if ("provisional_from" %in% names(sp)) release_month(sp$provisional_from) else NA_character_,
+    # kept as the source states it: a feed names the day ("2025-01-06"), a bundle the month
+    provisional_from = if ("provisional_from" %in% names(sp)) release_date_text(sp$provisional_from) else NA_character_,
     doi = if ("doi" %in% names(sp)) sub("^(https?://(dx\\.)?doi\\.org/|doi:)", "", trimws(as.character(sp$doi)), ignore.case = TRUE) else NA_character_,
     stringsAsFactors = FALSE)
   out <- out[!is.na(out$release) & nzchar(out$release) & !is.na(out$data_through) & nzchar(out$data_through), , drop = FALSE]
@@ -861,13 +877,65 @@ release_doi_link <- function(r) {
   if (is.na(d) || !nzchar(d)) return(NULL)
   tags$a(href = paste0("https://doi.org/", d), target = "_blank", rel = "noopener", paste0("doi:", d))
 }
-# A bundle that records no release reads "unrecorded"; say so in plain words.
-release_label <- function(x) ifelse(is.na(x) | !nzchar(x) | x == "unrecorded", "release not recorded", x)
-release_text <- function(r) {
-  paste0(sprintf("data through %s, %s", through_label(r$data_through), release_label(r$release)),
-         if (!is.na(r$doi) && nzchar(r$doi)) sprintf(", doi:%s", r$doi) else "",
-         if (!is.na(r$provisional_from) && nzchar(r$provisional_from))
-           sprintf("; provisional from %s", through_label(r$provisional_from)) else "")
+# The release tags one release field names; a bundle that records none reads
+# "unrecorded", which is not a tag.
+release_tags <- function(x) {
+  x <- as.character(x)[1]
+  if (is.na(x)) return(character())
+  x <- trimws(strsplit(x, ";", fixed = TRUE)[[1]])
+  x[nzchar(x) & x != "unrecorded"]
+}
+release_partly_unrecorded <- function(x) {
+  x <- as.character(x)[1]
+  length(release_tags(x)) > 0L && "unrecorded" %in% trimws(strsplit(x, ";", fixed = TRUE)[[1]])
+}
+RELEASE_UNRECORDED_WORDS <- "release not recorded in the site bundles the Atlas reads"
+# ", with provisional data from 2025-01-06" when the product records that date.
+provisional_words <- function(r) {
+  pf <- r$provisional_from %||% NA_character_
+  if (is.na(pf) || !nzchar(pf)) "" else sprintf(", with provisional data from %s", through_label(pf))
+}
+# One product's release in plain words: "NEON RELEASE-2026", then its DOI and the
+# date its provisional data begin when the bundle records them.
+release_words <- function(r, doi = TRUE, provisional = TRUE) {
+  tg <- release_tags(r$release)
+  w <- if (!length(tg)) RELEASE_UNRECORDED_WORDS else
+    paste0("NEON ", cascade_join_words(tg),
+           if (release_partly_unrecorded(r$release)) " where a site bundle records one" else "")
+  paste0(w,
+         if (doi && !is.na(r$doi) && nzchar(r$doi)) sprintf(", doi:%s", r$doi) else "",
+         if (provisional) provisional_words(r) else "")
+}
+release_text <- function(r)
+  sprintf("data through %s (%s)", through_label(r$data_through), release_words(r))
+# The data-through sentence for a set of products (rows of source_release_info()).
+# A land site's line gives the span of the land products and their releases once;
+# the aquatic card (by_product = TRUE) names each product with its own date and release.
+data_through_sentence <- function(ri, by_product = FALSE) {
+  if (is.null(ri) || !nrow(ri)) return(NULL)
+  if (by_product)
+    return(sprintf("Data through %s.", cascade_join_words(vapply(seq_len(nrow(ri)), function(i)
+      sprintf("%s for %s (%s)", through_label(ri$data_through[i]), tolower(ri$label[i]),
+              release_words(ri[i, , drop = FALSE])), character(1)))))
+  key <- through_key(ri$data_through)
+  # among products that end in the same month, print a month before a bare year
+  pick <- function(x) x[order(!grepl("^\\d{4}-\\d{2}$", x))][1]
+  lo <- through_label(pick(ri$data_through[key == min(key)]))
+  hi <- through_label(pick(ri$data_through[key == max(key)]))
+  span <- if (identical(lo, hi)) lo else sprintf("%s to %s, depending on the product", lo, hi)
+  tg <- lapply(ri$release, release_tags)
+  known <- sort(unique(unlist(tg)), method = "radix")
+  none <- !lengths(tg)
+  some <- !none & vapply(ri$release, release_partly_unrecorded, logical(1))
+  prov <- !is.na(ri$provisional_from) & nzchar(ri$provisional_from)
+  bits <- c(
+    if (length(known)) paste("NEON", cascade_join_words(known)),
+    if (any(none)) sprintf("%s for %s", RELEASE_UNRECORDED_WORDS, cascade_join_words(tolower(ri$label[none]))),
+    if (any(some)) sprintf("release not recorded in some site bundles the Atlas reads for %s",
+                           cascade_join_words(tolower(ri$label[some]))),
+    if (any(prov)) sprintf("provisional data from %s for %s", through_label(ri$provisional_from[prov]),
+                           tolower(ri$label[prov])))
+  sprintf("Data through %s (%s).", span, paste(bits, collapse = "; "))
 }
 
 # ---- site report PDF: base graphics only, no LaTeX, no extra package ------------

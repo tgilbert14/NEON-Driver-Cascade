@@ -428,6 +428,37 @@ check(identical(feed_back$value, feed_clean$mammal$value) &&
         identical(cascade_feed_release(feed_clean$mammal)$data_through, "2022-12"),
       "a feed file is read, marked UTF-8 and validated; a missing, damaged or wrong-product file stops the build")
 
+# A feed's release splits into its tag and the date its provisional data begin.
+# Expectations are written by hand from the two forms the feeds use (the Water
+# Chemistry feed states "RELEASE-2026, and PROVISIONAL from 2025-01-06"); any
+# other form stops the build, so the compound string never reaches a page.
+feed_water_prov <- feed_clean$water
+attr(feed_water_prov, "release") <- "RELEASE-2026, and PROVISIONAL from 2025-01-06"
+rel_water <- cascade_feed_release(feed_water_prov, "water")
+feed_bad_release <- feed_clean$mammal
+attr(feed_bad_release, "release") <- "RELEASE-2026 + provisional"
+rel_forms_refused <- c(
+  "PROVISIONAL", "RELEASE-2026 and PROVISIONAL from 2025-01-06", "release-2026",
+  "RELEASE-2026, and provisional from 2025-01-06", "RELEASE-2026; RELEASE-2025",
+  "RELEASE-2026, and PROVISIONAL from 2025-13-01", "RELEASE-2026, and PROVISIONAL from 2025-01-06 ",
+  "RELEASE-2026, and PROVISIONAL", "RELEASE-26", "")
+check(identical(cascade_release_parts("RELEASE-2026"),
+                list(release = "RELEASE-2026", provisional_from = NA_character_)) &&
+        identical(cascade_release_parts("RELEASE-2026, and PROVISIONAL from 2025-01-06"),
+                  list(release = "RELEASE-2026", provisional_from = "2025-01-06")) &&
+        identical(cascade_release_parts("RELEASE-2027, and PROVISIONAL from 2026-01"),
+                  list(release = "RELEASE-2027", provisional_from = "2026-01")) &&
+        all(vapply(rel_forms_refused, function(x) is.null(cascade_release_parts(x)), logical(1))) &&
+        is.null(cascade_release_parts(NA_character_)) &&
+        is.null(cascade_release_parts(c("RELEASE-2026", "RELEASE-2025"))) &&
+        identical(rel_water$release, "RELEASE-2026") && identical(rel_water$provisional_from, "2025-01-06") &&
+        identical(rel_water$data_through, "2022-12") && is.na(rel_water$doi) &&
+        identical(rel_water$schema, CASCADE_FEED_CONTRACT) &&
+        is.na(cascade_feed_release(feed_clean$mammal)$provisional_from) &&
+        expect_error(cascade_feed_release(feed_bad_release, "mammal")),
+      "a feed's release splits into its tag and the date its provisional data begin; any other form stops the build",
+      sprintf("%d forms refused", length(rel_forms_refused) + 2L))
+
 # Thin years. A thin row stays in annual_long with its value; the analysis table
 # holds it as NA, so it forms no year-pair and enters no mean or spread.
 feed_thin <- feed_clean
@@ -2098,6 +2129,16 @@ check(all(c("release", "doi", "schema", "data_through", "provisional_from") %in%
         all(period_ok(sp$data_through)) && all(period_ok(sp$provisional_from)) &&
         "release_basis" %in% names(cascade$meta$data_caveats),
       "source products carry release, DOI, schema, data-through and provisional-from fields")
+# The six products whose release comes from their feed hold one release tag; the date
+# provisional data begin is its own field, so no release names provisional data.
+sp_feed_release <- c("mammal", "plant", "bird", "mosq", "water", "inv")
+check(!any(grepl("provisional", sp$release, ignore.case = TRUE)) &&
+        all(grepl("^RELEASE-[0-9]{4}$", sp$release[sp$product %in% sp_feed_release])) &&
+        sum(sp$product %in% sp_feed_release) == length(sp_feed_release),
+      "a feed product's release is one tag, and no release names provisional data",
+      paste(sprintf("%s %s%s", sp$product, sp$release,
+                    ifelse(is.na(sp$provisional_from), "", paste0(" + provisional from ", sp$provisional_from))),
+            collapse = "; "))
 check(nrow(sp) == length(products) && !anyDuplicated(sp$product) &&
         setequal(as.character(sp$product), products),
       "exactly nine source products are fingerprinted",
@@ -3872,6 +3913,23 @@ if (nzchar(source_root)) {
               identical(as.character(attr(feed_raw[[p]], "product")), m$dpid)
           }, logical(1))),
         "the recorded fingerprints, release, data-through date and thin rule are the feed files' own")
+  # The release the pages print. For each product whose release comes from its feed,
+  # source_products holds the feed's release tag (the text before any comma), the date
+  # after "PROVISIONAL from" when the feed states one, and the feed's data-through
+  # date. Split here with base string functions, not with the producer's parser.
+  sp_rel <- cascade$meta$source_products
+  rel_parity <- vapply(c("mammal", "plant", "bird", "mosq", "water", "inv"), function(p) {
+    raw <- as.character(attr(feed_raw[[p]], "release"))
+    want_prov <- if (grepl("PROVISIONAL from ", raw, fixed = TRUE))
+      sub("^.*PROVISIONAL from ", "", raw) else NA_character_
+    r <- sp_rel[sp_rel$product == p, , drop = FALSE]
+    nrow(r) == 1L && identical(as.character(r$release), sub(",.*$", "", raw)) &&
+      identical(as.character(r$provisional_from), want_prov) &&
+      identical(as.character(r$data_through), as.character(attr(feed_raw[[p]], "data_through")))
+  }, logical(1))
+  check(all(rel_parity),
+        "each feed product's release, provisional date and data-through date are its feed's own, split in two",
+        paste(names(rel_parity)[!rel_parity], collapse = ", "))
 
   phe_dir <- file.path(source_root, "NEON-Plant-Phenology", "data", "sites")
   phe_files <- list.files(phe_dir, pattern = "\\.rds$", full.names = TRUE)

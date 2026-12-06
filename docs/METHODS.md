@@ -442,6 +442,12 @@ site bundles. The builder does not refetch NEON data or execute sibling applicat
 records, for every product, the commit, each input file's size and checksum, and for a feed its
 contract, release, data-through date and thin rule (`meta$source_products`, `meta$source_inputs`,
 `meta$feeds`), and each site's survey month where a feed states one (`meta$survey_months`).
+`meta$feeds` keeps a feed's release as the feed states it. `meta$source_products` splits it in
+two: the release tag (`RELEASE-2026`) and, when the feed says its data run past that release, the
+date its provisional data begin (the Water Chemistry feed states "RELEASE-2026, and PROVISIONAL
+from 2025-01-06"). A release in any other form stops the build (`cascade_feed_release()`). The
+data-through line on This site covers the seven products measured at land sites; the aquatic card
+gives water chemistry and aquatic invertebrates their own line, product by product.
 
 Weather comes from `data/climate.rds`: Daymet version 4 R1 (doi:10.3334/ORNLDAAC/2129), daily at
 1 km, read at the pixel that holds each site's coordinates, 1991 to 2025. Daymet is modelled from

@@ -181,6 +181,47 @@ if (length(footer_links) != 10L ||
        call. = FALSE)
 cat("[PASS] footer suite row renders ten registry links\n")
 
+# Data-through wording, on hand-written rows with the sentences written out: a land
+# line gives the span and each release once; the aquatic line names each product
+# with its own date and release, and the provisional date apart from the release.
+dt_fx <- data.frame(
+  product = c("mammal", "phe", "beetle", "water", "inv", "veg", "plant", "mosq"),
+  label = c("Small mammals", "Plant phenology", "Ground beetles", "Water chemistry",
+            "Aquatic invertebrates", "Vegetation structure", "Plant diversity", "Mosquitoes"),
+  dpid = NA_character_,
+  release = c("RELEASE-2026", "unrecorded", "unrecorded", "RELEASE-2026", "RELEASE-2026",
+              "RELEASE-2026; unrecorded", "RELEASE-2026", "RELEASE-2026"),
+  data_through = c("2024-11", "2024-12", "2023-12", "2026-11", "2024-11", "2024-12", "2024", "2025-03"),
+  provisional_from = c(NA, NA, NA, "2025-01-06", NA, NA, NA, "2025-01"),
+  doi = c(NA, NA, NA, NA, NA, "10.48443/pypa-qf12", NA, NA),
+  stringsAsFactors = FALSE)
+dt_want <- list(
+  land = "Data through Dec 2023 to Dec 2024, depending on the product (NEON RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and ground beetles).",
+  aquatic = "Data through Nov 2026 for water chemistry (NEON RELEASE-2026, with provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON RELEASE-2026).",
+  aquatic_one = "Data through Nov 2024 for aquatic invertebrates (NEON RELEASE-2026).",
+  one = "Data through Nov 2024 (NEON RELEASE-2026).",
+  tie = "Data through Dec 2024 (NEON RELEASE-2026).",
+  mixed = "Data through Nov 2024 to Mar 2025, depending on the product (NEON RELEASE-2026; release not recorded in some site bundles the Atlas reads for vegetation structure; provisional data from Jan 2025 for mosquitoes).",
+  water = "NEON RELEASE-2026, with provisional data from 2025-01-06",
+  veg = "data through Dec 2024 (NEON RELEASE-2026 where a site bundle records one, doi:10.48443/pypa-qf12)")
+dt_tie <- dt_fx[c(7, 6), ]          # a bare year first, then a month that ends the same
+dt_tie$release <- "RELEASE-2026"
+dt_got <- list(
+  land = data_through_sentence(dt_fx[1:3, ]),
+  aquatic = data_through_sentence(dt_fx[4:5, ], by_product = TRUE),
+  aquatic_one = data_through_sentence(dt_fx[5, ], by_product = TRUE),
+  one = data_through_sentence(dt_fx[1, ]),
+  tie = data_through_sentence(dt_tie),
+  mixed = data_through_sentence(dt_fx[c(1, 6, 8), ]),
+  water = release_words(dt_fx[4, ]),
+  veg = release_text(dt_fx[6, ]))
+dt_bad <- names(dt_want)[!vapply(names(dt_want), function(k) identical(dt_got[[k]], dt_want[[k]]), logical(1))]
+if (length(dt_bad))
+  stop(sprintf("data-through wording drifted: %s", paste(sprintf("%s reads \"%s\"", dt_bad,
+       vapply(dt_bad, function(k) paste(dt_got[[k]], collapse = " | "), character(1))), collapse = "; ")),
+       call. = FALSE)
+cat(sprintf("[PASS] data-through wording: %d hand-written sentences\n", length(dt_want)))
+
 wood_meta <- SITE_META[SITE_META[["site"]] == "WOOD", , drop = FALSE]
 if (nrow(wood_meta) != 1L ||
     !identical(as.character(wood_meta[["veg_design_status"]][1]),
@@ -473,7 +514,7 @@ shiny::testServer(server, {
   aq_open <- html_of(output[["aquaticPanel"]])
   if (!grepl(sprintf("%s · ", AQUATIC_DEFAULT_SITE), aq_open, fixed = TRUE) || !identical(AQUATIC_DEFAULT_SITE, "SYCA"))
     stop("the aquatic context does not open at Sycamore Creek (SYCA)", call. = FALSE)
-  aq_read <- 0L; aq_number <- 0L
+  aq_read <- 0L; aq_number <- 0L; aq_lines <- 0L
   for (s in AQUATIC_SITE_TABLE$site) {
     session$setInputs(aqSite = s)
     session$flushReact()
@@ -494,9 +535,80 @@ shiny::testServer(server, {
     }
     if (sum(grepl("by water year", parts, fixed = TRUE)) != sum(cd$response %in% c("swc_spc", "swc_doc")))
       stop(sprintf("aquatic site %s: a water chemistry card is not labelled by water year", s), call. = FALSE)
+    aq_dt <- regmatches(h, gregexpr('(?s)<p class="data-through">.*?</p>', h, perl = TRUE))[[1]]
+    if (length(aq_dt) != as.integer(any(is.finite(cd$first_year))) || grepl("PROVISIONAL", h, fixed = TRUE) ||
+        (length(aq_dt) && grepl("small mammals|plant|birds|mosquitoes|beetles|vegetation", aq_dt, ignore.case = TRUE)))
+      stop(sprintf(paste0("aquatic site %s: %d data-through lines (one when a measure has a year on file), ",
+                          "the feed's compound release, or a land product on the line"), s, length(aq_dt)),
+           call. = FALSE)
+    aq_lines <- aq_lines + length(aq_dt)
   }
-  cat(sprintf("[PASS] aquatic context: %d cards at %d sites, %d with a number, water chemistry by water year\n",
-              aq_read, nrow(AQUATIC_SITE_TABLE), aq_number))
+  cat(sprintf("[PASS] aquatic context: %d cards at %d sites, %d with a number, water chemistry by water year; %d data-through lines\n",
+              aq_read, nrow(AQUATIC_SITE_TABLE), aq_number, aq_lines))
+
+  # Data-through lines. Santa Rita's line covers the seven products measured at land
+  # sites and, at the reviewed sibling pins, reads Dec 2023 to Dec 2024: no aquatic
+  # product, no feed's compound release, provisional data only when a land product
+  # records a date, and each release tag once. Sycamore Creek's aquatic card names
+  # each product on file there with its feed's date and release, and the date its
+  # provisional data begin as its own part.
+  sp_now <- CASCADE$meta$source_products
+  land_sp <- sp_now[!sp_now$product %in% c("water", "inv"), , drop = FALSE]
+  go("SRER", "mammal_cpue")
+  srer_through <- trimws(text_of(output[["dataThrough"]]))
+  land_tags <- unique(unlist(regmatches(land_sp$release, gregexpr("RELEASE-[0-9]{4}", land_sp$release))))
+  tag_count <- vapply(land_tags, function(t)
+    lengths(regmatches(srer_through, gregexpr(t, srer_through, fixed = TRUE))), integer(1))
+  if (nrow(land_sp) != 7L ||
+      !grepl("Data through Dec 2023 to Dec 2024, depending on the product (", srer_through, fixed = TRUE) ||
+      grepl("PROVISIONAL", srer_through, fixed = TRUE) ||
+      grepl("provisional", srer_through, fixed = TRUE) != any(!is.na(land_sp$provisional_from)) ||
+      grepl("water chemistry|aquatic invertebrates", srer_through, ignore.case = TRUE) ||
+      !length(land_tags) || any(tag_count != 1L))
+    stop(sprintf(paste0("SRER's data-through line reads \"%s\". It must cover the seven land products only, read ",
+                        "Dec 2023 to Dec 2024 at the reviewed sibling pins (when a land product's data-through date ",
+                        "moves, update this expectation by commit), carry no compound release and state each release once"),
+                 srer_through), call. = FALSE)
+  session$setInputs(aqSite = "SYCA")
+  session$flushReact()
+  syca_html <- html_of(output[["aquaticPanel"]])
+  syca_line <- regmatches(syca_html, gregexpr('(?s)<p class="data-through">.*?</p>', syca_html, perl = TRUE))[[1]]
+  syca_text <- trimws(gsub("\\s+", " ", gsub("<[^>]+>", " ", paste(syca_line, collapse = " "))))
+  syca_cards <- AQUATIC_CARDS[AQUATIC_CARDS$site == "SYCA", , drop = FALSE]
+  syca_products <- unique(CASCADE_AQUATIC_RESPONSES$product[
+    CASCADE_AQUATIC_RESPONSES$response %in% syca_cards$response[is.finite(syca_cards$first_year)]])
+  aq_word <- c(water = "water chemistry", inv = "aquatic invertebrates")
+  syca_want <- vapply(syca_products, function(p) {
+    r <- sp_now[sp_now$product == p, , drop = FALSE]
+    sprintf("for %s (NEON %s%s)", aq_word[[p]], r$release,
+            if (is.na(r$provisional_from)) "" else sprintf(", with provisional data from %s", r$provisional_from))
+  }, character(1))
+  if (length(syca_line) != 1L || !"water" %in% syca_products ||
+      !all(vapply(syca_want, grepl, logical(1), x = syca_text, fixed = TRUE)) ||
+      grepl("PROVISIONAL", syca_text, fixed = TRUE))
+    stop(sprintf("SYCA's aquatic data-through line reads \"%s\"; it must name %s", syca_text,
+                 paste(syca_want, collapse = " and ")), call. = FALSE)
+  cat(sprintf("[PASS] data-through lines: SRER \"%s\" | SYCA \"%s\"\n", srer_through, syca_text))
+
+  # The release lines on About and in the site report read the same parts: About
+  # lists all nine products, none with the compound release; the PDF report of a land
+  # site names the seven land products only.
+  about_rel <- regmatches(about_html, gregexpr('(?s)<span class="src-release">.*?</span>', about_html, perl = TRUE))[[1]]
+  about_rel_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", about_rel))
+  water_sp <- sp_now[sp_now$product == "water", , drop = FALSE]
+  water_about <- sprintf("(NEON %s%s)", water_sp$release,
+                         if (is.na(water_sp$provisional_from)) "" else
+                           sprintf(", with provisional data from %s", water_sp$provisional_from))
+  pdf_text <- unlist(lapply(report_pdf_blocks("SRER"), function(b) if (is.list(b)) b$text))
+  pdf_rel <- pdf_text[grepl("^(Releases|Data): ", pdf_text)]
+  if (length(about_rel) != 9L || any(grepl("PROVISIONAL", about_rel_text, fixed = TRUE)) ||
+      !any(grepl(water_about, about_rel_text, fixed = TRUE)) ||
+      length(pdf_rel) != 2L || any(grepl("PROVISIONAL", pdf_rel, fixed = TRUE)) ||
+      any(grepl("water chemistry|aquatic invertebrates|DP1[.]20093|DP1[.]20120", pdf_rel, ignore.case = TRUE)) ||
+      lengths(regmatches(pdf_rel[1], gregexpr("data through ", pdf_rel[1], fixed = TRUE))) != 7L)
+    stop("About or the SRER site report prints a release line with the compound release or an aquatic product on a land site",
+         call. = FALSE)
+  cat("[PASS] About lists nine release lines; the SRER report names the seven land products only\n")
 
   # About: the retired number is named once, and the pre-season window is described.
   about_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", about_html))

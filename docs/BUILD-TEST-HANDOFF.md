@@ -6,6 +6,112 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: the data-through lines name each site's own products, the feed's release split in two (branch `drivers/2026-12-3`)
+
+2026-12-06 01:55 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `312c1e3`.
+Draft pull request #89, still a draft; nothing merged, no workflow dispatched. The overrides file and
+its approval columns, PR #86 and the ledger were not touched. No artifact is committed: the four data
+files and the manifest stay at the family promoted in `1eea2b3` until the lead's pinned regeneration.
+
+- **Why.** The lead: a wrong sentence in the hero does not ship. At every land site the This site
+  line read "Data through Dec 2023 to Nov 2026, depending on the product (NEON RELEASE-2026,
+  RELEASE-2026, and PROVISIONAL from 2025-01-06 for the products that state one; release not
+  recorded for the others)" (entry below): it spanned the two aquatic products and printed the
+  Water Chemistry feed's release string whole.
+- **Changed.**
+  - `R/source_adapters.R`: `cascade_release_parts()` splits a feed's release into the tag and the
+    date its provisional data begin, by exact form only (`RELEASE-YYYY`, or `RELEASE-YYYY, and
+    PROVISIONAL from YYYY-MM` with an optional day). `cascade_feed_release(x, label)` writes the two
+    parts to `release` and `provisional_from` and stops the build on any other form, naming the feed
+    and its string. `meta$feeds` keeps each feed's own string, as before.
+  - `scripts/build_cascade.R`: the two water caveats read "release RELEASE-2026, with provisional
+    data from 2025-01-06"; `release_basis` now describes the feed rows as well as the site-bundle
+    rows.
+  - `global.R`: `AQUATIC_PRODUCTS` and `LAND_PRODUCTS` (from `CASCADE_AQUATIC_RESPONSES`);
+    `release_words()`, `provisional_words()`, `release_text()` and `data_through_sentence()` (a land
+    line gives the span and each release once; the aquatic line names each product with its own
+    date and release). `provisional_from` is kept as the source states it (a feed names the day).
+    `release_label()` is gone.
+  - `server.R`: This site covers the seven land products; the aquatic card has its own line, for the
+    products with a year on file at the chosen site, under the site line; the PDF site report's
+    Releases and Data lines name the seven land products; About's Source data products entries read
+    "data through Nov 2026 (NEON RELEASE-2026, with provisional data from 2025-01-06)".
+  - Tests. `test_helpers.R`: the parser on its two forms and twelve refused ones, the stop on an
+    unknown form; on the bundle, a feed product's release is one tag and no release names
+    provisional data (this fails on the committed family, which is the point); sibling-backed, each
+    feed product's release, provisional date and data-through date equal its feed's, split with base
+    string functions. `smoke_app.R`: eight hand-written sentences; SRER's line reads "Dec 2023 to
+    Dec 2024" with no compound release, no aquatic product and each tag once; SYCA's line names both
+    aquatic products with the bundle's parts; every aquatic site has exactly one line; About lists
+    nine release lines; the SRER report names the seven land products only.
+  - README Release paragraph and METHODS provenance paragraph.
+- **What the pages read** (scratch build on this Mac at the nine pinned siblings, served on port
+  7417, Playwright Chromium at 1440 and 375 px, no console error, no sideways scroll):
+  - SRER, This site: "Data through Dec 2023 to Dec 2024, depending on the product (NEON
+    RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and
+    ground beetles)."
+  - SYCA (and ARIK), aquatic card: "Data through Nov 2026 for water chemistry (NEON RELEASE-2026,
+    with provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON
+    RELEASE-2026)." All 34 aquatic sites have both products on file.
+  - SRER report PDF: "Releases: small mammals data through Nov 2024 (NEON RELEASE-2026); plant
+    diversity data through 2024 (NEON RELEASE-2026); vegetation structure data through Dec 2024
+    (NEON RELEASE-2026, doi:10.48443/pypa-qf12); breeding birds data through Jul 2024 (NEON
+    RELEASE-2026); plant phenology data through Dec 2024 (release not recorded in the site bundles
+    the Atlas reads); mosquitoes data through Dec 2024 (NEON RELEASE-2026); ground beetles data
+    through Dec 2023 (release not recorded in the site bundles the Atlas reads)." The Data line
+    names the same seven DPIDs.
+- **Every provenance or release line checked**, on SRER and on SYCA, against the nine sources (the
+  seven feeds the Atlas reads, the phenology and beetle site bundles, and for reference the
+  phenology and beetle feeds the Atlas does not read yet, which state RELEASE-2026 through
+  2024-12-31 and 2023-12-20):
+  - This site line: was wrong (above), fixed.
+  - Aquatic card: had no line; added.
+  - About, Source data products: water printed the compound string; fixed, all nine read as above.
+  - About, Snapshot and provenance: commits and checksums only; correct.
+  - Site report PDF: Releases listed all nine with the compound string, Data all nine DPIDs, on a
+    land site's report; fixed to the seven land products.
+  - Site report CSV and the other CSV exports (annual, links, pairs, all sites, count across sites,
+    stated drivers, codebook, QC flag and QC report): the provenance header carries the snapshot,
+    the build stamp, the weather sentence and the nine source commits, no release text; correct
+    (the commits are the bundle's source lock, not a claim about the site).
+  - Codebook CSV header and the footer: all nine DPIDs, app-wide; correct.
+  - Tooltips and popovers: none carries a release or data-through date.
+  - `meta$data_caveats` (not displayed): the two water caveats carried the compound string; fixed.
+    `release_basis` described only the bundle rows; fixed.
+  - `meta$feeds`: the feeds' own strings, kept on purpose and tested against the files.
+  - The search index and the cover page: no release text.
+- **Data values unchanged.** The scratch family at the pinned siblings against the promoted family at
+  `312c1e3`: 368 cells (0/22/85/0/14/2/5/14/226), tally 107 (27/8 moderate or strong, 80/14 low, 16
+  records of ten or more), the tally sentences, green-up 22 of 24 with p_sign x 2^24 = 301, every
+  data part equal to 1e-12, largest difference in r, p, p_adj, lo, hi and r_detrended 0, codebook
+  bytes equal, `built_when` equal. In `meta`, 32 of 37 keys are equal; the five that differ are
+  `source_products` (water's `release` and `provisional_from` only), `data_caveats` (the two water
+  caveats and `release_basis`), `build_script_md5`, `source_adapters_md5` and `local_build_inputs`
+  (those two files). The search index differs only in `source_bundle_md5`; `cascade_meta.rds` only
+  in its lineage attributes.
+- **Test process** (this Mac, R 4.5.2, scratch stage at the pinned siblings): every command of
+  `ci.yml`'s first step passes in the stage except `verify_manifest.R` (local package versions
+  only, as before); sibling-backed `test_helpers.R`, `test_boot_integrity.R` and `smoke_app.R` pass;
+  the coverage gate against `master`'s family passes. The new bundle check fails on the committed
+  family and passes on the new one; the new code reading the committed family prints "PROVISIONAL"
+  on the aquatic line, which the smoke check refuses.
+- **Found and fixed in my own test.** The first SYCA check matched nothing: htmltools puts a tag's
+  children on new lines, so a regex over the rendered HTML needs `(?s)`, and the per-site check
+  that only refused more than one line passed on zero. Both now assert the exact count.
+- **Residual risk.**
+  - The head's CI is red until the pinned family is promoted: boot integrity (the runtime files
+    changed) and the new bundle check in `test_helpers.R` against the committed family.
+  - The SRER smoke check pins the reviewed dates. When a refresh moves a land product's
+    data-through date, the smoke stage fails until the expectation is updated by commit, as the
+    WOOD 452-row check does.
+  - `cascade_feed_release()` stops the build on a release form it does not know; a sibling that
+    rewords its release attribute stops the refresh until the reader learns the form.
+  - On a 375 px phone the land line may break after "RELEASE-" (the browser breaks at the hyphen).
+- **Next action.** The lead dispatches `regenerate-artifacts.yml` with `siblings: pinned` on this
+  branch's head. Then promote the five files by explicit path after the receipt check, confirm the
+  data values against the family at `312c1e3`, and retake only the screenshots that show the
+  changed lines. PR #89 stays a draft until the lead says otherwise.
+
 ## 2026-12-06 [Claude]: the regenerated family promoted, the nine pins recorded, the README screenshots retaken (branch `drivers/2026-12-3`)
 
 2026-12-06 01:15 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `ba11221`.

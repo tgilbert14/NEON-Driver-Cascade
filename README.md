@@ -203,10 +203,12 @@ totalled.
   analysis cutoff and the nine source commits of the deployed build, and *Source data products*
   lists each product's release and data-through month; this file does not repeat them.
 - **Release.** The seven feeds state the NEON release their numbers come from (`RELEASE-2026` at
-  the last build; Water Chemistry adds provisional data from January 2025) and the date their data
-  run to. The Plant Phenology and Ground Beetle bundles record no release, and the app says "release
-  not recorded" for them. A feed carries no release DOI, so the app shows a DOI link only where a
-  sibling bundle declares one.
+  the last build) and the date their data run to. The Water Chemistry feed also states the date its
+  provisional data begin (2025-01-06), and the Atlas keeps that date apart from the release. The
+  data-through line on This site covers the seven products measured at land sites; the aquatic card
+  on All sites gives water chemistry and aquatic invertebrates their own line. The Plant Phenology
+  and Ground Beetle site bundles the Atlas reads record no release, and the app says so for them. A
+  feed carries no release DOI, so the app shows a DOI link only where a sibling bundle declares one.
 - **How to cite NEON.** Cite each product you use with its release, following
   [NEON's citation guidelines](https://www.neonscience.org/data-samples/guidelines-policies/citing):
   "NEON (National Ecological Observatory Network). *Product name* (*DPID*), *RELEASE-YYYY*.

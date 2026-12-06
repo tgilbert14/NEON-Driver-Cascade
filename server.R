@@ -245,25 +245,14 @@ server <- function(input, output, session) {
     updateQueryString(paste0("?site=", input$site), mode = "replace")
   }, ignoreInit = TRUE)
   # "Data through" line for This site: one line, shown only when the bundle
-  # carries per-product release columns.
+  # carries per-product release columns. A land site's line covers the products
+  # measured at land sites; water chemistry and aquatic invertebrates have their
+  # own line on the aquatic card.
   output$dataThrough <- renderUI({
     ri <- source_release_info(); if (is.null(ri)) return(NULL)
-    rel <- unique(release_label(ri$release))
-    # a feed states the NEON release it was built from; a source that predates the feeds records none
-    known <- rel[rel != "release not recorded"]
-    rel_txt <- if (length(rel) > 1L && length(known))
-      sprintf("NEON %s for the products that state one; release not recorded for the others", paste(known, collapse = ", "))
-    else sprintf("NEON %s", paste(rel, collapse = ", "))
-    ends <- ri$data_through[order(through_key(ri$data_through))]
-    first <- ends[1]; last <- ends[length(ends)]
-    span_txt <- if (identical(first, last)) through_label(first)
-      else sprintf("%s to %s, depending on the product", through_label(first), through_label(last))
-    prov <- ri[!is.na(ri$provisional_from) & nzchar(ri$provisional_from), , drop = FALSE]
-    p(class = "data-through", bs_icon("calendar-check"),
-      sprintf(" Data through %s (%s)%s.",
-              span_txt, rel_txt,
-              if (nrow(prov)) paste0("; ", paste(sprintf("%s provisional from %s", tolower(prov$label),
-                through_label(prov$provisional_from)), collapse = "; ")) else ""))
+    txt <- data_through_sentence(ri[ri$product %in% LAND_PRODUCTS, , drop = FALSE])
+    if (is.null(txt)) return(NULL)
+    p(class = "data-through", bs_icon("calendar-check"), paste0(" ", txt))
   })
   output$siteStatus <- renderText({
     f <- site_facts()
@@ -1141,8 +1130,16 @@ server <- function(input, output, session) {
         p(class = "aq-from", "From the ", suite_link(if (identical(A$product, "water")) "water" else "inverts", A$app),
           " app's yearly feed."))
     }
+    # The data-through line for this site's products: the ones with a year on file
+    # here, each with the date its feed runs to and its release.
+    on_file <- unique(CASCADE_AQUATIC_RESPONSES$product[
+      CASCADE_AQUATIC_RESPONSES$response %in% cd$response[is.finite(cd$first_year)]])
+    ri <- source_release_info()
+    aq_through <- if (!is.null(ri))
+      data_through_sentence(ri[ri$product %in% on_file, , drop = FALSE], by_product = TRUE)
     tagList(
       p(class = "aq-site-line", tags$b(sprintf("%s · %s", s, st$waterbody[1])), " · ", cd$setting_line[1]),
+      if (!is.null(aq_through)) p(class = "data-through", bs_icon("calendar-check"), paste0(" ", aq_through)),
       if (length(pix)) p(class = "aq-pixel", pix[1]),
       div(class = "aq-grid", lapply(seq_len(nrow(cd)), card_ui)),
       p(class = "pt-note", "Water chemistry is a water-year number: October to September, named by the year it ends in. These cards are context. Under six years nothing is read, and r is a within-site number."))
@@ -1232,11 +1229,14 @@ server <- function(input, output, session) {
       list(type = "p", text = sprintf("Bundle built from source state %s; snapshot ends %s (%s); schema %s; table of stated drivers %s.",
                                       m$built_when, m$last_complete_year, m$last_complete_year_basis,
                                       m$schema_version, m$priors_version)),
-      if (!is.null(ri <- source_release_info())) list(type = "p", text = paste0("Releases: ",
-        paste(vapply(seq_len(nrow(ri)), function(i) sprintf("%s %s", tolower(ri$label[i]), release_text(ri[i, ])), character(1)),
-              collapse = "; "), ".")),
+      # A land site's report names the products measured at land sites.
+      if (!is.null(ri <- source_release_info()) && nrow(ri <- ri[ri$product %in% LAND_PRODUCTS, , drop = FALSE]))
+        list(type = "p", text = paste0("Releases: ",
+          paste(vapply(seq_len(nrow(ri)), function(i) sprintf("%s %s", tolower(ri$label[i]), release_text(ri[i, ])), character(1)),
+                collapse = "; "), ".")),
       list(type = "p", text = paste0("Data: NEON ",
-        paste(sprintf("%s (%s)", tolower(SOURCE_PRODUCTS$label), SOURCE_PRODUCTS$dpid), collapse = ", "),
+        with(SOURCE_PRODUCTS[SOURCE_PRODUCTS$product %in% LAND_PRODUCTS, , drop = FALSE],
+             paste(sprintf("%s (%s)", tolower(label), dpid), collapse = ", ")),
         ". ", weather_source_sentence(),
         " NEON data are provided under CC BY 4.0. This is an independent tool, not endorsed by NEON, Battelle or the NSF.")))
   }
@@ -1413,10 +1413,10 @@ server <- function(input, output, session) {
           if (!nrow(r)) return(NULL)
           r <- r[1, ]; dl <- release_doi_link(r)
           tags$span(class = "src-release", HTML(paste0(
-            htmlEscape(sprintf(" · data through %s, %s", through_label(r$data_through), release_label(r$release))),
+            htmlEscape(sprintf(" · data through %s (%s", through_label(r$data_through),
+                               release_words(r, doi = FALSE, provisional = FALSE))),
             if (!is.null(dl)) paste0(", ", as.character(dl)) else "",
-            if (!is.na(r$provisional_from) && nzchar(r$provisional_from))
-              htmlEscape(sprintf("; provisional from %s", through_label(r$provisional_from))) else "")))
+            htmlEscape(paste0(provisional_words(r), ")")))))
         }
         div(class="about-card", h3(bs_icon("database-check"), " Source data products"),
           tags$ul(class = "src-products",

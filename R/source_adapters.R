@@ -268,11 +268,33 @@ cascade_feed_assemble <- function(feeds, scope, min_year, last_year,
   list(long = long, wide = wide)
 }
 
-# The release basis a feed states, in the columns of cascade_product_release().
-cascade_feed_release <- function(x)
-  data.frame(release = attr(x, "release"), doi = NA_character_,
+# A feed states its release as one string: a NEON release tag ("RELEASE-2026"), or,
+# when its data run past that release, the tag and the date its provisional data
+# begin ("RELEASE-2026, and PROVISIONAL from 2025-01-06", the Water Chemistry feed).
+# The Atlas keeps the two parts in two fields, so no line it prints repeats the
+# compound string. Exact form only; anything else returns NULL.
+CASCADE_FEED_RELEASE_FORM <- paste0(
+  "^(RELEASE-[0-9]{4})(, and PROVISIONAL from ",
+  "([0-9]{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?))?$")
+cascade_release_parts <- function(x) {
+  if (!.cascade_feed_text(x) || !grepl(CASCADE_FEED_RELEASE_FORM, x)) return(NULL)
+  m <- regmatches(x, regexec(CASCADE_FEED_RELEASE_FORM, x))[[1]]
+  list(release = m[2], provisional_from = if (nzchar(m[4])) m[4] else NA_character_)
+}
+
+# The release basis a feed states, in the columns of cascade_product_release(). A
+# release in a form the reader does not split stops the build rather than reach a page.
+cascade_feed_release <- function(x, label = attr(x, "product")) {
+  parts <- cascade_release_parts(attr(x, "release"))
+  if (is.null(parts))
+    stop(sprintf(paste0("the %s feed states its release as '%s', a form the Atlas does not read ",
+                        "(RELEASE-YYYY, or RELEASE-YYYY, and PROVISIONAL from YYYY-MM-DD)"),
+                 paste(label, collapse = " "), paste(attr(x, "release"), collapse = " ")),
+         call. = FALSE)
+  data.frame(release = parts$release, doi = NA_character_,
              schema = attr(x, "contract"), data_through = attr(x, "data_through"),
-             provisional_from = NA_character_, stringsAsFactors = FALSE)
+             provisional_from = parts$provisional_from, stringsAsFactors = FALSE)
+}
 
 
 CASCADE_BEETLE_REQUIRED <- c(
