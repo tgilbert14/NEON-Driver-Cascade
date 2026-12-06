@@ -213,7 +213,8 @@ PRIOR_TABLE_STATUS <- paste(
 
 # One row per terrestrial response in CLIMATE_RESPONSES. `signal` is the Atlas
 # annual column that holds the yearly number today. `ready` says whether that
-# number may vote (rule c): the beetle rate leaves out traps that caught nothing.
+# number may vote (rule c). Every number here is ready today; one held back for
+# its arithmetic would be FALSE, with the reason in `ready_reason`.
 # `usual_month` is the month a same-year (lag 0) window must end by (rule d); NA
 # means it cannot be checked, so a lag-0 row fails rule d. Where a feed states
 # each site's survey month (plants), that month replaces it at the site. Tree
@@ -234,17 +235,17 @@ CASCADE_RESPONSES <- data.frame(
          "was higher", "was higher", "was higher"),
   down = c("was lower", "came earlier", "was lower", "was lower", "was lower",
            "was lower", "was lower", "was lower"),
-  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE),
-  # What the Atlas holds for each response. Small mammals, plants, birds,
-  # mosquitoes and tree growth are each product app's own yearly number, read
-  # from its feed; green-up and beetles are still computed in the Atlas from the
+  ready = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
+  # What the Atlas holds for each response. Small mammals, plants, ground
+  # beetles, birds, mosquitoes and tree growth are each product app's own yearly
+  # number, read from its feed; green-up is still computed in the Atlas from the
   # product bundle. A "Not ready" reason is the card's third line.
   ready_reason = c(
     "Catch index per 100 trap-nights, as the Small Mammal app publishes it.",
     "Green-up timing index, computed in the Atlas from the Plant Phenology bundle.",
     "Species per 1 m² quadrat, as the Plant Diversity app publishes it.",
     "Share of plant cover that is introduced, as the Plant Diversity app publishes it.",
-    "Not ready: the beetle trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. Waits for the Ground Beetle explorer's yearly number.",
+    "Ground beetles caught per 100 trap-nights, counting every sampled plot-bout including those that caught none, as the Ground Beetle app publishes it. Traps left open more than 21 days are left out. Catch reflects how active beetles are as well as how many there are.",
     "Mosquitoes per 24 trap-hours on field-season nights, as the Mosquito Pulse app publishes it.",
     "Birds per valid six-minute count, as the Breeding Birds app publishes it.",
     "Yearly trunk diameter growth of live trees, as the Vegetation Structure app publishes it. Not tested in this release."),
@@ -1130,6 +1131,25 @@ ladder_thin <- function(long, site, dd) {
   if (length(out)) do.call(rbind, out) else NULL
 }
 
+# Why a site's rarefied beetle richness is blank in every year, read from the Ground
+# Beetle feed's own notes in annual_long ("16 species-level individuals, under the 50
+# needed to rarefy"). One line for the site's annual CSV when every row at the site
+# has no value and each note gives that count; NULL when the site holds a value in
+# any year, has no row, or a note gives another reason.
+BEETLE_RAREFY_NOTE <- "([0-9][0-9,]*) species-level individuals, under the ([0-9][0-9,]*) needed to rarefy"
+beetle_richness_blank_line <- function(long, site) {
+  if (is.null(long) || !nrow(long)) return(NULL)
+  r <- long[long$site %in% site & long$key %in% "beetle_richness", , drop = FALSE]
+  if (!nrow(r) || any(is.finite(r$value))) return(NULL)
+  hit <- regmatches(r$note, regexec(BEETLE_RAREFY_NOTE, r$note))
+  if (any(lengths(hit) != 3L)) return(NULL)
+  named <- as.integer(gsub(",", "", vapply(hit, `[`, "", 2L), fixed = TRUE))
+  needs <- unique(as.integer(gsub(",", "", vapply(hit, `[`, "", 3L), fixed = TRUE)))
+  if (anyNA(named) || length(needs) != 1L || is.na(needs)) return(NULL)
+  sprintf("Too few ground beetles were caught to compare species: at most %s named to species in a year, and the measure needs %s.",
+          format(max(named), big.mark = ",", trim = TRUE), format(needs, big.mark = ",", trim = TRUE))
+}
+
 # Visual measurement-layer hues: weather sky, phenology lime, plants green,
 # animals coral. The order is a co-display, not an inferred pathway.
 LAYER_META <- list(
@@ -1141,9 +1161,10 @@ LAYER_META <- list(
 # number. The empty states never share one colour: "none" is a result (no
 # weather driver is stated), "too_few" is waiting, "not_measured" means no
 # records here, "not_ready" means the number is not yet the measure the row is
-# written for (the beetle rate is not per unit of effort), and "not_tested" is a
-# response the table marks not testable in this release (tree growth): its
-# stated driver is shown as context, with no r and no vote.
+# written for (no response is held this way today; the key stays for a future
+# hold), and "not_tested" is a response the table marks not testable in this
+# release (tree growth): its stated driver is shown as context, with no r and
+# no vote.
 TIER_META <- list(
   supported     = list(lab = "Supported at this site",      col = "#2dd4bf", text_col = "#0b6f68", ink = "#063b35", icon = "check-circle-fill"),
   suggestive    = list(lab = "Suggestive, not settled",     col = "#e0b43a", text_col = "#755900", ink = "#2e2406", icon = "dash-circle-fill"),
@@ -1341,7 +1362,7 @@ cascade_qc <- function(ann_site, links_site, signals = NULL, site = NULL) {
   # against its effort (and its total, where the Atlas holds one). A site needs >=5 finite years for the screen.
   outlier_specs <- list(
     mosq_activity = list(total = NA_character_, effort = "mosq_activity_effort", log = TRUE),
-    beetle_activity = list(total = "beetle_total_catch", effort = "beetle_catch_event_trap_nights", log = TRUE),
+    beetle_activity = list(total = NA_character_, effort = "beetle_activity_effort", log = TRUE),
     # The catch index is a difference from the site's usual and goes negative, so it is
     # screened on its own scale, not on log1p.
     mammal_cpue = list(total = NA_character_, effort = "mammal_cpue_effort", log = FALSE),

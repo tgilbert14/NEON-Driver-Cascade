@@ -34,8 +34,8 @@ CASCADE_FEED_ATTRS <- c("contract", "product", "release", "data_through",
 CASCADE_FEED_ATTRS_EXTRA <- list(plant = "survey_month", inv = "survey_month")
 CASCADE_FEED_PRODUCTS <- c(mammal = "DP1.10072.001", plant = "DP1.10058.001",
                            bird = "DP1.10003.001", mosq = "DP1.10043.001",
-                           veg = "DP1.10098.001", water = "DP1.20093.001",
-                           inv = "DP1.20120.001")
+                           beetle = "DP1.10022.001", veg = "DP1.10098.001",
+                           water = "DP1.20093.001", inv = "DP1.20120.001")
 # Vegetation reads its feed and, for the per-site stand context, its site bundles.
 CASCADE_FEED_AND_SITES <- "veg"
 # Products measured at NEON's aquatic sites. Their feeds never join the terrestrial
@@ -51,45 +51,55 @@ CASCADE_AQUATIC_PRODUCTS <- c("water", "inv")
 # are the Atlas's short display text; the feed's own unit string is kept beside it.
 CASCADE_FEED_REGISTRY <- data.frame(
   product = c("mammal", "mammal", "plant", "plant", "bird", "bird",
-              "mosq", "mosq", "mosq", "mosq", "veg", "water", "water", "inv", "inv"),
+              "mosq", "mosq", "mosq", "mosq", "beetle", "beetle", "veg",
+              "water", "water", "inv", "inv"),
   feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2",
                   "plant_intro_pct", "bird_index", "bird_richness_rare",
                   "mosq_activity_night", "mosq_activity_pooled",
-                  "mosq_richness_rare", "mosq_culex_share", "veg_dbh_increment",
+                  "mosq_richness_rare", "mosq_culex_share",
+                  "beetle_activity", "beetle_richness_rare", "veg_dbh_increment",
                   "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness",
           "plant_intro_pct", "bird_index", "bird_richness",
           "mosq_activity", "mosq_activity_pooled", "mosq_richness", "mosq_culex",
+          "beetle_activity", "beetle_richness",
           "veg_dbh_increment", "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct",
-               "bird_index", "", "mosq_activity", "", "", "", "veg_dbh_increment",
+               "bird_index", "", "mosq_activity", "", "", "",
+               "beetle_activity", "", "veg_dbh_increment",
                "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
-  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
-           FALSE, FALSE, FALSE, FALSE),
-  ladder = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE,
-             FALSE, FALSE, FALSE, FALSE),
-  required = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
-               TRUE, TRUE, TRUE, TRUE),
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE,
+           TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+  ladder = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE,
+             TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE),
+  required = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE,
+               TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
   unit_by_site = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE,
-                   FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE),
+                   FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE,
+                   FALSE, FALSE, FALSE, FALSE),
   label = c("Small-mammal catch index", "Small-mammal catch rate, pooled",
             "Plant species per 1 m² quadrat", "Introduced plant cover",
             "Bird detection index", "Bird richness (rarefied)",
             "Mosquito activity", "Mosquito activity, day and night",
             "Mosquito richness (rarefied)", "Culex share (WNV group)",
+            "Ground-beetle activity", "Ground-beetle richness (rarefied)",
             "Tree diameter growth", "Specific conductance (water year)",
             "Dissolved organic carbon (water year)", "Invertebrate collection density",
             "EPT share"),
   layer = c("consumer", "consumer", "producer", "producer", "consumer",
-            "consumer", "consumer", "consumer", "consumer", "consumer", "producer",
+            "consumer", "consumer", "consumer", "consumer", "consumer",
+            "consumer", "consumer", "producer",
             "aquatic", "aquatic", "aquatic", "aquatic"),
   unit = c("CPUE anomaly", "per 100 TN", "species per m²", "% cover",
            "birds/count", "species (rarefied)", "per 24 trap-hr",
-           "per 24 trap-hr", "species (rarefied)", "% of catch", "cm per year",
+           "per 24 trap-hr", "species (rarefied)", "% of catch",
+           "beetles caught per 100 trap-nights",
+           "expected species in 50 beetles named to species", "cm per year",
            "µS/cm", "mg/L", "log10 per m², from usual", "points, from usual"),
   higher_is = c("more rodents than usual for the sampled months", "more rodents",
                 "more diverse", "more invaded", "more birds", "more species",
                 "more mosquitoes", "more mosquitoes", "more species", "more Culex",
+                "more beetles caught per trap-night", "more species among 50 beetles",
                 "faster growth", "more dissolved ions", "more organic carbon",
                 "denser than usual", "more mayflies, stoneflies and caddisflies"),
   stringsAsFactors = FALSE)
@@ -297,9 +307,6 @@ cascade_feed_release <- function(x, label = attr(x, "product")) {
 }
 
 
-CASCADE_BEETLE_REQUIRED <- c(
-  "collectDate", "plotID", "scientificName", "taxonRank",
-  "individualCount", "trapnights")
 CASCADE_VEG_TREES_REQUIRED <- c(
   "individualID", "plotID", "date", "scientificName", "live", "growthForm",
   "stemDiameter", "basalStemDiameter")

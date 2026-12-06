@@ -182,7 +182,7 @@ if (!identical(CASCADE$meta$source_snapshot_method %||% "<unstamped>",
   inv = "github.com/tgilbert14/neon-my-little-inverts")
 # What each product reads: its feed, its site bundles, or both (vegetation).
 .expected_input_kind <- c(mammal = "feed", plant = "feed", veg = "feed+sites", bird = "feed",
-                          phe = "sites", mosq = "feed", beetle = "sites", water = "feed", inv = "feed")
+                          phe = "sites", mosq = "feed", beetle = "feed", water = "feed", inv = "feed")
 # The last four are the suite climate method, its two weather bundles and the
 # driver table: build inputs only, never deployed. Where a path exists beside the
 # app (the repository, CI) its bytes must equal the bytes the bundle was built from.

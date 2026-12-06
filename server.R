@@ -149,9 +149,6 @@ server <- function(input, output, session) {
       # the feed's own effort for the year, in the feed's own unit
       v <- g(paste0(k, "_effort")); u <- sig_effort_unit(k)
       if (is.finite(v) && nzchar(u)) return(sprintf("%s %s", fmt_eff(v), u))
-    } else if (grepl("^beetle_", k)) {
-      v <- g("beetle_catch_event_trap_nights")
-      if (is.finite(v)) return(sprintf("%s trap-nights, catch-bearing events only", fmt_int(v)))
     }
     NULL
   }
@@ -1465,11 +1462,13 @@ server <- function(input, output, session) {
       # codebook is the source of truth, so a future builder field cannot be
       # silently omitted by a stale hand-maintained keep-vector here.
       cols <- c("year", CODEBOOK$key[CODEBOOK$key %in% names(a)])
+      beetle_blank <- beetle_richness_blank_line(ANNUAL_LONG, input$site)
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s (%s), %s", input$site, site_slabel(input$site), site_name(input$site)),
                MAMMAL_UI$export_header,
                sprintf("# %s", weather_source_sentence()),
                "# A weather window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ends. temp_preseason is this site's own pre-season window.",
-               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.")
+               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.",
+               if (!is.null(beetle_blank)) sprintf("# beetle_richness is blank in every year at this site. %s", beetle_blank))
       writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(a[, cols, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })

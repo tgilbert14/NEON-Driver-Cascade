@@ -236,9 +236,9 @@ check(!length(phen_empty_warnings) && !nrow(phen_empty_collapse) &&
 expect_error <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
 
 # ---------------------------------------------------------------------------
-# Feeds, contract neon-annual-signals-v1. Small mammals, plants, birds and
-# mosquitoes reach the Atlas as the yearly numbers each product app publishes in
-# its own data/annual_signals.rds. The Atlas validates a feed and computes none
+# Feeds, contract neon-annual-signals-v1. Small mammals, plants, birds,
+# mosquitoes and ground beetles reach the Atlas as the yearly numbers each product
+# app publishes in its own data/annual_signals.rds. The Atlas validates a feed and computes none
 # of its numbers. These fixtures are built here, so every rule runs without a
 # sibling checkout; the real feeds are checked against the bundle further down.
 # ---------------------------------------------------------------------------
@@ -272,10 +272,10 @@ feed_keep <- function(new, old) {            # a changed copy keeps the feed's a
 }
 feed_names <- names(CASCADE_FEED_PRODUCTS)
 feed_clean <- stats::setNames(lapply(feed_names, feed_fixture), feed_names)
-check(identical(feed_names, c("mammal", "plant", "bird", "mosq", "veg", "water", "inv")) &&
+check(identical(feed_names, c("mammal", "plant", "bird", "mosq", "beetle", "veg", "water", "inv")) &&
         identical(unname(CASCADE_FEED_PRODUCTS),
                   c("DP1.10072.001", "DP1.10058.001", "DP1.10003.001", "DP1.10043.001",
-                    "DP1.10098.001", "DP1.20093.001", "DP1.20120.001")) &&
+                    "DP1.10022.001", "DP1.10098.001", "DP1.20093.001", "DP1.20120.001")) &&
         identical(CASCADE_FEED_AND_SITES, "veg") &&
         identical(CASCADE_AQUATIC_PRODUCTS, c("water", "inv")) &&
         identical(CASCADE_FEED_ATTRS_EXTRA, list(plant = "survey_month", inv = "survey_month")) &&
@@ -284,26 +284,26 @@ check(identical(feed_names, c("mammal", "plant", "bird", "mosq", "veg", "water",
         identical(names(CASCADE_FEED_COLUMNS),
                   c("site", "year", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")) &&
         all(vapply(feed_names, function(p) !length(cascade_feed_problems(feed_clean[[p]], p)), logical(1))),
-      "a well-formed feed passes the contract for each of the seven feed products")
+      "a well-formed feed passes the contract for each of the eight feed products")
 
 # Which feed signal becomes which Atlas column, and which yearly measure it is tested as,
 # is a decision, so it is written out here by hand and the registry must match it.
 # Aquatic signals are never a column of the terrestrial analysis table (wide FALSE).
 registry_oracle <- data.frame(
   product = c("mammal", "mammal", "plant", "plant", "bird", "bird", "mosq", "mosq", "mosq", "mosq",
-              "veg", "water", "water", "inv", "inv"),
+              "beetle", "beetle", "veg", "water", "water", "inv", "inv"),
   feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2", "plant_intro_pct",
                   "bird_index", "bird_richness_rare", "mosq_activity_night", "mosq_activity_pooled",
-                  "mosq_richness_rare", "mosq_culex_share", "veg_dbh_increment",
-                  "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
+                  "mosq_richness_rare", "mosq_culex_share", "beetle_activity", "beetle_richness_rare",
+                  "veg_dbh_increment", "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct",
           "bird_index", "bird_richness", "mosq_activity", "mosq_activity_pooled",
-          "mosq_richness", "mosq_culex", "veg_dbh_increment",
-          "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
+          "mosq_richness", "mosq_culex", "beetle_activity", "beetle_richness",
+          "veg_dbh_increment", "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct", "bird_index", "",
-               "mosq_activity", "", "", "", "veg_dbh_increment",
+               "mosq_activity", "", "", "", "beetle_activity", "", "veg_dbh_increment",
                "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
-  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE,
            FALSE, FALSE, FALSE, FALSE),
   stringsAsFactors = FALSE)
 feed_resp <- CASCADE_FEED_REGISTRY[nzchar(CASCADE_FEED_REGISTRY$response), , drop = FALSE]
@@ -321,6 +321,22 @@ check(identical(CASCADE_FEED_REGISTRY[names(registry_oracle)], registry_oracle) 
         all(nzchar(CASCADE_FEED_REGISTRY$label)) && all(nzchar(CASCADE_FEED_REGISTRY$unit)) &&
         all(nzchar(CASCADE_FEED_REGISTRY$higher_is)),
       "the feed registry maps each feed signal to the Atlas column and measure written out by hand")
+# The ground beetle rows as the beetle specialist signed them (2026-12-06), written
+# out by hand: activity is drawn and tested; rarefied richness, a within-site index,
+# is never drawn on the timeline or tested. The activity card's reason line is hers.
+beetle_reg <- CASCADE_FEED_REGISTRY[CASCADE_FEED_REGISTRY$product == "beetle", , drop = FALSE]
+check(identical(beetle_reg$feed_signal, c("beetle_activity", "beetle_richness_rare")) &&
+        identical(beetle_reg$ladder, c(TRUE, FALSE)) &&
+        identical(beetle_reg$unit, c("beetles caught per 100 trap-nights",
+                                     "expected species in 50 beetles named to species")) &&
+        identical(beetle_reg$higher_is, c("more beetles caught per trap-night",
+                                          "more species among 50 beetles")) &&
+        identical(CASCADE_RESPONSES$ready_reason[CASCADE_RESPONSES$response == "beetle_activity"],
+                  paste("Ground beetles caught per 100 trap-nights, counting every sampled plot-bout",
+                        "including those that caught none, as the Ground Beetle app publishes it.",
+                        "Traps left open more than 21 days are left out. Catch reflects how active",
+                        "beetles are as well as how many there are.")),
+      "the ground beetle rows carry the signed units, wording, ladder flags and activity reason line")
 
 # Every way a feed can fail the contract, as (what is wrong, the phrase the
 # validator must use, a function that breaks a clean feed that way).
@@ -373,9 +389,9 @@ for (b in feed_breaks) for (p in feed_names) {
 check(!length(feed_missed) &&
         all(vapply(feed_names, function(p) expect_error(cascade_feed_validate(
           feed_breaks[[1]][[3]](feed_clean[[p]]), p)), logical(1))) &&
-        identical(cascade_feed_problems(feed_clean$mammal, "beetle"),
-                  "'beetle' is not a product that reads a feed"),
-      sprintf("each of %d ways a feed can break the contract is refused by name, for all seven feed products",
+        identical(cascade_feed_problems(feed_clean$mammal, "phe"),
+                  "'phe' is not a product that reads a feed"),
+      sprintf("each of %d ways a feed can break the contract is refused by name, for all eight feed products",
               length(feed_breaks)),
       paste(feed_missed, collapse = "; "))
 
@@ -1494,16 +1510,16 @@ check(!grepl("source\\s*\\(", adapter_source),
 check(all(vapply(c(
         'cascade_bundle_table(b, "trees", "vegetation", site)',
         'cascade_bundle_table(b, "plots", "vegetation", site)'),
-      grepl, logical(1), x = build_source, fixed = TRUE)) &&
-        grepl("cascade_data_frame(d, sprintf(\"%s beetle bundle\", site))",
-              build_source, fixed = TRUE),
-      "every existing vegetation and beetle bundle fails closed")
-# The seven feed products are read through the validator, from the feed file only;
+      grepl, logical(1), x = build_source, fixed = TRUE)),
+      "every existing vegetation bundle fails closed")
+# The eight feed products are read through the validator, from the feed file only;
 # the readers that recomputed their numbers are gone and nothing calls them. The
 # aquatic feeds are assembled apart and never join the terrestrial table.
 adapter_gone <- c("ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_",
                   "CASCADE_MAMMAL_", "CASCADE_PLANT_OCC_REQUIRED", "CASCADE_BIRD_OBS_REQUIRED",
-                  "CASCADE_MOSQ_", "cascade_mosq_effort", "mammal_mnka", "MAMMAL_SHAPE")
+                  "CASCADE_MOSQ_", "cascade_mosq_effort", "mammal_mnka", "MAMMAL_SHAPE",
+                  "ann_beetle", "CASCADE_BEETLE_REQUIRED", "beetle_catch_event_trap_nights",
+                  "beetle_total_catch")
 check(grepl("cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)", build_source, fixed = TRUE) &&
         grepl("TERRESTRIAL_FEEDS <- FEEDS[setdiff(names(FEEDS), CASCADE_AQUATIC_PRODUCTS)]",
               build_source, fixed = TRUE) &&
@@ -1513,7 +1529,7 @@ check(grepl("cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label 
         !any(vapply(adapter_gone, grepl, logical(1), x = paste(adapter_source, build_source,
                                                                  helper_source_text, collapse = "\n"),
                     fixed = TRUE)),
-      "seven products are read from their feeds, the aquatic two apart; the old readers are gone")
+      "eight products are read from their feeds, the aquatic two apart; the old readers are gone")
 check(!grepl("round\\s*\\(", build_source),
       "analytical annual fields retain full precision in the built artifact")
 check(!any(vapply(list(oracle_veg_bundle, oracle_veg_legacy_bundle, oracle_veg_event_bundle),
@@ -1832,8 +1848,7 @@ support_cols <- c(
   "greenup_onset_interval_max_days",
   "greenup_n_onsets", "greenup_n_left_censored", "greenup_n_taxon_excluded",
   "greenup_n_individuals", "greenup_n_species", "greenup_reference_doy",
-  paste0(CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide], "_effort"),
-  "beetle_catch_event_trap_nights", "beetle_total_catch")
+  paste0(CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide], "_effort"))
 check_cols(annual, c("site", "year", signal_cols, support_cols), "annual signal/support schema")
 emitted_cols <- setdiff(names(annual), c("site", "year"))
 check(setequal(emitted_cols, c(signal_cols, support_cols)),
@@ -1977,7 +1992,7 @@ check(all(vapply(annual[greenup_width_cols], function(x)
                  annual$greenup_onset_interval_p90_days <=
                    annual$greenup_onset_interval_max_days)),
       "green-up contributor interval-width keys and ordering reconcile exactly")
-# The five terrestrial feed products: annual_long holds the feeds' rows; the analysis
+# The six terrestrial feed products: annual_long holds the feeds' rows; the analysis
 # table holds the same numbers with each thin year as NA, and the effort behind every
 # number beside it. The numbers themselves are the product apps' own and are compared
 # with the feed files further down when the source snapshot is present. The two
@@ -2078,12 +2093,50 @@ check(nrow(wref_2024) == 1L && !wref_2024$thin && identical(an("WREF", 2024L)$bi
       "Wind River 2024 birds and Central Plains 2022 mosquitoes carry the app's own number; the pooled mosquito rate stays in annual_long",
       sprintf("WREF 2024 %.2f birds a count; CPER 2022 night %.2f against day and night %.2f per 24 trap-hours",
               wref_2024$value, cper_night$value, cper_pooled$value))
-present <- is.finite(annual$beetle_activity)
-check(all(!present) || same_num(
-        annual$beetle_activity[present],
-        100 * annual$beetle_total_catch[present] /
-          annual$beetle_catch_event_trap_nights[present], tolerance = 1e-15),
-      "beetle recorded-effort support reproduces index")
+# Ground beetles. A site-year in which no sampled plot-bout holds a carabid record is
+# not a confirmed zero: the bundle keeps only carabid sorting rows, so it cannot tell
+# "sorted, none found" from "no sorting record". The Ground Beetle feed gives such a
+# year no rate (DSNY and OSBS 2013; lead, 2026-12-06), so a tested zero here means a
+# feed brought one back, and the family is refused.
+beetle_tested <- feed_long[feed_long$key == "beetle_activity" & !feed_long$thin, , drop = FALSE]
+check(nrow(beetle_tested) > 0L && all(is.finite(beetle_tested$value)) && all(beetle_tested$value > 0) &&
+        all(annual$beetle_activity[is.finite(annual$beetle_activity)] > 0),
+      "no tested ground-beetle activity value is zero",
+      sprintf("%d tested site-years at %d sites, the lowest %s per 100 trap-nights", nrow(beetle_tested),
+              length(unique(beetle_tested$site)),
+              if (nrow(beetle_tested)) format(min(beetle_tested$value), digits = 3) else "none"))
+# Rarefied beetle richness is blank in every year at a site where too few beetles
+# were named to species, and that site's annual CSV says why in the specialist's
+# words, read from the feed's own notes. A hand fixture first (Guanica's rows as the
+# feed holds them: at most 16 named to species, in 2019), then the family: every
+# site whose richness is blank in every year gets the line, and no other site does.
+blank_fixture <- data.frame(
+  site = "TEST", year = 2015:2019, key = "beetle_richness", value = NA_real_, thin = TRUE,
+  note = c("1,120 trap-nights, under half this site's median year (5,432); 0 species-level individuals, under the 50 needed to rarefy",
+           "0 species-level individuals, under the 50 needed to rarefy",
+           "10 plot-bouts with traps open more than 21 days left out; 5 species-level individuals, under the 50 needed to rarefy",
+           "2 species-level individuals, under the 50 needed to rarefy",
+           "16 species-level individuals, under the 50 needed to rarefy"),
+  stringsAsFactors = FALSE)
+blank_valued <- blank_fixture; blank_valued$value[2] <- 4.2
+blank_other <- blank_fixture; blank_other$note[3] <- "a note that gives another reason"
+blank_two_needs <- blank_fixture; blank_two_needs$note[4] <- "2 species-level individuals, under the 40 needed to rarefy"
+br_long <- feed_long[feed_long$key == "beetle_richness", , drop = FALSE]
+br_sites <- sort(unique(br_long$site))
+br_blank <- br_sites[!br_sites %in% br_long$site[is.finite(br_long$value)]]
+br_lines <- Filter(Negate(is.null), stats::setNames(lapply(br_sites, function(s)
+  beetle_richness_blank_line(feed_long, s)), br_sites))
+check(identical(beetle_richness_blank_line(blank_fixture, "TEST"),
+                paste("Too few ground beetles were caught to compare species: at most 16 named to",
+                      "species in a year, and the measure needs 50.")) &&
+        is.null(beetle_richness_blank_line(blank_valued, "TEST")) &&
+        is.null(beetle_richness_blank_line(blank_other, "TEST")) &&
+        is.null(beetle_richness_blank_line(blank_two_needs, "TEST")) &&
+        is.null(beetle_richness_blank_line(blank_fixture, "SRER")) &&
+        length(br_blank) > 0L && identical(sort(names(br_lines)), br_blank) &&
+        all(startsWith(unlist(br_lines), "Too few ground beetles were caught to compare species: at most ")),
+      "a site whose rarefied beetle richness is blank in every year says why, in the signed words",
+      paste(sprintf("%s: %s", names(br_lines), unlist(br_lines)), collapse = "; "))
 
 # All nine source products must have exact, nonempty provenance and output coverage.
 products <- c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle", "water", "inv")
@@ -2105,10 +2158,10 @@ bt <- cascade$meta$build_toolchain
 
 check_cols(sp, c("product", "repo", "origin", "commit", "commit_epoch",
                  "clean", "n_site_files", "input_kind"), "source-product provenance schema")
-# Six products reach the Atlas as one feed file each; vegetation as its feed and its
-# site bundles (the stand context); phenology and ground beetles as site bundles.
+# Seven products reach the Atlas as one feed file each; vegetation as its feed and its
+# site bundles (the stand context); phenology as site bundles.
 expected_kind <- c(mammal = "feed", plant = "feed", veg = "feed+sites", bird = "feed",
-                   phe = "sites", mosq = "feed", beetle = "sites", water = "feed", inv = "feed")
+                   phe = "sites", mosq = "feed", beetle = "feed", water = "feed", inv = "feed")
 aq_settings_n <- nrow(readRDS("data/climate_aquatic.rds")$settings)
 check(identical(as.character(sp$input_kind), unname(expected_kind[as.character(sp$product)])) &&
         all(sp$n_site_files[sp$input_kind == "feed"] == 1L) &&
@@ -2124,7 +2177,7 @@ check(identical(as.character(sp$input_kind), unname(expected_kind[as.character(s
         all(cascade$meta$feeds$n_sites_in_scope[cascade$meta$feeds$site_set == "terrestrial"] <= length(annual_sites)) &&
         all(cascade$meta$feeds$n_sites_in_scope[cascade$meta$feeds$site_set == "aquatic"] <= aq_settings_n) &&
         identical(as.integer(cascade$meta$n_aquatic_sites), aq_settings_n),
-      "seven products are read from their feed files and each feed's contract, release, thin rule and site set are recorded",
+      "eight products are read from their feed files and each feed's contract, release, thin rule and site set are recorded",
       paste(sprintf("%s %s", cascade$meta$feeds$product, cascade$meta$feeds$data_through), collapse = "; "))
 # F16 release basis: test-owned synthetic bundles with hand-written expectations.
 rel_a <- list(obs = data.frame(collectDate = as.Date(c("2024-06-01", "2025-03-10"))),
@@ -2157,9 +2210,9 @@ check(all(c("release", "doi", "schema", "data_through", "provisional_from") %in%
         all(period_ok(sp$data_through)) && all(period_ok(sp$provisional_from)) &&
         "release_basis" %in% names(cascade$meta$data_caveats),
       "source products carry release, DOI, schema, data-through and provisional-from fields")
-# The six products whose release comes from their feed hold one release tag; the date
+# The seven products whose release comes from their feed hold one release tag; the date
 # provisional data begin is its own field, so no release names provisional data.
-sp_feed_release <- c("mammal", "plant", "bird", "mosq", "water", "inv")
+sp_feed_release <- c("mammal", "plant", "bird", "mosq", "beetle", "water", "inv")
 check(!any(grepl("provisional", sp$release, ignore.case = TRUE)) &&
         all(grepl("^RELEASE-[0-9]{4}$", sp$release[sp$product %in% sp_feed_release])) &&
         sum(sp$product %in% sp_feed_release) == length(sp_feed_release),
@@ -2340,7 +2393,7 @@ test_responses <- data.frame(
                "beetle_activity", "mosq_activity", "bird_index", "veg_dbh_increment"),
   signal = c("mammal_cpue", "greenup_doy", "plant_richness", "plant_intro_pct",
              "beetle_activity", "mosq_activity", "bird_index", "veg_dbh_increment"),
-  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE),
+  ready = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
   usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L, NA),
   testable = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE),
   stringsAsFactors = FALSE)
@@ -2355,7 +2408,7 @@ check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
         all(priors$testable[priors$response %in% test_responses$response[test_responses$testable]] == "yes") &&
         all(grepl("^Not ready: ", CASCADE_RESPONSES$ready_reason[!test_responses$ready])) &&
         !any(grepl("^Not ready", CASCADE_RESPONSES$ready_reason[test_responses$ready])),
-      "the eight yearly measures: only ground beetles are held as not ready; tree growth is not testable in this release",
+      "the eight yearly measures: none is held as not ready; tree growth is not testable in this release",
       paste(test_responses$response[!test_responses$ready], collapse = ", "))
 # The survey month. The plant holds at the two monsoon-desert sites are lifted:
 # the Plant Diversity feed now states each site's survey month and the layer picks
@@ -2466,7 +2519,7 @@ check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "no
                              is.finite(suite$p) & is.finite(suite$p_adj))) &&
         all(is.na(suite$vote[!has_result]) & is.na(suite$vote_detrended[!has_result])) &&
         all(suite$tier[suite$role != "none" & !suite$ready] == "not_ready") &&
-        any(suite$tier == "too_few") && any(suite$tier == "not_ready") && any(suite$tier == "not_measured"),
+        any(suite$tier == "too_few") && any(suite$tier == "not_measured"),
       "no r, p, interval or vote is stored under six year-pairs or where the number is not ready or not measured",
       sprintf("%d rows with a result, %d without", sum(has_result), sum(!has_result & suite$role != "none")))
 
@@ -2915,6 +2968,37 @@ check(!anyNA(parity_row) &&
       "per-site numbers and tiers are the suite method's own (climate_driver_test, 2,000 shuffles), unchanged",
       sprintf("%d sites, %d links, %d with a result", length(parity_sites), nrow(parity), sum(parity_shown)))
 
+# A measure held as not ready. None is held today (ground beetles were, until the
+# Atlas read the Ground Beetle app's own rate on 2026-12-06), so this test makes a
+# hold: the production join, run at Santa Rita with ground beetles marked not ready.
+# The lead keeps its driver, its year-pair count and its years, but stores no r, p,
+# interval or vote, cannot vote and draws no year-pair; its card names the driver
+# and gives the reason. The family above holds the same lead with a result.
+hold_env <- new.env(parent = suite_method)
+hold_env$CASCADE_RESPONSES <- CASCADE_RESPONSES[CASCADE_RESPONSES$response == "beetle_activity", , drop = FALSE]
+hold_env$CASCADE_RESPONSES$ready <- FALSE
+hold_env$CASCADE_RESPONSES$ready_reason <- "Not ready: a hold made by this test."
+held_join <- cascade_site_stated_links
+environment(held_join) <- hold_env
+held <- held_join(suite_clim, "SRER", annual[annual$site == "SRER", , drop = FALSE],
+                  domain = site_meta$domain[site_meta$site == "SRER"], nperm = 2000L,
+                  long_site = feed_long[feed_long$site == "SRER", , drop = FALSE])
+held_lead <- held$links[held$links$role == "lead", , drop = FALSE]
+free_lead <- suite[suite$site == "SRER" & suite$response == "beetle_activity" & suite$role == "lead", , drop = FALSE]
+check(nrow(held_lead) == 1L && nrow(free_lead) == 1L &&
+        identical(held_lead$tier, "not_ready") && free_lead$tier %in% result_tiers &&
+        identical(held_lead$driver, free_lead$driver) && identical(held_lead$n, free_lead$n) &&
+        identical(held_lead$years, free_lead$years) && identical(held_lead$ready, FALSE) &&
+        all(is.na(unlist(held_lead[number_cols]))) &&
+        is.na(held_lead$vote) && is.na(held_lead$vote_detrended) && identical(held_lead$vote_eligible, FALSE) &&
+        (is.null(held$pairs) || !nrow(held$pairs)) && (is.null(held$thin_pairs) || !nrow(held$thin_pairs)) &&
+        nrow(held$cards) == 1L && identical(held$cards$tier, "not_ready") &&
+        identical(held$cards$caveat_line, "Not ready: a hold made by this test.") &&
+        identical(held$cards$driver_line, sprintf("Expected main driver: %s.", free_lead$label)),
+      "a measure held as not ready keeps its driver and years but stores and shows no result (a hold the test makes)",
+      sprintf("Santa Rita ground beetles: %s with %d year-pairs in the family, not ready under the hold",
+              free_lead$tier, free_lead$n))
+
 # Thin years on the scatter. A year the product app marks thin is drawn beside its
 # link with the app's own value and never enters the year-pairs behind r.
 thin_pairs <- cascade$link_thin_pairs
@@ -3184,10 +3268,10 @@ tier_cols <- vapply(TIER_META, `[[`, character(1), "col")
 tier_labs <- vapply(TIER_META, `[[`, character(1), "lab")
 check(setequal(names(TIER_META), c(result_tiers, empty_states)) &&
         all(unique(grid$state) %in% names(TIER_META)) &&
-        all(empty_states %in% grid$state) &&
+        all(setdiff(empty_states, "not_ready") %in% grid$state) &&
         !anyDuplicated(unname(tier_cols)) && !anyDuplicated(unname(tier_labs)) &&
         identical(unname(tier_labs[["none"]]), "No weather driver stated"),
-      "the five kinds of empty cell are five different states with five different colours",
+      "the five kinds of empty cell are five different states with five different colours (none is held as not ready today; the key stays for a future hold)",
       paste(sprintf("%s %d", empty_states, vapply(empty_states, function(s) sum(grid$state == s), integer(1))),
             collapse = ", "))
 # The tally on the All sites tab counts the grid's cells: one main driver per site
@@ -3883,13 +3967,14 @@ if (nzchar(source_root)) {
         "the fruiting peak and its support counts match the raw overlays",
         paste(fruit_fields[!fruit_exact], collapse = ", "))
 
-  # The seven feeds, read straight from the source snapshot with readRDS and compared
+  # The eight feeds, read straight from the source snapshot with readRDS and compared
   # with what the bundle holds. Nothing here calls the producer's reader or its
   # registry: the mapping from a feed signal to an Atlas column is registry_oracle,
-  # written out by hand above. The five terrestrial feeds are annual_long; the two
+  # written out by hand above. The six terrestrial feeds are annual_long; the two
   # aquatic feeds are aquatic_long, at the aquatic sites, every year they hold.
   feed_repo <- c(mammal = "App-NEON-Small-Mammal-Tracker", plant = "NEON-Plant-Diversity",
                  bird = "NEON-Breeding-Birds", mosq = "NEON-Mosquito-Pulse",
+                 beetle = "NEON-Ground-Beetle-Tracker",
                  veg = "NEON-Veg-Structure", water = "NEON-WaterChemistry-Analyte-Viewer-App",
                  inv = "NEON-My-Little-Inverts")
   feed_path <- function(p) file.path(source_root, feed_repo[[p]], "data", "annual_signals.rds")
@@ -3924,7 +4009,7 @@ if (nzchar(source_root)) {
       utf8_same(got$note, expected$note)
   }
   check(long_parity(feed_expected, cascade$annual_long),
-        "annual_long is the five terrestrial feeds' rows for the sites and years in scope, value for value",
+        "annual_long is the six terrestrial feeds' rows for the sites and years in scope, value for value",
         sprintf("%d rows, %d thin", nrow(feed_expected), sum(feed_expected$thin)))
   aq_expected <- feed_rows(CASCADE_AQUATIC_PRODUCTS)
   aq_expected <- aq_expected[aq_expected$site %in% aq_set$site, , drop = FALSE]
@@ -3972,7 +4057,7 @@ if (nzchar(source_root)) {
   # after "PROVISIONAL from" when the feed states one, and the feed's data-through
   # date. Split here with base string functions, not with the producer's parser.
   sp_rel <- cascade$meta$source_products
-  rel_parity <- vapply(c("mammal", "plant", "bird", "mosq", "water", "inv"), function(p) {
+  rel_parity <- vapply(c("mammal", "plant", "bird", "mosq", "beetle", "water", "inv"), function(p) {
     raw <- as.character(attr(feed_raw[[p]], "release"))
     want_prov <- if (grepl("PROVISIONAL from ", raw, fixed = TRUE))
       sub("^.*PROVISIONAL from ", "", raw) else NA_character_
@@ -4306,41 +4391,6 @@ if (nzchar(source_root)) {
           all(connectivity_result$greenup_onset_interval_max_days[1:3] == 4) &&
           all(is.na(connectivity_result$greenup_onset_interval_max_days[4:6])),
         "lexical tie-break selects one coherent connected species-year panel")
-
-  beetle_dir <- file.path(source_root, "NEON-Ground-Beetle-Tracker", "data", "sites")
-  beetle_files <- list.files(beetle_dir, pattern = "\\.rds$", full.names = TRUE)
-  beetle_expected <- do.call(rbind, lapply(beetle_files, function(path) {
-    d <- readRDS(path); d$year <- suppressWarnings(as.integer(format(as.Date(d$collectDate), "%Y")))
-    d$individualCount <- suppressWarnings(as.numeric(d$individualCount))
-    d$trapnights <- suppressWarnings(as.numeric(d$trapnights))
-    d <- d[is.finite(d$year) & is.finite(d$individualCount) & d$individualCount > 0 &
-             !is.na(d$scientificName) & nzchar(d$scientificName), , drop = FALSE]
-    if (!nrow(d)) return(NULL)
-    event <- !duplicated(paste(d$year, d$plotID, d$collectDate, d$trapnights, sep = "|"))
-    eff <- stats::aggregate(d$trapnights[event], list(year = d$year[event]), sum, na.rm = TRUE)
-    names(eff)[2] <- "expected_tn"
-    catch <- stats::aggregate(d$individualCount, list(year = d$year), sum, na.rm = TRUE)
-    names(catch)[2] <- "expected_catch"
-    out <- merge(eff, catch, by = "year", all = TRUE)
-    out$expected_activity <- ifelse(out$expected_tn > 0,
-                                    100 * out$expected_catch / out$expected_tn, NA_real_)
-    out$site <- sub("\\.rds$", "", basename(path)); out
-  }))
-  beetle_expected <- build_window(beetle_expected)
-  beetle_derived <- annual[is.finite(annual$beetle_catch_event_trap_nights) |
-                             is.finite(annual$beetle_total_catch),
-                           c("site", "year", "beetle_activity",
-                             "beetle_catch_event_trap_nights", "beetle_total_catch"),
-                           drop = FALSE]
-  check_calendar(beetle_derived, beetle_expected,
-                 "beetle source/derived support-calendar parity")
-  observed <- merge(beetle_derived,
-                    beetle_expected, by = c("site", "year"), all = FALSE)
-  check(nrow(observed) > 0 && same_num(observed$beetle_catch_event_trap_nights, observed$expected_tn) &&
-          same_num(observed$beetle_total_catch, observed$expected_catch) &&
-          same_num(observed$beetle_activity, observed$expected_activity),
-        "beetle index matches catch-event source recomputation",
-        sprintf("%d source site-years", nrow(observed)))
 
   veg_dir <- file.path(source_root, "NEON-Veg-Structure", "data", "sites")
   veg_files <- list.files(veg_dir, pattern = "\\.rds$", full.names = TRUE)
