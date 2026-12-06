@@ -73,7 +73,10 @@ touched.
   named KONZ 213 ms after Explore; no update refused". It also passes on `f1a882a`, 4 runs of 4: as the
   setter-priority entry below found, the refusal needs an output reported hidden in the same message,
   and this session opens no year detail. On the Atlas the priority scan is the gate.
-- **Docs.** README and METHODS name version 2026-12-4, and METHODS has a short section on it. The
+- **Docs.** README and METHODS name version 2026-12-4, and METHODS has a short section on it. METHODS
+  line 56, which describes the table in use, still said 2026-12-1 (stale since 2026-12-3, and missed by
+  the first sweep); it now says 2026-12-4. Lines 311 and 395 name 2026-12-3 as the release that made a
+  change, which stays true, so they stay. The
   playbook (the suite's canonical home) gets "A site load on a phone" in section 4b and version line
   2026-12-06; L16's home checks pass (line 1 format, no stale string), and the stub checks do not read
   the home, so no stub changes. The compatibility table's Birds next action and the learning loop's

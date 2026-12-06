@@ -53,7 +53,7 @@ The rework changes four things.
   every season is complete at every site.
 - **Each site has a climate setting**, set by rule from its 1991 to 2020 normals.
 - **The Atlas holds no driver list of its own.** The suite's table of stated drivers
-  (`data/driver_priors.csv`, version 2026-12-1) says, for each climate setting and each yearly
+  (`data/driver_priors.csv`, version 2026-12-4) says, for each climate setting and each yearly
   measure, which weather window is expected to matter, in which direction and how far ahead, or
   that no weather driver is expected.
 - **Four yearly numbers are the product apps' own.** Small mammals, plant species and introduced
