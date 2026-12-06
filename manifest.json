@@ -2538,19 +2538,19 @@
   },
   "files": {
     "data/cascade_meta.rds": {
-      "checksum": "9a22884f3ad784d9530e43d3b7426eeb"
+      "checksum": "a7830deb2744e9f730eb2d36d0b11633"
     },
     "data/cascade.rds": {
-      "checksum": "34d76b222b991b571de56ac51cb940f8"
+      "checksum": "c8ea4096490e62c08d3c3ab7abe7bcb5"
     },
     "data/neon-cascade-codebook.csv": {
       "checksum": "7de77deb355e04583c5dd824c8f473fb"
     },
     "data/search_index.rds": {
-      "checksum": "4f2bb9727eb442d5d1c585f742cf9fee"
+      "checksum": "9c732563c752f13ff89ffa54c511bbca"
     },
     "global.R": {
-      "checksum": "a47e5a70f8967150d897ccaaaab3ff75"
+      "checksum": "1ee2fc6a40233cce89bd84281915bfd5"
     },
     "R/cascade_helpers.R": {
       "checksum": "460c5044351a2f086dfeac9efe12ca57"
@@ -2559,7 +2559,7 @@
       "checksum": "0f457917146347ebff165df853ef12a2"
     },
     "server.R": {
-      "checksum": "7ae966ad5df7b9934018e84adecb1730"
+      "checksum": "4728cc83a280c4aa9134dccc01c8fc1a"
     },
     "ui.R": {
       "checksum": "0e770ee31fcbd7fb27900d4654dfb4f8"
