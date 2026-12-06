@@ -1,10 +1,104 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-06 [Claude]: the regenerated family promoted, the nine pins recorded, the README screenshots retaken (branch `drivers/2026-12-3`)
+
+2026-12-06 01:15 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `ba11221`.
+Draft pull request #89, still a draft; nothing merged. The lead dispatched the regeneration; this
+session dispatched no workflow. The overrides file and its approval columns and PR #86 were not
+touched.
+
+- **Changed.**
+  - `1eea2b3` promotes, by explicit path, the five files of artifact
+    `cascade-regenerated-current-ba112211cd4a1614f4c41e967be8430b3a91b6c0` (run `47624651134`,
+    `siblings: current`, R 4.5.2 on the runner; zip digest `sha256:7e16c7fd…ae274243`, equal to the
+    API's). `shasum -a 256 -c artifact-receipt.tsv` reads OK for all five, in the download and again in
+    the worktree. The manifest keeps 73 packages at the same versions (no `neonUtilities`, no `terra`);
+    only the checksums of the four data files and the five runtime files this branch changed move, and
+    all twelve match the tree.
+  - `93242b9` sets the nine `current_driver_pin` values in `docs/driver-v2-compatibility.csv` to the
+    promoted `meta$source_products$commit`, which equals what the run's fetch step used, and all nine
+    `pin_state` to `byte_stale` (water and inverts from `not_ingested`). A column-wise diff shows 9 pin
+    cells and 2 state cells changed and nothing else.
+  - The README screenshots are retaken from the promoted family and their alt text says what each now
+    shows.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `data/cascade.rds` | 210742 | `248b895d12d2212e767045ed203db5a6d727aaf44022ba747f10d16961fa3137` |
+| `data/search_index.rds` | 6213 | `3f27a03dd16bd533eeaf04224138950fadd8ff2b60a653e57666e9e6a0589a57` |
+| `data/cascade_meta.rds` | 1768 | `4902794df978bd2952c6dea61c9a69bd0553a06e0cb16fbf064fa5486a0fc067` |
+| `data/neon-cascade-codebook.csv` | 17668 | `d6ce6a40a00a617d7450eff78c0a13b1ca6604f7ee5123185aa27d4b9ab82b78` |
+| `manifest.json` | 228559 | `b7eb50eb8ed4741b5d9b00cb3e1efa82f606efb340024afdd26ca6bdf29c0ca9` |
+
+- **Sibling commits the run read** (fetch step, equal to the bundle and now to the ledger): mammal
+  `2f0087cb2fc6636c0bc4e60d7a0ad1a4fd9bd308`, plant `b505b804b2612e21ae095e03653f0ace7da9ca6c`, veg
+  `ef0c11b71cc598833093f03d7b1efd3016fb52d4`, bird `cf78113cd3d749bd7f3425519769bd4e4227cbc6`, phe
+  `75ab1ee3e84c2bc95a28f7e076295229e4061a5b`, mosq `649f209fd5a0cff72d33b8bdd90955e0c2e94de2`, beetle
+  `7bacf9de31fa233b8ea44e735a365fec465a4a80`, water `2d470dd7617936bedb27407c9cb773e80588aab3`, inv
+  `6a9903202017f89868ea723987fc2e83ea45b4ce`. Seven moved since the scratch build (ready-signal and
+  contrast fixes); plant and beetle did not.
+- **Compared before promoting** (the scratch build at `ba11221` on this Mac with the earlier sibling
+  heads, against the run's bundle): every number the lead named agrees. Cells 368: supported 0,
+  suggestive 22, no clear link 85, opposite 0, too few 14, not ready 2, not measured 5, not tested 14,
+  none 226. Tally 107 leads; moderate or strong 27 with 8 suggestive; low 80 with 14 suggestive; 16
+  records of ten or more year-pairs, none of them moderate or strong. The three sentences beside the
+  tally are identical. Green-up 22 of 24, p_sign x 2^24 = 301, family 1, holds. Every data part of the
+  bundle is equal to 1e-12 and the largest difference in r, p, p_adj, lo, hi and r_detrended is 0;
+  the 188 source-input md5s, the feeds and the feed signals are identical. What differs is provenance
+  only: `built_when`, the seven moved commits and their epochs, `last_complete_year_source_epoch`
+  (the year stays 2025), and in `search_index.rds` its `source_bundle_md5` and `built`. The run's
+  coverage gate passed with every signal unchanged and every override row read unused or STALE,
+  bypassing nothing; the mosquito effort-basis delta in "Report what moved" read 598 site-years
+  compared and 0 moved (the hash and file lists of that step go to the run summary).
+- **Test process.**
+  - In the worktree on this Mac (R 4.5.2, Node 24.20.0, `CASCADE_ROOT` empty), every command of
+    `ci.yml`'s first step: parse and boot, `node --check`, `check_cover.sh`,
+    `test_trusted_publish.py`, `workflow_guard.R self-test`, `test_helpers.R` (all contracts pass, the
+    sibling recomputations skip), `climate_ci_check`, `test_suite_synthesis.R` (ledger, pins, stated
+    links), `test_manifest_compare.R`, `test_coverage_regression.R` and the source lock (9 lines, equal
+    to the pins): all pass. `verify_manifest.R` exits 1 on this Mac only for local package versions
+    (bslib 0.12.0, curl 8.0.0, data.table 1.18.6.1, plotly 4.12.1 and stringi 1.8.9 against the
+    manifest's 0.11.0, 7.1.0, 1.18.4, 4.12.0 and 1.8.7), as on `master`.
+  - CI run `47625994473` on `93242b9`, every job PASS: `rebuild-contracts` (every step, including
+    "Require committed scientific artifacts to reproduce exactly" and "Require the deploy manifest to
+    reproduce semantically"), Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1
+    synthetic, Seal-2 acquire legacy and Seal-2 legacy parity.
+  - Screenshots: Playwright 1.62.1 Chromium, 1440 x 900 at device scale 2 and 375 x 812 for the phone,
+    light theme, reduced motion, the app served on port 7417 from a `git archive` of `93242b9` whose
+    five files pass the receipt. No console or page error, no 0-width widget, no sideways scroll. Nine
+    JPEGs, each under 400,000 bytes, same names and framing as before.
+- **Found, not fixed (open with the lead).** The This site data-through line spans all nine products
+  at every site and prints each stated release beside the others. The Water Chemistry feed states its
+  release as one string, "RELEASE-2026, and PROVISIONAL from 2025-01-06", with data through
+  2026-11-17, so at SRER it reads "Data through Dec 2023 to Nov 2026, depending on the product (NEON
+  RELEASE-2026, RELEASE-2026, and PROVISIONAL from 2025-01-06 for the products that state one; release
+  not recorded for the others)." It is in the hero and walkthrough-01 screenshots. Any fix touches
+  `R/source_adapters.R` (`cascade_feed_release()`) or `server.R` (`output$dataThrough`), so it needs
+  one more regeneration.
+- **Learned.**
+  - A feed's release attribute is free text. When a new feed is read, check every page line built from
+    feed attributes against that feed's own values, not only the numbers it carries.
+  - A Playwright shot taken after a click keeps the pointer where the click was. Scrolling moves new
+    content under it, so a hover style (a picker row, the plotly modebar, a card's expand button)
+    lands in the image. Move the pointer off the page before each shot.
+- **Evidence invalidated.** The 2026-12-05 entry's note that `test_suite_synthesis.R` fails at the head
+  until the pins are recorded, and that the branch's `ci.yml` stays red until promotion: both now pass.
+- **Artifacts.** Promoted with the five hashes above, from the CI run, never from this Mac.
+- **Failure and cleanup.** None failed. The scratch app on port 7417 was stopped; the stage and the
+  download stay in the session scratch, outside the worktree.
+- **Residual risk.** The data-through line above. The tally sentences are below the first screen of
+  All sites, so no README screenshot shows them. The "Canonical Driver artifact state" section below
+  still describes the July family and was not rewritten here.
+- **Next action.** The lead reviews PR #89 and marks it ready; a person merges it, and the merge to
+  `master` is the deploy. `post-deploy.yml` then requires the live About tab to show the pushed
+  bundle's `built_when` and the served `www/` assets to match the pushed files by md5. The lead decides whether the data-through line is fixed before the merge (one more
+  regeneration and promotion) or after.
 
 ## 2026-12-05 [Claude]: the climate layer 2026-12-3, all nine product apps, the plant holds lifted (branch `drivers/2026-12-3`)
 
