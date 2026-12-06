@@ -7,7 +7,9 @@ read the four yearly feeds as committed that morning and the other three sibling
 2026-06-24; the section on the climate layer 2026-12-3 and the counts across sites read all nine
 siblings' watched branches as merged that evening. No such build is the canonical family: the
 canonical bytes come from the CI runner, and these counts are measured again when the family is
-promoted. The app and its downloads always show the current values.
+promoted. The ground beetle section and the count across sites were measured on the family promoted
+on 2026-12-06 (the CI runner's build, run 47714264505). The app and its downloads always show the
+current values.
 
 ## Scope
 
@@ -98,6 +100,21 @@ and the two stated beetle rows (July to September rain at SRER and JORN) were he
   gives such a site-year no rate, as it already did for a year with no usable trap-nights (YELL 2022,
   TALL 2020). The Atlas adds no rule of its own; its contract test refuses a family in which any
   tested beetle activity value is zero.
+- **NEON's 2023 plot cut.** NEON trapped ground beetles on 6 plots per site from 2023; JORN and
+  SRER had 10 in 2021 and 2022 (the Ground Beetle bundle). The feed says so in the note of every
+  2023 row of both signals, "6 plots per site from 2023", and the 2018 rows say "3 traps per plot
+  from 2018"; the One link year detail prints that note under a tested year. Both tested series
+  include 2023. On the promoted family, July to September rain against beetle activity at JORN:
+  8 year-pairs, 2015 to 2023, r = −0.19, p = 0.648; at SRER: 7 year-pairs, 2016 to 2023,
+  r = −0.22, p = 0.588; no clear link at both, the same n, r, p, tier and years as the Ground
+  Beetle app's own test. With 2023 left out, JORN: 7 year-pairs, 2015 to 2022, r = +0.15,
+  p = 0.756; SRER: 6 year-pairs, 2016 to 2022, r = −0.11, p = 0.700. Neither site changes tier,
+  but JORN's r turns from negative to positive, so the low-confidence beetle count across sites
+  would read 1 of 2 sites in place of 0 of 2. Over 2017 to 2022, the rate on the 6 plots NEON kept
+  for 2023 was 1.087 times the rate on every plot sampled at JORN and 0.971 times at SRER, inside
+  the 0.8 to 1.25 band; outside it the Ground Beetle app adds the ratio to the 2023 note ("2023
+  plots: 0.53x the old rate"), at BARR, MOAB, ORNL, PUUM and RMNP, where the Atlas tests no beetle
+  series. Both series keep 2023.
 - **Holds.** No measure is held as not ready now. The `not_ready` state, its colour and its legend
   key stay for a future hold, and the contract test keeps that path tested with a hold the test makes.
 
@@ -410,7 +427,9 @@ with its own setting's window.
 - **Not ready and none.** A link whose yearly number is not ready is listed and nothing is counted.
   A row that states no weather driver is outside every count and has its own line.
 
-Measured on the build of the climate layer 2026-12-3 (the phase B value in brackets where it moved):
+Measured on the family promoted on 2026-12-06 with the ground beetle feed (the CI runner's build,
+run 47714264505). A value in brackets is the one before it, where it moved: on the build of the
+climate layer 2026-12-3 for ground beetles and the totals they enter, in phase B for the rest.
 
 - One link is tested. Green-up came earlier after a warmer pre-season at 22 of 24 sites with six or
   more years: exact one-sided sign test p = 301/2^24, about 0.00002, in a family of one; 22 of 24
@@ -427,13 +446,15 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
   [10 of 12]; green-up after a warmer pre-season 5 of 7; mosquitoes with a warmer June to August 5 of
   6; mosquitoes with rain in the stated season 26 of 34 [24 of 32]; birds 2 of 5; plant species with
   rain in the stated season 9 of 13 [6 of 10]; introduced cover in years with a wetter October to
-  March 0 of 1, at JORN [held].
-- Each site on its own: of the 107 expected main drivers with six or more year-pairs, 0 are
-  supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected. By chance
-  alone, with no link at any site, about 3 of these 107 would read suggestive and about 3 opposite.
-  Of the 27 stated with moderate or strong confidence, 8 read suggestive, where fewer than one would
-  by chance; of the 80 stated with low confidence, 14 do, where about 2 would (0.025 x 27 = 0.675 and
-  0.025 x 80 = 2, rounded as in the first sentence).
+  March 0 of 1, at JORN [held]; ground beetles in years with a wetter July to September 0 of 2, at
+  JORN and SRER [not ready].
+- Each site on its own: of the 109 [107] expected main drivers with six or more year-pairs, 0 are
+  supported, 22 suggestive, 87 [85] show no clear link and 0 run opposite to what was expected. By
+  chance alone, with no link at any site, about 3 of these 109 would read suggestive and about 3
+  opposite. Of the 27 stated with moderate or strong confidence, 8 read suggestive, where fewer than
+  one would by chance; of the 82 [80] stated with low confidence, 14 do, where about 2 would (0.025 x
+  27 = 0.675 and 0.025 x 82 = 2.05, rounded as in the first sentence). The two added are the ground
+  beetle leads at JORN and SRER, both no clear link.
   None can read supported: that needs ten or more year-pairs and an expectation stated with moderate
   or strong confidence, and all 16 of these with ten or more year-pairs were stated with low
   confidence.
@@ -443,7 +464,7 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
 
 `data/cascade_meta.rds` holds, for every tested link, the same count with the years NEON sampled
 less left out: 2020, and 2020 with 2021. A site left with under six year-pairs does not vote in that
-count. For green-up the counts are 22 of 24 and 14 of 17 (seven sites fall under six year-pairs).
+count. For green-up the counts are 22 of 24 and 16 of 19 (five sites fall under six year-pairs).
 The file holds no pooled correlation and no p: r is never averaged between sites, and the build
 loads no meta-analysis package.
 
