@@ -104,10 +104,19 @@ The suite's climate layer moved from version 2026-12-1 to 2026-12-3 (`R/climate.
   survey month per site too, and the aquatic cards pass it.
 - **Low confidence caps the tier.** A lead stated with low confidence reads suggestive at most, and
   its card says why ("because the expectation was stated with low confidence"). The Atlas never
-  promotes it.
-- **The tally and its chance line.** All sites tallies every expected main driver with six or more
-  year-pairs by its result and prints beside the tally how many would read that way by chance alone
-  with no link at any site.
+  promotes it. With six or more year-pairs it is still tested at its site and counted in the tally,
+  and its card says so in one line: "Stated with low confidence: it is tested at this site and
+  counted in the All sites tally, but it can never read supported." Untested (too few years, not
+  ready or not measured), the line is "Stated with low confidence, so it can never read supported."
+  Across sites it does not vote (below).
+- **The tally and its two chance sentences.** All sites tallies every expected main driver with six
+  or more year-pairs by its result, low confidence included. Beside the tally, a first sentence says
+  how many would read suggestive and how many opposite by chance alone with no link at any site. A
+  second sentence, counted from the bundle by `cascade_tier_tally()`, says what supported needs (ten
+  or more year-pairs and an expectation stated with moderate or strong confidence) and how many leads
+  qualify, with the chance count for them; where none qualifies it says why instead: no record that
+  long yet, or every record that long stated with low confidence. The sentence changes when the
+  bundle stops bearing it out, so a count of 0 supported is not left to read as "no weather signal".
 - **Thin years on the scatter.** A year the app marks thin is drawn hollow on the One link scatter
   as well as on the timeline, with its own pin card, and stays out of the test (`link_thin_pairs`).
 - **Hurricane Maria.** The weather record at the Puerto Rico sites does not hold Hurricane Maria
@@ -335,9 +344,10 @@ with its own setting's window.
 - **Holds across sites** needs a corrected p under 0.05, most sites going the same way with the
   trend removed, and most NEON domains going the same way. Sites in one domain share weather years,
   so the domain count guards against counting one pattern many times.
-- **Low confidence.** Rows stated with low confidence are shown as counts under "Stated with low
-  confidence, not tested". Their sign-test p is in the pooled download only, in a column marked
-  exploratory.
+- **Low confidence.** Rows stated with low confidence do not vote: they are shown as counts under
+  "Stated with low confidence, not tested across sites", with no sign test across sites. Their
+  sign-test p is in the pooled download only, in a column marked exploratory. Each site's own test
+  still counts in the per-site tally.
 - **Not ready and none.** A link whose yearly number is not ready is listed and nothing is counted.
   A row that states no weather driver is outside every count and has its own line.
 
@@ -354,15 +364,17 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
   version 2026-12-3 states both with low confidence there, so they are counted below.] The SRER
   small-mammal card still reads the Small Mammal app's number: July to September rain the year
   before, r = +0.73 over 8 year-pairs, p = 0.046, suggestive, now stated with low confidence.
-- Counted, not tested, at low confidence: small mammals after rain in the stated season 12 of 14
+- Counted across sites with no sign test, at low confidence: small mammals after rain in the stated season 12 of 14
   [10 of 12]; green-up after a warmer pre-season 5 of 7; mosquitoes with a warmer June to August 5 of
   6; mosquitoes with rain in the stated season 26 of 34 [24 of 32]; birds 2 of 5; plant species with
   rain in the stated season 9 of 13 [6 of 10]; introduced cover in years with a wetter October to
   March 0 of 1, at JORN [held].
 - Each site on its own: of the 107 expected main drivers with six or more year-pairs, 0 are
   supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected. By chance
-  alone, with no link at any site, about 3 would read suggestive and about 3 opposite. None could read
-  supported: every lead with ten or more year-pairs is stated with low confidence.
+  alone, with no link at any site, about 3 of these 107 would read suggestive and about 3 opposite.
+  None can read supported: that needs ten or more year-pairs and an expectation stated with moderate
+  or strong confidence, and all 16 of these with ten or more year-pairs were stated with low
+  confidence.
 - No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species,
   43 for introduced plant cover [42], 44 for ground beetles, 2 for mosquitoes, 41 for birds and 32
   for tree growth.

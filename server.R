@@ -997,14 +997,14 @@ server <- function(input, output, session) {
       block("Counted, not tested", nl$counted, "Three or four sites with six years: a count and no p."),
       block("Named by site", nl$named, "The stated link, then the one or two sites with six years, each with its own result."),
       block("Waiting for six years", nl$waiting, "The stated link. No site has six years yet."),
-      block("Stated with low confidence, not tested", nl$low,
-            "A count of sites only. These rows enter no tested verdict."),
+      block("Stated with low confidence, not tested across sites", nl$low,
+            "A count of sites only, with no sign test across sites. Each site's own test still counts in the tally below."),
       block("Not ready", nl$not_ready, "The stated link. Nothing is counted: the yearly number is not yet the measure the row is written for, or the month it is taken in is not stated, so the weather window cannot be shown to come first."),
       block("Shown as context, not tested", nl$context, "The suite table marks these measures not testable in this release. They enter no count."),
       div(class = "net-block",
         tags$h4(class = "net-h", "Each site on its own"),
         p(class = "net-tally-line", TIER_TALLY$tally),
-        p(class = "net-chance-line", TIER_TALLY$chance)),
+        p(class = "net-chance-line", cascade_tally_chance_text(TIER_TALLY))),
       div(class = "net-block",
         tags$h4(class = "net-h", "Every measure"),
         tags$table(class = "inspect-tbl net-tbl stack-tbl",
@@ -1337,7 +1337,7 @@ server <- function(input, output, session) {
         gloss("The shuffle test", "With six or more, the yearly numbers are shuffled among their years 2,000 times. p is the share of shuffles whose correlation is at least as large as the one observed, counting the observed order as one of them, so p is never zero."),
         gloss("No clear link", "p is 0.05 or more. The sign of r still says which way the record leans, and that sign is the site's one vote across sites."),
         gloss("Suggestive, not settled", "p is under 0.05 in the stated direction. With this many sites, a p near 0.05 at one of them is expected by chance."),
-        gloss("Supported at this site", "Only an expected main driver can reach it: ten or more year-pairs, p under 0.01, a 95% interval clear of zero, and the same direction with the trend removed from both series."),
+        gloss("Supported at this site", "Only an expected main driver stated with moderate or strong confidence can reach it: ten or more year-pairs, p under 0.01, a 95% interval clear of zero, and the same direction with the trend removed from both series. A lead stated with low confidence can never read supported, though with six or more year-pairs it is tested and counted in the All sites tally like any other."),
         gloss("Opposite to expected", "p is under 0.05 and the direction is the reverse of the stated one."),
         gloss("Not tested in this release", "The suite table marks the measure not testable for now (tree growth). Its stated driver and the years on file are shown; no r is read and it enters no count."),
         gloss("By chance", "Each site's test is its own, so across many sites some results reach suggestive by chance alone. Beside the count of results by tier, the All sites tab gives how many would reach each tier if no site had any link."),
@@ -1350,7 +1350,7 @@ server <- function(input, output, session) {
           tags$li("A site votes only where the link is its setting's expected main driver, stated with moderate or strong confidence, on a yearly number that is ready to read, with a window that ends before or in the month the response is usually measured."),
           tags$li("Five or more voting sites: an exact one-sided sign test, corrected (Holm) for every link tested this way. Three or four: the count only. One or two: the sites by name."),
           tags$li("A link holds across sites only with a corrected p under 0.05, most sites going the same way with the trend removed, and most NEON domains going the same way. Sites in one domain share weather years, so the domain count guards against counting one pattern many times."),
-          tags$li("Rows stated with low confidence are shown as counts and are not tested. Their sign-test p values are in the pooled download only, marked exploratory.")),
+          tags$li("Rows stated with low confidence are shown as counts, with no sign test across sites. Their sign-test p values are in the pooled download only, marked exploratory. Each site's own test still counts in the All sites tally.")),
         if (nrow(tested)) p(sprintf("In this snapshot %s tested this way: %s.",
           if (nrow(tested) == 1L) "one link is" else sprintf("%s links are", cascade_num_word(nrow(tested))),
           paste(vapply(seq_len(nrow(tested)), function(i) sprintf("%s at %d of %d sites", tolower(tested$phrase[i]), tested$went[i], tested$sites_voting[i]), character(1)), collapse = "; "))),
@@ -1481,7 +1481,7 @@ server <- function(input, output, session) {
     content = function(file) {
       hdr <- c("# NEON Cross-Product Response Atlas · every site: the weather drivers stated for each yearly measure, and what the record shows.",
                LINK_EXPORT_NOTE, R_NOT_COMPARABLE,
-               sprintf("# %s", TIER_TALLY$tally), sprintf("# %s", TIER_TALLY$chance))
+               sprintf("# %s", TIER_TALLY$tally), sprintf("# %s", cascade_tally_chance_text(TIER_TALLY)))
       writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(SUITE_LINKS, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
@@ -1504,7 +1504,7 @@ server <- function(input, output, session) {
       hdr <- c(
         "# NEON Cross-Product Response Atlas · the count across sites: one row per stated link (measure, kind of driver, direction, timing) and class.",
         "# One vote per site: did r go the stated way. went / sites_voting is the count. p_sign = exact one-sided sign test, only for a link with five or more voting sites; p_holm = corrected across the family_size links tested this way.",
-        "# p_exploratory: the same sign test for rows stated with low confidence. EXPLORATORY ONLY: these rows enter no tested verdict and the page does not print this p.",
+        "# p_exploratory: the same sign test for rows stated with low confidence. EXPLORATORY ONLY: these rows enter no verdict across sites and the page does not print this p. Each site's own test still counts in the per-site tally.",
         "# went_detrended and domains_went are counts beside the verdict and carry no p. The went_without_ columns repeat the count with those response years left out (NEON sampled less in 2020 and 2021); a site left with under six year-pairs does not vote.",
         sprintf("# %s", PRIOR_TABLE_STATUS),
         R_NOT_COMPARABLE)

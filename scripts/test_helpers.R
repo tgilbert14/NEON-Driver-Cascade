@@ -2754,6 +2754,23 @@ check(all(grepl("^Expected main driver: ", cards$driver_line[card_tier != "none"
                   !card_tier %in% c("none", "not_tested") & lead_suite$confidence %in% "low" &
                     test_responses$testable[match(cards$response, test_responses$response)]),
       "cards say 'Expected main driver' or 'No weather driver is stated', never drives, causes or explains")
+# A low-confidence lead with a result was tested at its site and is counted in the
+# All sites tally; its card says so, and that it can never read supported. Without
+# a result it says only the second half. The strings are written out here, not
+# read from the helper, and every tested low-confidence card is one lead the tally
+# counts (the tally's own test is below).
+low_card <- nzchar(cards$confidence_line)
+low_tested <- low_card & card_tier %in% result_tiers
+low_tally_leads <- sum(suite$role == "lead" & suite$tier %in% result_tiers & suite$confidence %in% "low")
+check(all(cards$confidence_line[low_tested] ==
+            "Stated with low confidence: it is tested at this site and counted in the All sites tally, but it can never read supported.") &&
+        all(cards$confidence_line[low_card & !low_tested] == "Stated with low confidence, so it can never read supported.") &&
+        sum(low_tested) == low_tally_leads &&
+        !any(card_tier[low_card] == "supported") &&
+        !any(grepl("tested verdict", cards$confidence_line, fixed = TRUE)),
+      "a low-confidence card with a result says it is tested and counted in the tally but can never read supported",
+      sprintf("%d low-confidence cards, %d with a result (%d low-confidence leads in the tally)",
+              sum(low_card), sum(low_tested), low_tally_leads))
 
 check_cols(link_pairs, c("site", "response", "role", "driver", "lag", "year", "response_year", "x", "y",
                          "words"), "year-pair schema")
@@ -2875,32 +2892,71 @@ tally_fixture <- data.frame(
   confidence = c("strong", "low", "moderate", "moderate", "strong", "moderate", "moderate", "moderate"),
   stringsAsFactors = FALSE)
 tt <- cascade_tier_tally(tally_fixture)
-tt_big <- cascade_tier_tally(data.frame(role = "lead", tier = "no_clear_link", n = rep(10L, 120L),
-                                        confidence = "moderate", stringsAsFactors = FALSE))
-# 107 leads, none with ten pairs stated with moderate or strong confidence (the
-# December 2026 snapshot's shape): 0.025 x 107 = 2.675, about 3, and none can be supported.
-tt_none <- cascade_tier_tally(data.frame(role = "lead", tier = rep(c("suggestive", "no_clear_link"), c(22L, 85L)),
-                                         n = rep(c(8L, 10L), c(91L, 16L)),
-                                         confidence = rep(c("moderate", "low"), c(91L, 16L)),
-                                         stringsAsFactors = FALSE))
-check(tt$leads == 5L && tt$leads_ten == 3L && tt$supported == 1L && tt$suggestive == 2L &&
+tally_leads <- function(n, confidence, tier = "no_clear_link")
+  data.frame(role = "lead", tier = tier, n = n, confidence = confidence, stringsAsFactors = FALSE)
+tt_big <- cascade_tier_tally(tally_leads(rep(10L, 120L), "moderate"))
+# 400 leads that could all be supported: 0.025 x 400 = 10 and 0.005 x 400 = 2.
+tt_400 <- cascade_tier_tally(tally_leads(rep(10L, 400L), "strong"))
+# 107 leads, 16 of them with ten or more pairs and every one of those stated with
+# low confidence (the December 2026 snapshot's shape): 0.025 x 107 = 2.675, about
+# 3, and none can be supported, for that reason.
+none_fixture <- data.frame(role = "lead", tier = rep(c("suggestive", "no_clear_link"), c(22L, 85L)),
+                           n = rep(c(8L, 10L), c(91L, 16L)),
+                           confidence = rep(c("moderate", "low"), c(91L, 16L)),
+                           stringsAsFactors = FALSE)
+tt_none <- cascade_tier_tally(none_fixture)
+# The conditional: one of the sixteen restated with moderate confidence, the
+# record the second sentence names stops being true and the sentence changes.
+flip_fixture <- none_fixture; flip_fixture$confidence[92L] <- "moderate"
+tt_flip <- cascade_tier_tally(flip_fixture)
+# No record of ten years at all, one such record (low), and no lead with a result.
+tt_short <- cascade_tier_tally(tally_leads(rep(8L, 30L), "moderate"))
+tt_one <- cascade_tier_tally(tally_leads(c(rep(8L, 29L), 12L), rep(c("moderate", "low"), c(29L, 1L))))
+tt_empty <- cascade_tier_tally(tally_leads(7L, "moderate", tier = "too_few"))
+supported_needs <- "ten or more year-pairs and an expectation stated with moderate or strong confidence"
+all_chance <- unlist(lapply(list(tt, tt_big, tt_400, tt_none, tt_flip, tt_short, tt_one),
+                            function(x) c(x$chance, x$supported_line)))
+check(tt$leads == 5L && tt$leads_ten == 3L && tt$leads_ten_any == 3L && tt$supported == 1L && tt$suggestive == 2L &&
         tt$no_clear_link == 1L && tt$opposite == 1L &&
         same_num(tt$expected_suggestive, 0.125, 0) && same_num(tt$expected_supported, 0.015, 0) &&
         identical(tt$tally, paste("Of the 5 expected main drivers with six or more year-pairs at their site,",
                                   "1 is supported, 2 suggestive, 1 shows no clear link and 1 runs opposite to what was expected.")) &&
         identical(tt$chance, paste("By chance alone, with no link at any site, fewer than one of these 5 would read",
-                                   "suggestive or supported and fewer than one opposite, and fewer than one of the 3 that",
-                                   "could be supported (ten or more year-pairs, stated with moderate or strong confidence)",
-                                   "would read supported.")) &&
-        grepl("about 3 of these 120 would read suggestive or supported and about 3 opposite", tt_big$chance, fixed = TRUE) &&
-        !grepl("\\bp\\b", tt_big$chance) &&
-        tt_none$leads_ten == 0L &&
+                                   "suggestive or supported and fewer than one opposite.")) &&
+        identical(tt$supported_line, paste0("Supported needs ", supported_needs, "; 3 of these 5 qualify, and by chance",
+                                            " alone fewer than one would read supported.")) &&
+        identical(tt_big$chance, paste("By chance alone, with no link at any site, about 3 of these 120 would read",
+                                       "suggestive or supported and about 3 opposite.")) &&
+        identical(tt_big$supported_line, paste0("Supported needs ", supported_needs, "; 120 of these 120 qualify, and",
+                                                " by chance alone fewer than one would read supported.")) &&
+        identical(tt_400$chance, paste("By chance alone, with no link at any site, about 10 of these 400 would read",
+                                       "suggestive or supported and about 10 opposite.")) &&
+        identical(tt_400$supported_line, paste0("Supported needs ", supported_needs, "; 400 of these 400 qualify, and",
+                                                " by chance alone about 2 would read supported.")) &&
+        !any(grepl("\\bp\\b|\\b(drives|causes|explains)\\b", all_chance, ignore.case = TRUE)) &&
+        !any(grepl(intToUtf8(8212L), all_chance, fixed = TRUE)),
+      "the chance sentences give 2.5% each way and 0.5% of the leads that could be supported, rounded (hand fixture)")
+check(tt_none$leads == 107L && tt_none$leads_ten == 0L && tt_none$leads_ten_any == 16L &&
         identical(tt_none$tally, paste("Of the 107 expected main drivers with six or more year-pairs at their site,",
                                        "0 are supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected.")) &&
         identical(tt_none$chance, paste("By chance alone, with no link at any site, about 3 of these 107 would read",
-                                        "suggestive and about 3 opposite; none could read supported, which needs ten or",
-                                        "more year-pairs stated with moderate or strong confidence.")),
-      "the tally of per-site results prints beside it what chance alone would give (hand fixture)")
+                                        "suggestive and about 3 opposite.")) &&
+        identical(tt_none$supported_line, paste0("None can read supported: that needs ", supported_needs, ", and all 16",
+                                                 " of these with ten or more year-pairs were stated with low confidence.")) &&
+        identical(cascade_tally_chance_text(tt_none), paste(tt_none$chance, tt_none$supported_line)) &&
+        tt_flip$leads_ten == 1L &&
+        identical(tt_flip$chance, paste("By chance alone, with no link at any site, about 3 of these 107 would read",
+                                        "suggestive or supported and about 3 opposite.")) &&
+        identical(tt_flip$supported_line, paste0("Supported needs ", supported_needs, "; 1 of these 107 qualifies, and",
+                                                 " by chance alone fewer than one would read supported.")) &&
+        !grepl("low confidence", tt_flip$supported_line, fixed = TRUE) &&
+        identical(tt_short$supported_line,
+                  "None can read supported yet: that needs ten or more year-pairs, and none of these has that many.") &&
+        identical(tt_one$supported_line, paste0("None can read supported: that needs ", supported_needs, ", and the one",
+                                                " of these with ten or more year-pairs was stated with low confidence.")) &&
+        tt_empty$leads == 0L && identical(tt_empty$chance, "") && identical(tt_empty$supported_line, "") &&
+        identical(cascade_tally_chance_text(tt_empty), ""),
+      "why none is supported is counted, not written in: the sentence names the low-confidence records only while every record of ten or more is one (hand fixture)")
 
 # The aquatic context: each card is the one the product app shows, recomputed here
 # with the layer's own calls from aquatic_long (thin years left out; My Little Inverts
@@ -3038,6 +3094,35 @@ check(bundle_tt$leads == nrow(grid_result) &&
       sprintf("%d leads: %d supported, %d suggestive, %d no clear link, %d opposite; by chance about %.1f and %.2f",
               bundle_tt$leads, bundle_tt$supported, bundle_tt$suggestive, bundle_tt$no_clear_link,
               bundle_tt$opposite, bundle_tt$expected_suggestive, bundle_tt$expected_supported))
+# The two sentences beside it, recounted from the grid: the chance count rounded
+# from 2.5% of the leads, and the reason none can be supported only while the
+# grid bears it out (records of ten or more exist and every one is low confidence).
+# Every lead in the tally states its confidence, so "moderate or strong" is exact.
+grid_long <- grid_result$n >= 10L
+grid_k10 <- sum(grid_long & grid_result$confidence %in% c("moderate", "strong"))
+about_n <- function(x) if (x < 1) "fewer than one" else sprintf("about %d", as.integer(round(x)))
+expect_supported_line <- if (!nrow(grid_result)) {
+  ""
+} else if (grid_k10 > 0L) {
+  sprintf("Supported needs ten or more year-pairs and an expectation stated with moderate or strong confidence; %d of these %d %s, and by chance alone %s would read supported.",
+          grid_k10, nrow(grid_result), if (grid_k10 == 1L) "qualifies" else "qualify", about_n(0.005 * grid_k10))
+} else if (any(grid_long)) {
+  sprintf("None can read supported: that needs ten or more year-pairs and an expectation stated with moderate or strong confidence, and %s with ten or more year-pairs %s stated with low confidence.",
+          if (sum(grid_long) == 1L) "the one of these" else sprintf("all %d of these", sum(grid_long)),
+          if (sum(grid_long) == 1L) "was" else "were")
+} else {
+  "None can read supported yet: that needs ten or more year-pairs, and none of these has that many."
+}
+check(all(grid_result$confidence %in% c("low", "moderate", "strong")) &&
+        bundle_tt$leads_ten == grid_k10 && bundle_tt$leads_ten_any == sum(grid_long) &&
+        identical(bundle_tt$chance, if (!nrow(grid_result)) "" else
+          sprintf("By chance alone, with no link at any site, %s of these %d would read %s and %s opposite.",
+                  about_n(0.025 * nrow(grid_result)), nrow(grid_result),
+                  if (grid_k10 > 0L) "suggestive or supported" else "suggestive", about_n(0.025 * nrow(grid_result)))) &&
+        identical(bundle_tt$supported_line, expect_supported_line) &&
+        (grid_k10 > 0L || bundle_tt$supported == 0L),
+      "beside the tally: what chance alone would give, then why none can read supported, recounted from the grid",
+      bundle_tt$supported_line)
 
 catalog <- search$link_catalog
 check_cols(catalog, c("link_id", "unit", "class", "display", "response", "measure", "kind", "expected",

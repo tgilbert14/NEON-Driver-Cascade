@@ -388,23 +388,26 @@ shiny::testServer(server, {
               few$site[1L], few$response[1L], few$n[1L]))
 
   # The network view. Only a tested link prints a p, with its family size. Rows
-  # stated with low confidence are counted and carry no p anywhere on the page.
+  # stated with low confidence are counted across sites with no sign test and
+  # carry no p anywhere on the page; each site's own test still counts in the
+  # per-site tally, and the block says so rather than that they enter no verdict.
   net_html <- html_of(output[["networkPanel"]])
   net_parts <- strsplit(net_html, '<div class="net-block">', fixed = TRUE)[[1]]
   net_head <- gsub("<[^>]+>", " ", net_parts[1L])
   net_blocks <- gsub("<[^>]+>", " ", net_parts[-1L])
-  low_block <- net_blocks[grepl("Stated with low confidence, not tested", net_blocks, fixed = TRUE)]
+  low_head <- "Stated with low confidence, not tested across sites"
+  low_block <- net_blocks[grepl(low_head, net_blocks, fixed = TRUE)]
   n_low <- sum(POOLED$class == "low_confidence")
   n_tested <- sum(POOLED$display == "tested")
   if (any(shows_number(net_blocks)) ||
       length(low_block) != as.integer(n_low > 0L) ||
-      (n_low > 0L && lengths(regmatches(net_parts[-1L][grepl("Stated with low confidence, not tested",
-                                                           net_blocks, fixed = TRUE)],
-                                        gregexpr("<li>", net_parts[-1L][grepl("Stated with low confidence, not tested",
-                                                                               net_blocks, fixed = TRUE)],
+      (n_low > 0L && lengths(regmatches(net_parts[-1L][grepl(low_head, net_blocks, fixed = TRUE)],
+                                        gregexpr("<li>", net_parts[-1L][grepl(low_head, net_blocks, fixed = TRUE)],
                                                  fixed = TRUE))) != n_low) ||
-      (n_low > 0L && !grepl("These rows enter no tested verdict", low_block, fixed = TRUE)))
-    stop("the network view prints a p for a link that is not tested, or drops a low-confidence row",
+      (n_low > 0L && (!grepl("A count of sites only, with no sign test across sites.", low_block, fixed = TRUE) ||
+                        !grepl("own test still counts in the tally below.", low_block, fixed = TRUE))) ||
+      grepl("tested verdict", gsub("<[^>]+>", " ", net_html), fixed = TRUE))
+    stop("the network view prints a p for a link that is not tested, drops a low-confidence row, or says a low-confidence row enters no verdict",
          call. = FALSE)
   if (n_tested > 0L &&
       (!shows_number(net_head) ||
@@ -417,13 +420,16 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] network view: %d tested with a p and the family size; %d low-confidence rows counted, no p\n",
               n_tested, n_low))
 
-  # Beside the network's per-site tally: how many would come out that way by chance.
+  # Beside the network's per-site tally, two sentences: how many would come out
+  # that way by chance, and how many could read supported or why none can.
   tally_block <- net_blocks[grepl("Each site on its own", net_blocks, fixed = TRUE)]
   if (length(tally_block) != 1L || !grepl(TIER_TALLY$tally, tally_block, fixed = TRUE) ||
-      !grepl(TIER_TALLY$chance, tally_block, fixed = TRUE) || !grepl("By chance alone", tally_block, fixed = TRUE))
-    stop("the network view lost the per-site tally or the chance line beside it", call. = FALSE)
-  cat(sprintf("[PASS] network view: the tally (%d leads, %d suggestive) prints its chance line beside it\n",
-              TIER_TALLY$leads, TIER_TALLY$suggestive))
+      !nzchar(TIER_TALLY$chance) || !nzchar(TIER_TALLY$supported_line) ||
+      !grepl(TIER_TALLY$chance, tally_block, fixed = TRUE) || !grepl("By chance alone", tally_block, fixed = TRUE) ||
+      !grepl(TIER_TALLY$supported_line, tally_block, fixed = TRUE))
+    stop("the network view lost the per-site tally or one of the two chance sentences beside it", call. = FALSE)
+  cat(sprintf("[PASS] network view: the tally (%d leads, %d suggestive) prints both chance sentences beside it: %s %s\n",
+              TIER_TALLY$leads, TIER_TALLY$suggestive, TIER_TALLY$chance, TIER_TALLY$supported_line))
 
   # The all-sites grid: five kinds of empty cell, and a cell's tooltip carries r
   # only where six or more year-pairs exist.
@@ -497,12 +503,15 @@ shiny::testServer(server, {
     "The pre-season window ends in the month green-up usually falls at the site",
     "computed in the Atlas",
     "It cannot show that weather sets any of these numbers.",
-    "Rows stated with low confidence are shown as counts and are not tested.",
+    "Rows stated with low confidence are shown as counts, with no sign test across sites.",
+    "own test still counts in the All sites tally.",
+    "Only an expected main driver stated with moderate or strong confidence can reach it",
+    "A lead stated with low confidence can never read supported, though with six or more year-pairs it is tested and counted in the All sites tally like any other.",
     "Tree growth is shown as context and not tested in this release.",
     "the weather record at the Puerto Rico sites does not hold Hurricane Maria in September 2017",
     "is a water-year number (October to September, named by the year it ends in)")
   about_missing <- about_required[!vapply(about_required, grepl, logical(1), x = about_text, fixed = TRUE)]
-  if (length(about_missing) || causal_word(about_text) ||
+  if (length(about_missing) || causal_word(about_text) || grepl("tested verdict", about_text, fixed = TRUE) ||
       lengths(regmatches(about_text, gregexpr("15 of 18", about_text, fixed = TRUE))) != 1L)
     stop(sprintf("About tab omitted or repeated required sentence(s): %s",
                  paste(about_missing, collapse = " | ")), call. = FALSE)
@@ -534,6 +543,9 @@ shiny::testServer(server, {
   if (!all(c("p_sign", "p_holm", "family_size", "p_exploratory", "went_without_2020",
              "voting_without_2020", "went_without_2020_2021") %in% names(pooled_export$table)) ||
       !any(grepl("EXPLORATORY ONLY", pooled_export$lines, fixed = TRUE)) ||
+      any(grepl("tested verdict", pooled_export$lines, fixed = TRUE)) ||
+      !any(exports$dlSuite$lines == sprintf("# %s", TIER_TALLY$tally)) ||
+      !any(exports$dlSuite$lines == sprintf("# %s", cascade_tally_chance_text(TIER_TALLY))) ||
       !all(c("site", "response", "role", "driver", "lag", "tier", "n", "r", "p", "p_adj", "lo", "hi",
              "r_detrended", "years") %in% names(exports$dlSuite$table)) ||
       any(c("from", "to", "biome", "biome_class") %in%
@@ -541,7 +553,7 @@ shiny::testServer(server, {
       (nrow(tested_export) > 0L && anyNA(tested_export$went_without_2020)) ||
       !all(vapply(exports[c("dlLinks", "dlSuite", "dlPooled", "dlPairs")], function(e)
         any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
-    stop("an export lost its stated-link columns, its exploratory label or its within-site note",
+    stop("an export lost its stated-link columns, its exploratory label, its tally sentences or its within-site note",
          call. = FALSE)
   report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
   if (!any(grepl("^# Climate setting: ", report_lines)) ||

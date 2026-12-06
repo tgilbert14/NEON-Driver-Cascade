@@ -508,7 +508,7 @@ cascade_site_stated_links <- function(clim, site, ann_site, domain = NA_characte
       setting_line = cl$setting %||% st$fact, driver_line = driver_line,
       caveat_line = caveat_line,
       confidence_line = if (identical(conf, "low") && !tier %in% c("none", "not_tested") && testable_here)
-        "Stated with low confidence, so it is not counted in any tested verdict." else "",
+        cascade_low_confidence_line(tier) else "",
       note_line = paste(notes[nzchar(notes)], collapse = " "),
       stringsAsFactors = FALSE)
   }
@@ -953,18 +953,36 @@ cascade_network_lines <- function(pooled, summary, companion = NULL) {
 # with low confidence keeps the tier the layer gave it, capped at suggestive.
 CASCADE_CHANCE_SUGGESTIVE <- 0.025
 CASCADE_CHANCE_SUPPORTED <- 0.005
+# The results the tally counts: a lead with one of these tiers was tested at its site.
+CASCADE_TALLY_TIERS <- c("supported", "suggestive", "no_clear_link", "opposite")
+
+# The card's one line for a lead stated with low confidence. Tested (six or more
+# year-pairs on a ready, measured response), it is counted in the All sites tally
+# like any other lead; tested or not, the layer never lets it read supported
+# (climate_evidence_tier()).
+cascade_low_confidence_line <- function(tier) {
+  if (tier %in% CASCADE_TALLY_TIERS)
+    "Stated with low confidence: it is tested at this site and counted in the All sites tally, but it can never read supported."
+  else "Stated with low confidence, so it can never read supported."
+}
+
 cascade_tier_tally <- function(links) {
-  lead <- links[links$role == "lead" &
-                  links$tier %in% c("supported", "suggestive", "no_clear_link", "opposite"), , drop = FALSE]
+  lead <- links[links$role == "lead" & links$tier %in% CASCADE_TALLY_TIERS, , drop = FALSE]
   k <- nrow(lead)
   # Only a lead with ten or more year-pairs that was not stated with low
-  # confidence can be supported, so the chance count for supported reads those.
-  k10 <- sum(lead$n >= 10L & !lead$confidence %in% "low", na.rm = TRUE)
+  # confidence can be supported (climate_evidence_tier()), so the chance count
+  # for supported reads those, and where none qualifies the second sentence says
+  # why: no record that long yet, or every record that long stated with low
+  # confidence. Both are counted here from the links, never written in.
+  long <- !is.na(lead$n) & lead$n >= 10L
+  n10 <- sum(long)
+  k10 <- sum(long & !lead$confidence %in% "low")
   n_of <- function(tier) sum(lead$tier == tier)
   about <- function(x) if (x < 1) "fewer than one" else sprintf("about %d", as.integer(round(x)))
   e05 <- CASCADE_CHANCE_SUGGESTIVE * k; e01 <- CASCADE_CHANCE_SUPPORTED * k10
   list(
-    leads = k, leads_ten = k10, supported = n_of("supported"), suggestive = n_of("suggestive"),
+    leads = k, leads_ten = k10, leads_ten_any = n10,
+    supported = n_of("supported"), suggestive = n_of("suggestive"),
     no_clear_link = n_of("no_clear_link"), opposite = n_of("opposite"),
     expected_suggestive = e05, expected_opposite = e05, expected_supported = e01,
     tally = sprintf("Of the %d expected main %s with six or more year-pairs at %s site, %d %s supported, %d suggestive, %d %s no clear link and %d %s opposite to what was expected.",
@@ -973,13 +991,22 @@ cascade_tier_tally <- function(links) {
                     n_of("suggestive"), n_of("no_clear_link"),
                     if (n_of("no_clear_link") == 1L) "shows" else "show",
                     n_of("opposite"), if (n_of("opposite") == 1L) "runs" else "run"),
-    # One line. Where no lead could be supported, it says so instead of a count of zero.
-    chance = if (k10 > 0L)
-      sprintf("By chance alone, with no link at any site, %s of these %d would read suggestive or supported and %s opposite, and %s of the %d that could be supported (ten or more year-pairs, stated with moderate or strong confidence) would read supported.",
-              about(e05), k, about(e05), about(e01), k10)
-    else sprintf("By chance alone, with no link at any site, %s of these %d would read suggestive and %s opposite; none could read supported, which needs ten or more year-pairs stated with moderate or strong confidence.",
-                 about(e05), k, about(e05)))
+    # Two sentences beside the tally: what chance alone would give, then what
+    # supported needs and how many could reach it, or why none can.
+    chance = if (k == 0L) "" else
+      sprintf("By chance alone, with no link at any site, %s of these %d would read %s and %s opposite.",
+              about(e05), k, if (k10 > 0L) "suggestive or supported" else "suggestive", about(e05)),
+    supported_line = if (k == 0L) "" else if (k10 > 0L)
+      sprintf("Supported needs ten or more year-pairs and an expectation stated with moderate or strong confidence; %d of these %d %s, and by chance alone %s would read supported.",
+              k10, k, if (k10 == 1L) "qualifies" else "qualify", about(e01))
+    else if (n10 > 0L)
+      sprintf("None can read supported: that needs ten or more year-pairs and an expectation stated with moderate or strong confidence, and %s with ten or more year-pairs %s stated with low confidence.",
+              if (n10 == 1L) "the one of these" else sprintf("all %d of these", n10), if (n10 == 1L) "was" else "were")
+    else "None can read supported yet: that needs ten or more year-pairs, and none of these has that many.")
 }
+
+# The chance sentences as one paragraph, for the page and the download header.
+cascade_tally_chance_text <- function(tt) paste(c(tt$chance, tt$supported_line)[nzchar(c(tt$chance, tt$supported_line))], collapse = " ")
 
 # which measurement layers have any data at a site
 layers_present <- function(ann_site, signals) {

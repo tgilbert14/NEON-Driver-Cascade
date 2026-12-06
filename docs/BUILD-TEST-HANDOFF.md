@@ -45,8 +45,8 @@ not touched.
 - **Changed: pages.** An eighth measure, tree growth, with its own empty state (glyph ○, its colour,
   "Five different kinds of empty cell" in the legend); thin years hollow on the scatter with their own
   pin cards and in the year picker; the Hurricane Maria line on the card, in the measures table and in
-  the grid tooltip; "Each site on its own" with the tally and its chance line in the network panel and
-  in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
+  the grid tooltip; "Each site on its own" with the tally and its two chance sentences in the network
+  panel and in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
   caveat, four cards, "by water year" or "by year"); About rewritten for nine products; footer DPIDs.
   No chart reads `session$clientData$output_<id>_width` raw, so the steadied `chart_width()` pattern
   was not needed.
@@ -75,8 +75,9 @@ not touched.
     pooled `not_ready` plant row (MOAB, ONAQ) is gone. Table edits that moved classes: SRER and JORN
     small mammals and mosquitoes, MOAB and ONAQ plant species, moderate to low.
   - Tally: 107 leads with six or more year-pairs, 0 supported, 22 suggestive, 85 no clear link, 0
-    opposite; chance line "about 3 … and about 3 opposite; none could read supported". All 16 leads
-    with ten or more year-pairs are low confidence, so the supported expectation has no base (k10 = 0).
+    opposite. All 16 leads with ten or more year-pairs are low confidence, so the supported
+    expectation has no base (k10 = 0); the two sentences beside the tally are under "Lead's
+    decisions" below.
   - Aquatic: 136 cards at 34 sites, 38 with a number; suggestive / no clear / too few / none:
     conductance 3/18/1/12, DOC 1/8/1/24, collection density 1/3/1/29, EPT share 0/4/1/29. A rebuild
     with the layer call each app makes matches every card (0 mismatches).
@@ -116,8 +117,12 @@ not touched.
     month turned the same-year plant-species rule true at JORN, MOAB, ONAQ, SOAP and TEAK and made
     JORN a new link named by site. Diff the eligibility columns over all sites, not only the held ones.
   - Under version 2026-12-3 the supported tier is empty by construction for this snapshot: every lead
-    with ten or more year-pairs is low confidence. The chance line says so rather than print "fewer
-    than one of 0".
+    with ten or more year-pairs is low confidence. A tally of "0 supported" reads as "no weather
+    signal" unless the page says why, so the second sentence beside the tally says it, counted from
+    the bundle, and changes when the bundle stops bearing it out.
+  - A card line written for the count across sites ("not counted in any tested verdict") was wrong on
+    the per-site card once a per-site tally existed. When a new count is added, reread every sentence
+    that says what a row is or is not counted in.
   - A Playwright element screenshot taller than the viewport drew the off-screen skip link over the
     aquatic picker; the live viewport did not. Read the live rect before filing an overlap.
 - **Evidence invalidated.** Phase B's tier counts, named links and low-confidence counts (entry
@@ -126,6 +131,36 @@ not touched.
 - **Artifacts.** None committed. The five-file family on this branch is `master`'s; the manifest
   checksums of `global.R`, `server.R`, `ui.R`, `www/cascade.css` and `R/cascade_helpers.R` are stale
   until CI regenerates them, so the boot integrity check and `ci.yml` fail at this head by design.
+  Observed on PR #89 (run 47618004929, head `209a1ed`): `rebuild-contracts` failed at its first step
+  on "Runtime deploy integrity check failed: checksum mismatch for global.R, ui.R, server.R,
+  R/cascade_helpers.R, www/cascade.css."; `phenology-v2-seal2-legacy-parity` was skipped (it needs
+  `rebuild-contracts`); Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1 synthetic
+  and Seal-2 acquire legacy passed. The Inverts authority job reads a fixed Inverts commit through
+  its own sparse surface, so the nine-row `SOURCE_LOCK` does not reach it.
+- **Lead's decisions (2026-12-05, on PR #89).** Accepted as built: rule (d) by each site's survey
+  month at every site; `regenerate-artifacts.yml` `current` reading `workflow_guard.R
+  approved-sources`; the kept winter row counted only in the lead's corrected p; the Maria line on
+  land cards only; aquatic years unclipped; `meta$survey_months` in the bundle. Later, not in this
+  pull request: the phenology and beetle feed switch with the stale beetle "waits for" text; tree
+  growth and the aquatic signals in the coverage gate with its results-changed section (phase C);
+  aquatic site names; the README screenshots (after promotion). Changed now, on this branch:
+  - The low-confidence card line said "Stated with low confidence, so it is not counted in any
+    tested verdict.", which the tally contradicts. A card with a result now reads "Stated with low
+    confidence: it is tested at this site and counted in the All sites tally, but it can never read
+    supported."; one without a result (too few years, not ready, not measured) reads "Stated with
+    low confidence, so it can never read supported." The network block is now "Stated with low
+    confidence, not tested across sites" ("A count of sites only, with no sign test across sites.
+    Each site's own test still counts in the tally below."); the About gloss for supported names the
+    confidence condition; the About bullet, the pooled download header, README and METHODS agree.
+  - The chance line is two sentences, both counted by `cascade_tier_tally()`: "By chance alone, with
+    no link at any site, about 3 of these 107 would read suggestive and about 3 opposite." and "None
+    can read supported: that needs ten or more year-pairs and an expectation stated with moderate or
+    strong confidence, and all 16 of these with ten or more year-pairs were stated with low
+    confidence." The second becomes a count of the leads that qualify, with the chance count for
+    them, once any record of ten or more is stated with moderate or strong confidence, and "None can
+    read supported yet" when no record is that long. Hand fixtures test every branch and the
+    rounding; a recount from the grid tests the bundle's sentence; the smoke test reads both on the
+    page and in the suite-table download header, and fails on "tested verdict" anywhere on the page.
 - **Failure and cleanup.** The scratch app on port 7417 was stopped. Scratch builds ran outside the
   worktree; nothing was promoted.
 - **Residual risk.**
@@ -141,12 +176,15 @@ not touched.
   - `scripts/test_suite_synthesis.R` expects nine `byte_stale` rows and the nine new pins, so it fails
     at this head until the lead records them, and it encodes that judgement: if another `pin_state`
     is recorded, its expected counts change with it.
-- **Next action.** The lead dispatches `regenerate-artifacts.yml` on `drivers/2026-12-3` with
-  `siblings: current`, checks the SHA-256 receipt, promotes the five files of
-  `cascade-regenerated-current-<sha>` by a reviewed commit on the branch, records the nine pins in
-  `docs/driver-v2-compatibility.csv` (`current_driver_pin` from the promoted `meta$source_products`;
-  water and inverts `pin_state` from `not_ingested`), lets CI run, retakes the README screenshots and
-  merges; the merge to `master` is the deploy.
+- **Next action.** Once the seven app pull requests now in flight (ready-signal fixes, no feed
+  change) have merged, so the pins are taken once, the lead dispatches `regenerate-artifacts.yml` on
+  `drivers/2026-12-3` with `siblings: current`; then the receipt is checked, the five files of
+  `cascade-regenerated-current-<sha>` are promoted by a reviewed commit on the branch (explicit
+  paths), the nine pins are recorded in `docs/driver-v2-compatibility.csv` (`current_driver_pin` as
+  full SHAs from the promoted `meta$source_products`; all nine `pin_state` `byte_stale`, water and
+  inverts from `not_ingested`), CI runs, the README screenshots are retaken, and a person merges;
+  the merge to `master` is the deploy. The regenerated family will carry the sibling heads current
+  at dispatch, not the commits measured above, and its own report says what moved.
 
 ## 2026-12-05 [Claude]: Atlas rework, phase B: the yearly numbers of four products come from the apps' own feeds (branch `effort/2026-12`)
 
