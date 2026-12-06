@@ -690,6 +690,31 @@ shiny::testServer(server, {
                  paste(about_missing, collapse = " | ")), call. = FALSE)
   cat("[PASS] About names the retired 15 of 18 once and describes the pre-season window\n")
 
+  # The About tab names no hold the family does not contain. Each clause there that
+  # says something is held as not ready must name only measures the family's cards
+  # hold as not ready; a clause that names no measure needs at least one such card.
+  held_now <- unique(CARDS$response[CARDS$tier %in% "not_ready"])
+  hold_measures <- list(
+    "\\bplants?\\b" = c("plant_richness_m2", "plant_intro_pct"), "\\bbeetles?\\b" = "beetle_activity",
+    "\\bmammals?\\b" = "mammal_cpue", "\\bmosquito(es)?\\b" = "mosq_activity", "\\bbirds?\\b" = "bird_index",
+    "\\bgreen-up\\b" = "greenup_doy", "\\btrees?\\b" = "veg_dbh_increment")
+  about_tab_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", paste(
+    c(materialized$qcFlags$html, about_html, output[["codebook"]]$html), collapse = "\n")))
+  hold_clauses <- unlist(strsplit(unlist(strsplit(about_tab_text, "(?<=[.!?])\\s+", perl = TRUE)),
+                                  "[,;:]\\s+"))
+  hold_clauses <- hold_clauses[grepl("held as not ready", hold_clauses, fixed = TRUE)]
+  hold_false <- hold_clauses[vapply(hold_clauses, function(clause) {
+    named <- Filter(function(rx) grepl(rx, clause, ignore.case = TRUE, perl = TRUE), names(hold_measures))
+    if (!length(named)) return(!length(held_now))
+    !all(vapply(named, function(rx) any(hold_measures[[rx]] %in% held_now), logical(1)))
+  }, logical(1))]
+  if (length(hold_false))
+    stop(sprintf("About names a hold the family does not contain (cards held as not ready: %s): %s",
+                 if (length(held_now)) paste(held_now, collapse = ", ") else "none",
+                 paste(hold_false, collapse = " | ")), call. = FALSE)
+  cat(sprintf("[PASS] About names no hold the family does not contain: %d clause(s) name a hold; cards held as not ready: %s\n",
+              length(hold_clauses), if (length(held_now)) paste(held_now, collapse = ", ") else "none"))
+
   # Exports: every CSV handler writes a table that reads back with the rows of
   # the table it exports, so no handler still reads the old pairing shape.
   go(DEFAULT_SITE, "mammal_cpue")
