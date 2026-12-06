@@ -137,6 +137,10 @@ touched.
   8.0.0, data.table 1.18.6.1, plotly 4.12.1 and stringi 1.8.9 against the manifest's 0.11.0, 7.1.0,
   1.18.4, 4.12.0 and 1.8.7), as on `master`. The manifest keeps 73 packages at the same versions, no
   `neonUtilities`, no `terra`, and all 12 file checksums match the tree.
+- **CI after the promotion.** "Validate cascade build" run `47695805390` on `d8d33c0` passed all seven
+  jobs; in `rebuild-contracts` the committed artifacts reproduce exactly and the manifest semantically.
+  Run `47697830386` on `301e2ee` (the METHODS line) passed all seven. Before each push no run was
+  queued, waiting or in progress on the repository.
 - **Commands and environment:** macOS 27.2.1 arm64, R 4.5.2 (shiny 1.14.0), Node 24.20.0, Playwright
   1.62.1 (Chromium 151). Scratch stage: `build_cascade.R`, `build_search_index.R` and `cascade_meta.R`
   with `CASCADE_ROOT` at the nine pinned siblings, then the manifest checksums rewritten in the stage
