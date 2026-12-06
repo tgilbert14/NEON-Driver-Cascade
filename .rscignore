@@ -5,6 +5,8 @@ scripts/
 R/source_adapters.R
 R/climate.R
 data/climate.rds
+data/climate_aquatic.rds
+data/aquatic_settings.csv
 data/driver_priors.csv
 data/coverage-overrides.tsv
 README.md
