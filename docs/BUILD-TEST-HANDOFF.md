@@ -151,6 +151,10 @@ touched.
   tgilbert14/NEON-Driver-Cascade --ref layer/2026-12-4 -f siblings=pinned`, which reads the source lock
   of the family promoted above. Every data value must equal this family's; promote it the same way if
   its bytes differ, and a person merges.
+- **The pinned run.** Run `47699896603` (`siblings: pinned`, code `6234efc`) succeeded. Its receipt
+  checks out, and all five files (`data/cascade.rds`, `data/search_index.rds`, `data/cascade_meta.rds`,
+  `data/neon-cascade-codebook.csv`, `manifest.json`) have the same SHA-256 as the files committed
+  here, so nothing was promoted from it.
 
 ## 2026-12-06 [Claude]: the inspected year is cleared before the outputs (branch `fix/setter-priority`)
 
