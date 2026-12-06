@@ -163,9 +163,15 @@ server <- function(input, output, session) {
   }
 
   # ---- clickable scatter dots: the year being inspected on One link ----
+  # A new site or link clears the year before the outputs run (priority above
+  # 0): the year picker and the year detail read scatterYear() beside the site
+  # and the link, so cleared after them they would be invalidated again in the
+  # flush they had just run in. Shiny 1.14's browser refuses a whole flush that
+  # sends a value for an output in that state when the output was reported
+  # hidden in the same message (Water Chemistry on a phone, 2026-12-06).
   scatterYear <- reactiveVal(NULL)
-  observeEvent(input$site,     scatterYear(NULL), ignoreInit = TRUE)
-  observeEvent(input$linkPick, scatterYear(NULL), ignoreInit = TRUE)
+  observeEvent(input$site,     scatterYear(NULL), ignoreInit = TRUE, priority = 100)
+  observeEvent(input$linkPick, scatterYear(NULL), ignoreInit = TRUE, priority = 100)
   observeEvent(input$scatterYear, {
     y <- suppressWarnings(as.integer(round(as.numeric(input$scatterYear$year))))
     if (is.finite(y)) {

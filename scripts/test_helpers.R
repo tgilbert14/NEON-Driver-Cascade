@@ -3365,6 +3365,32 @@ check(!grepl("library\\s*\\(|requireNamespace\\s*\\(|metafor::|brms::|\\brma\\s*
                paste(global_source, server_source)) &&
         grepl("cascade_leave_out_counts(", meta_source, fixed = TRUE),
       "companion and runtime load no meta-analysis package: r is never averaged between sites")
+# 2026-12-06: a new site or link clears scatterYear() before the outputs run
+# (priority above 0). The year picker and the year detail read scatterYear()
+# beside input$site and input$linkPick; cleared after them, they were invalidated
+# again in the flush they had just run in, and Shiny 1.14's browser refuses a
+# flush that sends a value for such an output when it was reported hidden in the
+# same message (Water Chemistry on a phone).
+server_calls <- function(exprs, pred) {
+  hits <- list()
+  walk <- function(x) {
+    if (!is.call(x)) return(invisible())
+    if (pred(x)) hits[[length(hits) + 1L]] <<- x
+    for (i in seq_along(x)[-1L]) if (!identical(x[[i]], quote(expr = ))) walk(x[[i]])
+  }
+  for (x in exprs) walk(x)
+  hits
+}
+year_clears <- lapply(server_calls(parse("server.R", keep.source = FALSE), function(x)
+  identical(x[[1]], as.name("observeEvent"))), function(x) match.call(shiny::observeEvent, x))
+year_clears <- Filter(function(m) identical(m$handlerExpr, quote(scatterYear(NULL))), year_clears)
+year_clear_on <- vapply(year_clears, function(m) paste(deparse(m$eventExpr), collapse = ""), character(1))
+year_clear_priority <- vapply(year_clears, function(m)
+  if (is.numeric(m$priority) && length(m$priority) == 1L) m$priority else 0, numeric(1))
+check(length(year_clears) == 2L && setequal(year_clear_on, c("input$site", "input$linkPick")) &&
+        all(year_clear_priority > 0),
+      "a new site or link clears scatterYear() before the outputs run (priority above 0)",
+      paste(sprintf("%s at priority %s", year_clear_on, year_clear_priority), collapse = "; "))
 
 csv_codebook <- utils::read.csv("data/neon-cascade-codebook.csv", stringsAsFactors = FALSE,
                                 check.names = FALSE, encoding = "UTF-8")
