@@ -420,16 +420,18 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] network view: %d tested with a p and the family size; %d low-confidence rows counted, no p\n",
               n_tested, n_low))
 
-  # Beside the network's per-site tally, two sentences: how many would come out
-  # that way by chance, and how many could read supported or why none can.
+  # Beside the network's per-site tally, three sentences in this order: how many
+  # would come out that way by chance, the same split by stated confidence, and
+  # how many could read supported or why none can.
   tally_block <- net_blocks[grepl("Each site on its own", net_blocks, fixed = TRUE)]
   if (length(tally_block) != 1L || !grepl(TIER_TALLY$tally, tally_block, fixed = TRUE) ||
-      !nzchar(TIER_TALLY$chance) || !nzchar(TIER_TALLY$supported_line) ||
-      !grepl(TIER_TALLY$chance, tally_block, fixed = TRUE) || !grepl("By chance alone", tally_block, fixed = TRUE) ||
-      !grepl(TIER_TALLY$supported_line, tally_block, fixed = TRUE))
-    stop("the network view lost the per-site tally or one of the two chance sentences beside it", call. = FALSE)
-  cat(sprintf("[PASS] network view: the tally (%d leads, %d suggestive) prints both chance sentences beside it: %s %s\n",
-              TIER_TALLY$leads, TIER_TALLY$suggestive, TIER_TALLY$chance, TIER_TALLY$supported_line))
+      !nzchar(TIER_TALLY$chance) || !nzchar(TIER_TALLY$split_line) || !nzchar(TIER_TALLY$supported_line) ||
+      !grepl("By chance alone", tally_block, fixed = TRUE) ||
+      !grepl(paste(TIER_TALLY$chance, TIER_TALLY$split_line, TIER_TALLY$supported_line), tally_block, fixed = TRUE))
+    stop("the network view lost the per-site tally or one of the three sentences beside it, or their order", call. = FALSE)
+  cat(sprintf("[PASS] network view: the tally (%d leads, %d suggestive) prints its three sentences beside it: %s %s %s\n",
+              TIER_TALLY$leads, TIER_TALLY$suggestive, TIER_TALLY$chance, TIER_TALLY$split_line,
+              TIER_TALLY$supported_line))
 
   # The all-sites grid: five kinds of empty cell, and a cell's tooltip carries r
   # only where six or more year-pairs exist.

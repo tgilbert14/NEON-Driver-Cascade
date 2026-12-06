@@ -980,22 +980,45 @@ cascade_tier_tally <- function(links) {
   n_of <- function(tier) sum(lead$tier == tier)
   about <- function(x) if (x < 1) "fewer than one" else sprintf("about %d", as.integer(round(x)))
   e05 <- CASCADE_CHANCE_SUGGESTIVE * k; e01 <- CASCADE_CHANCE_SUPPORTED * k10
+  hit_word <- if (k10 > 0L) "suggestive or supported" else "suggestive"
+  # The same results split by the confidence the expectation was stated with,
+  # each group beside what chance alone would give it (2.5% of the group, the
+  # same rounding). A group with no lead drops its half of the sentence.
+  firm <- !lead$confidence %in% "low"
+  hit <- lead$tier %in% c("suggestive", "supported")
+  n_firm <- sum(firm); n_low <- sum(!firm)
+  hit_firm <- sum(firm & hit); hit_low <- sum(!firm & hit)
+  e_firm <- CASCADE_CHANCE_SUGGESTIVE * n_firm; e_low <- CASCADE_CHANCE_SUGGESTIVE * n_low
+  reads <- function(x) if (x == 1L) "reads" else "read"
+  half_firm <- if (n_firm > 0L)
+    sprintf("of the %d stated with moderate or strong confidence, %d %s %s, where %s would by chance",
+            n_firm, hit_firm, reads(hit_firm), hit_word, about(e_firm))
+  half_low <- if (n_low > 0L) {
+    if (n_firm > 0L) sprintf("of the %d stated with low confidence, %d %s, where %s would",
+                             n_low, hit_low, if (hit_low == 1L) "does" else "do", about(e_low))
+    else sprintf("of the %d stated with low confidence, %d %s suggestive, where %s would by chance",
+                 n_low, hit_low, reads(hit_low), about(e_low))
+  }
   list(
     leads = k, leads_ten = k10, leads_ten_any = n10,
     supported = n_of("supported"), suggestive = n_of("suggestive"),
     no_clear_link = n_of("no_clear_link"), opposite = n_of("opposite"),
     expected_suggestive = e05, expected_opposite = e05, expected_supported = e01,
+    leads_firm = n_firm, leads_low = n_low, suggestive_firm = hit_firm, suggestive_low = hit_low,
+    expected_firm = e_firm, expected_low = e_low,
     tally = sprintf("Of the %d expected main %s with six or more year-pairs at %s site, %d %s supported, %d suggestive, %d %s no clear link and %d %s opposite to what was expected.",
                     k, if (k == 1L) "driver" else "drivers", if (k == 1L) "its" else "their",
                     n_of("supported"), if (n_of("supported") == 1L) "is" else "are",
                     n_of("suggestive"), n_of("no_clear_link"),
                     if (n_of("no_clear_link") == 1L) "shows" else "show",
                     n_of("opposite"), if (n_of("opposite") == 1L) "runs" else "run"),
-    # Two sentences beside the tally: what chance alone would give, then what
-    # supported needs and how many could reach it, or why none can.
+    # Three sentences beside the tally: what chance alone would give, the same
+    # split by stated confidence, then what supported needs and how many could
+    # reach it, or why none can.
     chance = if (k == 0L) "" else
       sprintf("By chance alone, with no link at any site, %s of these %d would read %s and %s opposite.",
-              about(e05), k, if (k10 > 0L) "suggestive or supported" else "suggestive", about(e05)),
+              about(e05), k, hit_word, about(e05)),
+    split_line = if (k == 0L) "" else paste0(cascade_cap(paste(c(half_firm, half_low), collapse = "; ")), "."),
     supported_line = if (k == 0L) "" else if (k10 > 0L)
       sprintf("Supported needs ten or more year-pairs and an expectation stated with moderate or strong confidence; %d of these %d %s, and by chance alone %s would read supported.",
               k10, k, if (k10 == 1L) "qualifies" else "qualify", about(e01))
@@ -1005,8 +1028,12 @@ cascade_tier_tally <- function(links) {
     else "None can read supported yet: that needs ten or more year-pairs, and none of these has that many.")
 }
 
-# The chance sentences as one paragraph, for the page and the download header.
-cascade_tally_chance_text <- function(tt) paste(c(tt$chance, tt$supported_line)[nzchar(c(tt$chance, tt$supported_line))], collapse = " ")
+# The sentences beside the tally as one paragraph, in order, for the page and the
+# download header.
+cascade_tally_chance_text <- function(tt) {
+  s <- c(tt$chance, tt$split_line, tt$supported_line)
+  paste(s[nzchar(s)], collapse = " ")
+}
 
 # which measurement layers have any data at a site
 layers_present <- function(ann_site, signals) {

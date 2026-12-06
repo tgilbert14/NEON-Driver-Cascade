@@ -109,14 +109,17 @@ The suite's climate layer moved from version 2026-12-1 to 2026-12-3 (`R/climate.
   counted in the All sites tally, but it can never read supported." Untested (too few years, not
   ready or not measured), the line is "Stated with low confidence, so it can never read supported."
   Across sites it does not vote (below).
-- **The tally and its two chance sentences.** All sites tallies every expected main driver with six
-  or more year-pairs by its result, low confidence included. Beside the tally, a first sentence says
-  how many would read suggestive and how many opposite by chance alone with no link at any site. A
-  second sentence, counted from the bundle by `cascade_tier_tally()`, says what supported needs (ten
-  or more year-pairs and an expectation stated with moderate or strong confidence) and how many leads
-  qualify, with the chance count for them; where none qualifies it says why instead: no record that
-  long yet, or every record that long stated with low confidence. The sentence changes when the
-  bundle stops bearing it out, so a count of 0 supported is not left to read as "no weather signal".
+- **The tally and the three sentences beside it.** All sites tallies every expected main driver with
+  six or more year-pairs by its result, low confidence included. Beside the tally, all counted from
+  the bundle by `cascade_tier_tally()`: a first sentence says how many would read suggestive and how
+  many opposite by chance alone with no link at any site; a second splits the suggestive results by
+  the confidence the driver was stated with, moderate or strong against low, each group beside 2.5%
+  of itself with the same rounding (a group with no lead drops its half); a third says what
+  supported needs (ten or more year-pairs and an expectation stated with moderate or strong
+  confidence) and how many leads qualify, with the chance count for them, and where none qualifies it
+  says why instead: no record that long yet, or every record that long stated with low confidence.
+  The third changes when the bundle stops bearing it out, so a count of 0 supported is not left to
+  read as "no weather signal".
 - **Thin years on the scatter.** A year the app marks thin is drawn hollow on the One link scatter
   as well as on the timeline, with its own pin card, and stays out of the test (`link_thin_pairs`).
 - **Hurricane Maria.** The weather record at the Puerto Rico sites does not hold Hurricane Maria
@@ -372,6 +375,9 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
 - Each site on its own: of the 107 expected main drivers with six or more year-pairs, 0 are
   supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected. By chance
   alone, with no link at any site, about 3 of these 107 would read suggestive and about 3 opposite.
+  Of the 27 stated with moderate or strong confidence, 8 read suggestive, where fewer than one would
+  by chance; of the 80 stated with low confidence, 14 do, where about 2 would (0.025 x 27 = 0.675 and
+  0.025 x 80 = 2, rounded as in the first sentence).
   None can read supported: that needs ten or more year-pairs and an expectation stated with moderate
   or strong confidence, and all 16 of these with ten or more year-pairs were stated with low
   confidence.

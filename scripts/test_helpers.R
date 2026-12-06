@@ -2914,8 +2914,23 @@ tt_short <- cascade_tier_tally(tally_leads(rep(8L, 30L), "moderate"))
 tt_one <- cascade_tier_tally(tally_leads(c(rep(8L, 29L), 12L), rep(c("moderate", "low"), c(29L, 1L))))
 tt_empty <- cascade_tier_tally(tally_leads(7L, "moderate", tier = "too_few"))
 supported_needs <- "ten or more year-pairs and an expectation stated with moderate or strong confidence"
-all_chance <- unlist(lapply(list(tt, tt_big, tt_400, tt_none, tt_flip, tt_short, tt_one),
-                            function(x) c(x$chance, x$supported_line)))
+# The split by stated confidence, each group beside 2.5% of itself, rounded the
+# same way. The December 2026 snapshot's shape: 27 leads stated with moderate or
+# strong confidence, 8 of them suggestive (0.025 x 27 = 0.675, fewer than one),
+# and 80 stated with low confidence, 14 suggestive (0.025 x 80 = 2, about 2); the
+# 16 with ten or more pairs are all low.
+snap_fixture <- rbind(
+  tally_leads(rep(8L, 27L), rep(c("moderate", "strong", "moderate", "strong"), c(4L, 4L, 12L, 7L)),
+              tier = rep(c("suggestive", "no_clear_link"), c(8L, 19L))),
+  tally_leads(rep(c(8L, 10L), c(64L, 16L)), "low", tier = rep(c("suggestive", "no_clear_link"), c(14L, 66L))))
+tt_snap <- cascade_tier_tally(snap_fixture)
+# Only low-confidence leads (0.025 x 40 = 1), and one result in each group.
+tt_low <- cascade_tier_tally(tally_leads(rep(8L, 40L), "low", tier = rep(c("suggestive", "no_clear_link"), c(3L, 37L))))
+tt_sing <- cascade_tier_tally(rbind(
+  tally_leads(rep(8L, 10L), "moderate", tier = rep(c("suggestive", "no_clear_link"), c(1L, 9L))),
+  tally_leads(rep(8L, 50L), "low", tier = rep(c("suggestive", "no_clear_link"), c(1L, 49L)))))
+all_chance <- unlist(lapply(list(tt, tt_big, tt_400, tt_none, tt_flip, tt_short, tt_one, tt_snap, tt_low, tt_sing),
+                            function(x) c(x$chance, x$split_line, x$supported_line)))
 check(tt$leads == 5L && tt$leads_ten == 3L && tt$leads_ten_any == 3L && tt$supported == 1L && tt$suggestive == 2L &&
         tt$no_clear_link == 1L && tt$opposite == 1L &&
         same_num(tt$expected_suggestive, 0.125, 0) && same_num(tt$expected_supported, 0.015, 0) &&
@@ -2943,7 +2958,7 @@ check(tt_none$leads == 107L && tt_none$leads_ten == 0L && tt_none$leads_ten_any 
                                         "suggestive and about 3 opposite.")) &&
         identical(tt_none$supported_line, paste0("None can read supported: that needs ", supported_needs, ", and all 16",
                                                  " of these with ten or more year-pairs were stated with low confidence.")) &&
-        identical(cascade_tally_chance_text(tt_none), paste(tt_none$chance, tt_none$supported_line)) &&
+        identical(cascade_tally_chance_text(tt_none), paste(tt_none$chance, tt_none$split_line, tt_none$supported_line)) &&
         tt_flip$leads_ten == 1L &&
         identical(tt_flip$chance, paste("By chance alone, with no link at any site, about 3 of these 107 would read",
                                         "suggestive or supported and about 3 opposite.")) &&
@@ -2955,8 +2970,35 @@ check(tt_none$leads == 107L && tt_none$leads_ten == 0L && tt_none$leads_ten_any 
         identical(tt_one$supported_line, paste0("None can read supported: that needs ", supported_needs, ", and the one",
                                                 " of these with ten or more year-pairs was stated with low confidence.")) &&
         tt_empty$leads == 0L && identical(tt_empty$chance, "") && identical(tt_empty$supported_line, "") &&
-        identical(cascade_tally_chance_text(tt_empty), ""),
+        identical(tt_empty$split_line, "") && identical(cascade_tally_chance_text(tt_empty), ""),
       "why none is supported is counted, not written in: the sentence names the low-confidence records only while every record of ten or more is one (hand fixture)")
+check(tt_snap$leads_firm == 27L && tt_snap$suggestive_firm == 8L && tt_snap$leads_low == 80L &&
+        tt_snap$suggestive_low == 14L && same_num(tt_snap$expected_firm, 0.675, 1e-12) &&
+        same_num(tt_snap$expected_low, 2, 1e-12) &&
+        identical(tt_snap$split_line, paste("Of the 27 stated with moderate or strong confidence, 8 read suggestive, where",
+                                            "fewer than one would by chance; of the 80 stated with low confidence, 14 do,",
+                                            "where about 2 would.")) &&
+        identical(cascade_tally_chance_text(tt_snap), paste(
+          "By chance alone, with no link at any site, about 3 of these 107 would read suggestive and about 3 opposite.",
+          tt_snap$split_line,
+          paste0("None can read supported: that needs ", supported_needs, ", and all 16 of these with ten or more",
+                 " year-pairs were stated with low confidence."))) &&
+        identical(tt$split_line, paste("Of the 4 stated with moderate or strong confidence, 2 read suggestive or",
+                                       "supported, where fewer than one would by chance; of the 1 stated with low",
+                                       "confidence, 1 does, where fewer than one would.")) &&
+        identical(tt_none$split_line, paste("Of the 91 stated with moderate or strong confidence, 22 read suggestive,",
+                                            "where about 2 would by chance; of the 16 stated with low confidence, 0 do,",
+                                            "where fewer than one would.")) &&
+        identical(tt_big$split_line, paste("Of the 120 stated with moderate or strong confidence, 0 read suggestive or",
+                                           "supported, where about 3 would by chance.")) &&
+        identical(tt_low$split_line, "Of the 40 stated with low confidence, 3 read suggestive, where about 1 would by chance.") &&
+        identical(tt_sing$split_line, paste("Of the 10 stated with moderate or strong confidence, 1 reads suggestive, where",
+                                            "fewer than one would by chance; of the 50 stated with low confidence, 1 does,",
+                                            "where about 1 would.")) &&
+        all(vapply(list(tt, tt_big, tt_400, tt_none, tt_flip, tt_snap, tt_low, tt_sing), function(x)
+          x$leads_firm + x$leads_low == x$leads && x$suggestive_firm + x$suggestive_low == x$suggestive + x$supported,
+          logical(1))),
+      "the split by stated confidence gives each group its own chance count and drops the half of an empty group (hand fixture)")
 
 # The aquatic context: each card is the one the product app shows, recomputed here
 # with the layer's own calls from aquatic_long (thin years left out; My Little Inverts
@@ -3113,6 +3155,31 @@ expect_supported_line <- if (!nrow(grid_result)) {
 } else {
   "None can read supported yet: that needs ten or more year-pairs, and none of these has that many."
 }
+# The split by stated confidence, recounted from the grid with its own words.
+grid_firm <- grid_result$confidence %in% c("moderate", "strong")
+grid_hit <- grid_result$state %in% c("suggestive", "supported")
+n_gf <- sum(grid_firm); h_gf <- sum(grid_firm & grid_hit); n_gl <- sum(!grid_firm); h_gl <- sum(!grid_firm & grid_hit)
+split_halves <- c(
+  if (n_gf > 0L) sprintf("of the %d stated with moderate or strong confidence, %d %s %s, where %s would by chance",
+                         n_gf, h_gf, if (h_gf == 1L) "reads" else "read",
+                         if (grid_k10 > 0L) "suggestive or supported" else "suggestive", about_n(0.025 * n_gf)),
+  if (n_gl > 0L && n_gf > 0L) sprintf("of the %d stated with low confidence, %d %s, where %s would",
+                                      n_gl, h_gl, if (h_gl == 1L) "does" else "do", about_n(0.025 * n_gl)),
+  if (n_gl > 0L && n_gf == 0L) sprintf("of the %d stated with low confidence, %d %s suggestive, where %s would by chance",
+                                       n_gl, h_gl, if (h_gl == 1L) "reads" else "read", about_n(0.025 * n_gl)))
+expect_split <- if (!nrow(grid_result)) "" else {
+  s <- paste(split_halves, collapse = "; ")
+  paste0(toupper(substr(s, 1L, 1L)), substr(s, 2L, nchar(s)), ".")
+}
+check(identical(bundle_tt$split_line, expect_split) &&
+        bundle_tt$leads_firm == n_gf && bundle_tt$leads_low == n_gl &&
+        bundle_tt$suggestive_firm == h_gf && bundle_tt$suggestive_low == h_gl &&
+        n_gf + n_gl == nrow(grid_result) &&
+        identical(cascade_tally_chance_text(bundle_tt),
+                  paste(c(bundle_tt$chance, bundle_tt$split_line, bundle_tt$supported_line)[
+                    nzchar(c(bundle_tt$chance, bundle_tt$split_line, bundle_tt$supported_line))], collapse = " ")),
+      "beside the tally: the results split by stated confidence, each beside what chance alone would give it, recounted from the grid",
+      bundle_tt$split_line)
 check(all(grid_result$confidence %in% c("low", "moderate", "strong")) &&
         bundle_tt$leads_ten == grid_k10 && bundle_tt$leads_ten_any == sum(grid_long) &&
         identical(bundle_tt$chance, if (!nrow(grid_result)) "" else

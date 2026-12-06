@@ -45,8 +45,8 @@ not touched.
 - **Changed: pages.** An eighth measure, tree growth, with its own empty state (glyph ○, its colour,
   "Five different kinds of empty cell" in the legend); thin years hollow on the scatter with their own
   pin cards and in the year picker; the Hurricane Maria line on the card, in the measures table and in
-  the grid tooltip; "Each site on its own" with the tally and its two chance sentences in the network
-  panel and in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
+  the grid tooltip; "Each site on its own" with the tally and the three sentences beside it in the
+  network panel and in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
   caveat, four cards, "by water year" or "by year"); About rewritten for nine products; footer DPIDs.
   No chart reads `session$clientData$output_<id>_width` raw, so the steadied `chart_width()` pattern
   was not needed.
@@ -140,7 +140,8 @@ not touched.
 - **Lead's decisions (2026-12-05, on PR #89).** Accepted as built: rule (d) by each site's survey
   month at every site; `regenerate-artifacts.yml` `current` reading `workflow_guard.R
   approved-sources`; the kept winter row counted only in the lead's corrected p; the Maria line on
-  land cards only; aquatic years unclipped; `meta$survey_months` in the bundle. Later, not in this
+  land cards only; aquatic years unclipped; `meta$survey_months` in the bundle; the card line for a
+  low-confidence lead without a result (below). Later, not in this
   pull request: the phenology and beetle feed switch with the stale beetle "waits for" text; tree
   growth and the aquatic signals in the coverage gate with its results-changed section (phase C);
   aquatic site names; the README screenshots (after promotion). Changed now, on this branch:
@@ -161,6 +162,15 @@ not touched.
     read supported yet" when no record is that long. Hand fixtures test every branch and the
     rounding; a recount from the grid tests the bundle's sentence; the smoke test reads both on the
     page and in the suite-table download header, and fails on "tested verdict" anywhere on the page.
+  - Between those two, the lead asked for the tally split by stated confidence, each group beside
+    what chance alone gives it with the same 2.5% and rounding: "Of the 27 stated with moderate or
+    strong confidence, 8 read suggestive, where fewer than one would by chance; of the 80 stated with
+    low confidence, 14 do, where about 2 would." The lead's example read "about 1" for the first
+    group; 0.025 x 27 = 0.675, which the first sentence's rule prints as "fewer than one", and the
+    rule was kept. A group with no lead drops its half (a low group alone reads "Of the 40 stated
+    with low confidence, 3 read suggestive, where about 1 would by chance."). Hand fixtures cover the
+    snapshot's shape, each group alone, singular verbs and the empty tally; a recount from the grid
+    tests the bundle's sentence; the smoke test reads the three sentences in order on the page.
 - **Failure and cleanup.** The scratch app on port 7417 was stopped. Scratch builds ran outside the
   worktree; nothing was promoted.
 - **Residual risk.**
