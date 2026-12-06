@@ -1,8 +1,9 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, global.R
-# Each site's yearly numbers from seven sibling apps (small mammals, plants, birds and
-# mosquitoes as each app's own committed feed; vegetation, phenology and beetles from
-# their bundles) beside the weather its climate
+# Each site's yearly numbers from nine sibling apps (small mammals, plants, birds,
+# mosquitoes and tree growth as each app's own committed feed; phenology, beetles
+# and the vegetation stand from their bundles; water chemistry and aquatic
+# invertebrates as context at the aquatic sites) beside the weather its climate
 # setting says should matter. The drivers are stated in the suite table before any
 # test; this app holds no driver list of its own and chooses nothing by its
 # correlation. Short annual series, so nothing is read under six year-pairs.
@@ -130,7 +131,8 @@ CASCADE <- tryCatch(readRDS(CASCADE_PATH), error = function(e) {
 })
 cascade_assert_artifact_text(CASCADE, "data/cascade.rds")
 required_bundle_parts <- c("annual", "annual_long", "signals", "priors", "settings", "suite_links", "pooled",
-                           "response_summary", "cards", "link_pairs", "site_meta", "codebook", "meta")
+                           "response_summary", "cards", "link_pairs", "link_thin_pairs", "aquatic_cards",
+                           "aquatic_links", "aquatic_long", "site_meta", "codebook", "meta")
 missing_bundle_parts <- setdiff(required_bundle_parts, names(CASCADE))
 if (length(missing_bundle_parts)) {
   stop(sprintf("cascade.rds is incomplete (missing: %s); run scripts/rebuild_all.R.",
@@ -167,7 +169,7 @@ if (!identical(CASCADE$meta$source_snapshot_method %||% "<unstamped>",
 .source_inputs <- CASCADE$meta$source_inputs
 .local_build_inputs <- CASCADE$meta$local_build_inputs
 .build_toolchain <- CASCADE$meta$build_toolchain
-.expected_source_products <- c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle")
+.expected_source_products <- c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle", "water", "inv")
 .expected_source_origins <- c(
   mammal = "github.com/tgilbert14/neon-small-mammal-tracker-app",
   plant = "github.com/tgilbert14/neon-plant-diversity",
@@ -175,15 +177,20 @@ if (!identical(CASCADE$meta$source_snapshot_method %||% "<unstamped>",
   bird = "github.com/tgilbert14/neon-breeding-birds",
   phe = "github.com/tgilbert14/neon-plant-phenology-explorer",
   mosq = "github.com/tgilbert14/neon-mosquito-pulse",
-  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker")
-# The last three are the suite climate method, its bundle and the driver table:
-# build inputs only, never deployed. Where a path exists beside the app (the
-# repository, CI) its bytes must equal the bytes the bundle was built from.
+  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker",
+  water = "github.com/tgilbert14/neon-waterchemistry-analyte-viewer-app",
+  inv = "github.com/tgilbert14/neon-my-little-inverts")
+# What each product reads: its feed, its site bundles, or both (vegetation).
+.expected_input_kind <- c(mammal = "feed", plant = "feed", veg = "feed+sites", bird = "feed",
+                          phe = "sites", mosq = "feed", beetle = "sites", water = "feed", inv = "feed")
+# The last four are the suite climate method, its two weather bundles and the
+# driver table: build inputs only, never deployed. Where a path exists beside the
+# app (the repository, CI) its bytes must equal the bytes the bundle was built from.
 .expected_local_build_paths <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
   "R/site_metadata.R", "R/source_adapters.R",
-  "R/climate.R", "data/climate.rds", "data/driver_priors.csv")
+  "R/climate.R", "data/climate.rds", "data/climate_aquatic.rds", "data/driver_priors.csv")
 if (!is.data.frame(.local_build_inputs) ||
     !identical(names(.local_build_inputs), c("relative_path", "md5")) ||
     !identical(as.character(.local_build_inputs$relative_path),
@@ -196,6 +203,7 @@ if (!is.data.frame(.local_build_inputs) ||
   as.character(.local_build_inputs$md5),
   as.character(.local_build_inputs$relative_path))
 if (!identical(CASCADE$meta$climate_md5, unname(.local_build_hashes[["data/climate.rds"]])) ||
+    !identical(CASCADE$meta$climate_aquatic_md5, unname(.local_build_hashes[["data/climate_aquatic.rds"]])) ||
     !identical(CASCADE$meta$priors_md5, unname(.local_build_hashes[["data/driver_priors.csv"]])))
   stop("cascade.rds climate-bundle or driver-table checksum disagrees with its build-input lineage; run scripts/rebuild_all.R.",
        call. = FALSE)
@@ -222,8 +230,7 @@ if (nrow(.source_products) != length(.expected_source_products) ||
     !all(is.finite(.source_products$commit_epoch) & .source_products$commit_epoch >= 0) ||
     anyNA(.source_products$input_kind) ||
     !identical(unname(as.character(.source_products$input_kind)),
-               unname(ifelse(as.character(.source_products$product) %in% c("mammal", "plant", "bird", "mosq"),
-                             "feed", "sites"))) ||
+               unname(.expected_input_kind[as.character(.source_products$product)])) ||
     !is.numeric(.source_products$n_site_files) || anyNA(.source_products$n_site_files) ||
     !all(is.finite(.source_products$n_site_files) &
          .source_products$n_site_files == floor(.source_products$n_site_files) &
@@ -304,6 +311,14 @@ RESPONSE_SUMMARY <- CASCADE$response_summary
 CARDS <- CASCADE$cards
 LINK_PAIRS <- CASCADE$link_pairs
 SITE_META <- CASCADE$site_meta
+# Year-pairs whose response year the product app marks thin: drawn hollow on the
+# scatter, never tested.
+LINK_THIN_PAIRS <- CASCADE$link_thin_pairs
+# The aquatic context: one card per aquatic site and response (water chemistry and
+# invertebrates), never paired with a terrestrial site and never counted across sites.
+AQUATIC_CARDS <- CASCADE$aquatic_cards
+AQUATIC_LINKS <- CASCADE$aquatic_links
+AQUATIC_LONG <- CASCADE$aquatic_long
 # machine-readable codebook (emitted by build_cascade.R from the SIGNALS keep-vector).
 # It is part of the required artifact contract; silently deriving a partial
 # fallback would hide a mixed or incomplete rebuild.
@@ -321,13 +336,17 @@ CODEBOOK <- CASCADE$codebook
 .settings_need <- c("site", "setting", "setting_label", "rule", "fact", "preseason_label")
 .summary_need <- c("response", "measure", "n_sites", "sites_measured", "sites_lead", "sites_six",
                    "sites_went", "sites_against", "sites_waiting", "sites_unmeasured",
-                   "sites_not_ready", "sites_no_lead", "sites_none_row")
-.cards_need <- c("site", "response", "tier", "setting_line", "driver_line", "caveat_line", "confidence_line")
+                   "sites_not_ready", "sites_not_tested", "sites_no_lead", "sites_none_row")
+.cards_need <- c("site", "response", "tier", "setting_line", "driver_line", "caveat_line", "confidence_line",
+                 "note_line")
 .pairs_need <- c("site", "response", "role", "driver", "lag", "year", "response_year", "x", "y", "words")
 .miss <- c(.need(SIGNALS, .signal_need), .need(ANNUAL, .annual_need), .need(PRIORS, .prior_need),
            .need(SETTINGS, .settings_need), .need(SUITE_LINKS, CASCADE_LINK_COLS),
            .need(POOLED, CASCADE_POOLED_COLS), .need(RESPONSE_SUMMARY, .summary_need),
            .need(CARDS, .cards_need), .need(LINK_PAIRS, .pairs_need),
+           .need(LINK_THIN_PAIRS, CASCADE_THIN_PAIR_COLS),
+           .need(AQUATIC_CARDS, CASCADE_AQUATIC_CARD_COLS), .need(AQUATIC_LINKS, CASCADE_AQUATIC_LINK_COLS),
+           .need(AQUATIC_LONG, CASCADE_ANNUAL_LONG_COLS),
            .need(SITE_META, c("site", "domain", "setting", "setting_label", "setting_fact",
                               "setting_rule", "preseason_label")),
            .need(CODEBOOK, c("key", "label", "unit", "na_meaning", "n_gate")))
@@ -401,10 +420,21 @@ if (is.null(.bundle_problem)) {
                    (SUITE_LINKS$role != "lead" | SUITE_LINKS$site_row | !SUITE_LINKS$ready | !SUITE_LINKS$rule_d |
                       !SUITE_LINKS$confidence %in% c("moderate", "strong")))) {
     .bundle_problem <- "site votes or vote eligibility do not follow the stated rules"
-  } else if (any(.pairs_held[.stated & SUITE_LINKS$tier != "not_ready"] !=
-                   SUITE_LINKS$n[.stated & SUITE_LINKS$tier != "not_ready"]) ||
-             any(.pairs_held[SUITE_LINKS$tier == "not_ready" | !.stated] != 0L)) {
+  } else if (any(.pairs_held[.stated & !SUITE_LINKS$tier %in% c("not_ready", "not_tested")] !=
+                   SUITE_LINKS$n[.stated & !SUITE_LINKS$tier %in% c("not_ready", "not_tested")]) ||
+             any(.pairs_held[SUITE_LINKS$tier %in% c("not_ready", "not_tested") | !.stated] != 0L)) {
+    # A response the table marks not testable (tree growth) keeps its year count
+    # and stores no year-pairs, like a response that is not ready.
     .bundle_problem <- "the year-pairs table does not hold the pairs each stated link counts"
+  } else if (nrow(LINK_THIN_PAIRS) &&
+             (anyNA(.thin_link <- match(paste(LINK_THIN_PAIRS$site, LINK_THIN_PAIRS$response, LINK_THIN_PAIRS$role,
+                                              LINK_THIN_PAIRS$driver, LINK_THIN_PAIRS$lag), .link_key)) ||
+              any(SUITE_LINKS$tier[.thin_link] %in% c("not_ready", "not_tested", "not_measured")) ||
+              anyDuplicated(LINK_THIN_PAIRS[, c("site", "response", "role", "driver", "lag", "year")]) ||
+              anyNA(match(paste(LINK_THIN_PAIRS$site, LINK_THIN_PAIRS$response_year,
+                                SUITE_LINKS$signal[.thin_link]),
+                          paste(ANNUAL_LONG$site, ANNUAL_LONG$year, ANNUAL_LONG$key)[ANNUAL_LONG$thin])))) {
+    .bundle_problem <- "a thin year-pair is not a thin year of a stated link the app reads"
   } else if (any(is.finite(POOLED$p_sign) & POOLED$display != "tested") ||
              any(is.finite(POOLED$p_holm) & POOLED$display != "tested") ||
              any(is.finite(POOLED$p_exploratory) & POOLED$class != "low_confidence") ||
@@ -419,6 +449,18 @@ if (is.null(.bundle_problem)) {
     .bundle_problem <- "the per-response tallies do not reproduce from the stated links"
   } else if (!is.null(.long_problem <- cascade_annual_long_problem(CASCADE$annual_long, ANNUAL))) {
     .bundle_problem <- .long_problem
+  } else if (!nrow(AQUATIC_CARDS) || anyDuplicated(paste(AQUATIC_CARDS$site, AQUATIC_CARDS$response)) ||
+             !all(AQUATIC_CARDS$response %in% CASCADE_AQUATIC_RESPONSES$response) ||
+             length(intersect(AQUATIC_CARDS$site, .sites)) ||
+             !all(as.character(AQUATIC_CARDS$tier) %in% names(TIER_META)) ||
+             any(grepl("r = ", paste(AQUATIC_CARDS$driver_line, AQUATIC_CARDS$caveat_line), fixed = TRUE) &
+                   !AQUATIC_CARDS$tier %in% .result_tiers) ||
+             any(!is.na(AQUATIC_LINKS$r) & (is.na(AQUATIC_LINKS$n) | AQUATIC_LINKS$n < 6L)) ||
+             !all(AQUATIC_LINKS$site %in% AQUATIC_CARDS$site) ||
+             (nrow(AQUATIC_LINKS) && !identical(unique(as.character(AQUATIC_LINKS$priors_version)),
+                                                CASCADE$meta$priors_version))) {
+    # Aquatic codes are not terrestrial codes; nothing aquatic joins a site above.
+    .bundle_problem <- "the aquatic context shares a terrestrial site, repeats a card, or carries r under six year-pairs"
   } else {
     .grid <- cascade_site_grid(SUITE_LINKS)
     .card_state <- as.character(CARDS$tier[match(paste(.grid$site, .grid$response),
@@ -576,6 +618,22 @@ if (!is.list(CASCADE_META) ||
 }
 # The network's first screen, computed once from the bundle tables.
 NETWORK_LINES <- cascade_network_lines(POOLED, RESPONSE_SUMMARY, CASCADE_META)
+# The per-site results counted across sites, with what chance alone would give.
+TIER_TALLY <- cascade_tier_tally(SUITE_LINKS)
+# The aquatic sites the context cards cover, with the water body each is named for.
+AQUATIC_SITE_TABLE <- local({
+  aq <- unique(AQUATIC_CARDS[, c("site", "waterbody", "setting_label"), drop = FALSE])
+  aq <- aq[order(aq$site, method = "radix"), , drop = FALSE]
+  rownames(aq) <- NULL
+  aq
+})
+# Sycamore Creek, the Arizona desert stream, opens the aquatic context (house default: the desert).
+AQUATIC_DEFAULT_SITE <- if ("SYCA" %in% AQUATIC_SITE_TABLE$site) "SYCA" else AQUATIC_SITE_TABLE$site[1]
+# The aquatic picker: code, water body type and climate setting. The shipped
+# files carry no aquatic site names, so the code leads.
+aquatic_site_choices <- function() stats::setNames(
+  AQUATIC_SITE_TABLE$site,
+  sprintf("%s · %s · %s", AQUATIC_SITE_TABLE$site, AQUATIC_SITE_TABLE$waterbody, AQUATIC_SITE_TABLE$setting_label))
 
 site_annual <- function(site) ANNUAL[ANNUAL$site == site, , drop = FALSE]
 # The site's climate setting, set by rule from its 30-year normals (data/climate.rds).
@@ -704,13 +762,15 @@ SUITE_APPS <- data.frame(
 SUITE_APPS$url <- sprintf("https://tgilbert14.github.io/%s/", SUITE_APPS$slug)
 SUITE_APPS$self <- SUITE_APPS$key == "atlas"
 
-# The seven NEON products this atlas reads, keyed like meta$source_products$product.
+# The nine NEON products this atlas reads, keyed like meta$source_products$product.
 SOURCE_PRODUCTS <- data.frame(
-  product = c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle"),
+  product = c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle", "water", "inv"),
   label = c("Small mammals", "Plant diversity", "Vegetation structure", "Breeding birds",
-            "Plant phenology", "Mosquitoes", "Ground beetles"),
+            "Plant phenology", "Mosquitoes", "Ground beetles", "Water chemistry",
+            "Aquatic invertebrates"),
   dpid = c("DP1.10072.001", "DP1.10058.001", "DP1.10098.001", "DP1.10003.001",
-           "DP1.10055.001", "DP1.10043.001", "DP1.10022.001"),
+           "DP1.10055.001", "DP1.10043.001", "DP1.10022.001", "DP1.20093.001",
+           "DP1.20120.001"),
   stringsAsFactors = FALSE)
 # Weather is not a NEON product here. Every weather value is Daymet version 4 R1,
 # a 1 km modelled daily grid read at the site's coordinates, carried in the
@@ -738,7 +798,7 @@ product_link <- function(dpid, text = dpid) {
 suite_registry_card <- function() {
   div(class = "about-card about-suite-card",
     h3(bsicons::bs_icon("grid-3x3-gap"), " NEON Explorer Suite"),
-    p("Each explorer covers one NEON data product. This atlas reads seven of them; water chemistry and aquatic invertebrates are not part of it."),
+    p("Each explorer covers one NEON data product. This atlas reads all nine. Water chemistry and aquatic invertebrates are measured at NEON's aquatic sites, so they are shown as context at those sites and never paired with a land site."),
     div(class = "suite-app-grid", role = "list", lapply(seq_len(nrow(SUITE_APPS)), function(i)
       tags$a(class = paste("suite-app-link", if (SUITE_APPS$self[i]) "suite-app-self" else ""),
              role = "listitem", href = SUITE_APPS$url[i], target = "_blank", rel = "noopener",

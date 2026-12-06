@@ -1138,10 +1138,11 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 }
 
 /* ---- 2026-12 stated links ------------------------------------------------------ */
-/* Eight states, one palette, used by the chips, the card rail, the all-sites grid
-   and its legend. The four states that carry no number never share one grey:
+/* Nine states, one palette, used by the chips, the card rail, the all-sites grid
+   and its legend. The five states that carry no number never share one grey:
    "none" (a result) is violet and solid, "too few" is an outlined dashed cell,
-   "not measured" is hatched, "not ready" is tan and dotted. */
+   "not measured" is hatched, "not ready" is tan and dotted, "not tested" (context
+   only, tree growth in this release) is sage with a double rule. */
 :root {
   --st-supported-bg: #c5f1ea; --st-supported-fg: #063b35; --st-supported-bd: #17a594;
   --st-suggestive-bg: #fbecbd; --st-suggestive-fg: #4a3800; --st-suggestive-bd: #c79a1b;
@@ -1151,6 +1152,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
   --st-none-bg: #e9e4fb; --st-none-fg: #3d2d8c; --st-none-bd: #8f7fd6;
   --st-not_measured-bg: #f1f2f5; --st-not_measured-fg: #4a5663; --st-not_measured-bd: #b9c0ca;
   --st-not_ready-bg: #f5e6d6; --st-not_ready-fg: #5e3b17; --st-not_ready-bd: #b8875a;
+  --st-not_tested-bg: #e2f2ec; --st-not_tested-fg: #1f4f40; --st-not_tested-bd: #6aa48f;
   --st-hatch: rgba(90, 104, 120, .18);
 }
 [data-bs-theme="dark"] {
@@ -1162,6 +1164,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
   --st-none-bg: rgba(143,127,214,.26); --st-none-fg: #dcd5ff; --st-none-bd: #a99cf0;
   --st-not_measured-bg: rgba(230,233,238,.06); --st-not_measured-fg: #b7c2cf; --st-not_measured-bd: #6f7c8c;
   --st-not_ready-bg: rgba(184,135,90,.26); --st-not_ready-fg: #f1d3b3; --st-not_ready-bd: #c99a6e;
+  --st-not_tested-bg: rgba(106,164,143,.22); --st-not_tested-fg: #c4ecdc; --st-not_tested-bd: #7fbfa6;
   --st-hatch: rgba(200, 210, 224, .16);
 }
 .st-supported     { background-color: var(--st-supported-bg); color: var(--st-supported-fg); border: 1px solid var(--st-supported-bd); }
@@ -1173,6 +1176,8 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 .st-not_measured  { background-color: var(--st-not_measured-bg); color: var(--st-not_measured-fg); border: 1px solid var(--st-not_measured-bd);
   background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--st-hatch) 5px 7px); }
 .st-not_ready     { background-color: var(--st-not_ready-bg); color: var(--st-not_ready-fg); border: 1px dotted var(--st-not_ready-bd); }
+.st-not_tested    { background-color: var(--st-not_tested-bg); color: var(--st-not_tested-fg); border: 1px solid var(--st-not_tested-bd);
+  box-shadow: inset 0 0 0 2px var(--st-not_tested-bg), inset 0 0 0 3px var(--st-not_tested-bd); }
 .st-chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
   line-height: 1.55; white-space: nowrap; vertical-align: baseline; }
 .st-rail-supported     { border-left-color: var(--st-supported-bd) !important; }
@@ -1183,6 +1188,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 .st-rail-none          { border-left-color: var(--st-none-bd) !important; }
 .st-rail-not_measured  { border-left-color: var(--st-not_measured-bd) !important; }
 .st-rail-not_ready     { border-left-color: var(--st-not_ready-bd) !important; }
+.st-rail-not_tested    { border-left-color: var(--st-not_tested-bd) !important; }
 
 /* This site, first screen: the climate setting in bold, then what the stated
    drivers show, then one row per yearly measure. */
@@ -1246,7 +1252,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 .net-list li { margin: 2px 0; }
 
 /* All sites: the site by measure grid. A glyph and a word on wide screens, the
-   glyph alone on phones, where all seven measures fit without sideways scrolling. */
+   glyph alone on phones, where all eight measures fit without sideways scrolling. */
 .sb-grid { table-layout: fixed; }
 .sb-grid th.sb-site { width: 132px; }
 .sb-grid .sb-cell { min-width: 0; padding: 0; font-weight: 600; font-size: 11.5px; line-height: 1.2; }
@@ -1273,4 +1279,39 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
   .sb-grid .sb-cell-button { min-height: 44px; padding: 2px 0; }
   .sb-grid tr.sb-group th { font-size: 11px; }
   .sb-key { font-size: 12.5px; border-radius: 10px; white-space: normal; }
+}
+
+/* ---- 2026-12-3 climate layer: notes, thin years, the tally and the aquatic context ---- */
+/* A card's note: the survey month a plant card follows, or the Puerto Rico line. */
+.ec-clim-note { font-size: 13px; color: var(--ink); line-height: 1.45; margin: 6px 0 4px; padding: 6px 10px;
+  border-radius: 8px; background: rgba(67,184,232,.08); border-left: 3px solid var(--sky, #43b8e8); }
+[data-bs-theme="dark"] .ec-clim-note { background: rgba(67,184,232,.12); }
+.sd-thin { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; line-height: 1.45; }
+.net-tally-line { font-size: 13.5px; line-height: 1.5; color: var(--ink); margin: 0 0 4px; }
+.net-chance-line { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0; }
+.aq-intro { font-size: 13.5px; line-height: 1.5; color: var(--ink); margin: 0 0 8px; }
+.aq-pick { max-width: 560px; }
+.aq-site-line { font-size: 14px; line-height: 1.45; color: var(--ink); margin: 6px 0 4px; }
+.aq-pixel { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin: 0 0 8px; }
+.aq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.aq-card { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--line);
+  border-radius: 12px; padding: 10px 12px 8px; }
+.aq-card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.aq-measure { font-size: 14px; font-weight: 800; color: var(--ink); margin: 0; }
+.aq-basis { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.aq-driver { font-size: 13.5px; line-height: 1.45; color: var(--ink); margin: 0 0 4px; }
+.aq-caveat { font-size: 13px; line-height: 1.45; color: var(--ink); margin: 0 0 4px; }
+.aq-conf, .aq-record, .aq-from { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin: 0 0 3px; }
+.aq-supported { border-left-color: var(--st-supported-bd); }
+.aq-suggestive { border-left-color: var(--st-suggestive-bd); }
+.aq-no_clear_link { border-left-color: var(--st-no_clear_link-bd); }
+.aq-opposite { border-left-color: var(--st-opposite-bd); }
+.aq-too_few { border-left-color: var(--st-too_few-bd); }
+.aq-none { border-left-color: var(--st-none-bd); }
+.aq-not_measured { border-left-color: var(--st-not_measured-bd); }
+.aq-not_ready { border-left-color: var(--st-not_ready-bd); }
+.aq-not_tested { border-left-color: var(--st-not_tested-bd); }
+@media (max-width: 640px) {
+  .aq-grid { grid-template-columns: 1fr; }
+  .aq-card { padding: 9px 10px 7px; }
 }
