@@ -48,6 +48,8 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
     this. L16 home checks pass (line 1 version line, the seven stale strings absent; run with the
     lint's own constants from TG-Data-Apps `origin/main` `9f5614f`). LESSONS: the beetle zero line now
     says the gate covers ground beetles only, and two lines are added.
+  - `00e18ed` (the lead's second message): the One link year detail prints a tested year's feed note
+    (below).
 - **Lead's decisions (2026-12-06, on the PR):** the ledger counts stay and only `next_action` moves;
   DEPLOY is fine; the promotion list stands; the About sentence is fixed here (above); no zero test
   beyond beetles. NEON's 2023 cut is resolved at promotion: rerun JORN and SRER with 2023 left out,
@@ -143,16 +145,55 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
     (46), the median of plot medians of remeasured stems; context only, not tested.
   - Birds, ground beetles, water chemistry and invertebrates: none. The full list with units and notes
     is a scratch file, not committed.
-- **A feed note on a row that is not thin shows nowhere on the page.** The timeline pin card ("Why
-  thin", `server.R` near 515), the One link scatter pin card ("In this test", near 730) and the year
-  detail (the `sd-thin` line, near 786) print a feed note only for a thin year; tested pin cards, the
-  year detail of a tested year and every export carry none (no download writes `annual_long`,
-  `aquatic_long` or the thin pairs, and the year-pairs table has no note column). The 2023 note from
-  the second Ground Beetle PR will therefore reach `annual_long` and no reader. Smallest place, not
-  built: one line in the year detail (`output$scatterDetail`) when the feed row for that site, measure
-  and year carries a note, read from `ANNUAL_LONG` at render, so no family rebuild. Next: the same
-  text in the scatter pin card's "In this test" row. On the number without a tap would mean the card
-  `note_line` (the pattern of the Maria line), which is built into the family.
+- **A feed note on a row that is not thin showed nowhere on the page before `00e18ed`.** The timeline
+  pin card ("Why thin", `server.R` near 515), the One link scatter pin card ("In this test", near 730)
+  and the year detail's `sd-thin` line print a feed note only for a thin year; tested pin cards and
+  every export carry none (no download writes `annual_long`, `aquatic_long` or the thin pairs, and the
+  year-pairs table has no note column). Still so for the pin cards and the exports.
+- **`00e18ed` (the lead's second message): the year detail prints a tested year's feed note.**
+  `feed_note_line()` in `server.R` reads the site, measure and year from `ANNUAL_LONG` at render (no
+  rebuild) and `output$scatterDetail` prints one `sd-note` line, "Note from the <app> app: <note>",
+  with the app's `SUITE_APPS` name, the note as the feed gives it (escaped, through `climate_nbsp()`).
+  A thin year keeps its note in the `sd-thin` line only. Every feed product; `www/cascade.css` styles
+  `.sd-note` as `.sd-thin`.
+  - Count first (the scratch family with beetles from `5a85175`; the second Ground Beetle PR's 2023
+    notes are not in it): rows that are not thin and carry a note, of the not-thin rows, per measure
+    the year detail can show: `mammal_cpue` 46 of 364, `mosq_activity` (night) 20 of 366,
+    `plant_richness_m2` 376 of 376, `plant_intro_pct` 376 of 376, `bird_index` 0 of 380,
+    `beetle_activity` 42 of 351. Tree growth (136 of 136) has no scatter: it is not tested.
+  - Read as they appear: BART 2015 "Diversity grids 1 night from 2015" and CLBJ 2023 "4 bouts a year
+    from 2023" (Small Mammals); BARR 2019 "7 of 20 positive samples have no species identification in
+    this release, so species counts for this year are low" (Mosquito Pulse; the longest line, 148
+    characters with the lead-in); ABBY 2017 "33 plots; bout 1." and CPER 2013 "58 plots; bout 1 only
+    (NEON surveys this site twice in some years)." (Plant Diversity); BONA 2022 "10 plot-bouts with
+    traps open more than 21 days left out" and DSNY 2017 "1 plot-bout with traps open more than 21 days
+    left out" (Ground Beetles). None judged to read badly. The Mosquito note is the caveat that app
+    shows on its own yearly activity chart (an asterisk over the bar, the sentence on hover;
+    `server.R` in `b146bd9`), and its activity rate counts only intervals whose catch is resolved, so
+    a year with many known positives awaiting identification reads low. The Small Mammal notes are
+    terse design marks, and the plant note is on every plant year. The longest word is 14 characters
+    ("identification"), so every note wraps.
+  - The check: `scripts/smoke_app.R` takes one tested year with a note for each product that has one,
+    a thin year with a note and a year without one. On the old detail (`8c9ed4f`'s `server.R`, this
+    family) it fails: "CLBJ mammal_cpue 2023: the year detail does not print the feed's note once as
+    "Note from the Small Mammals app: 4 bouts a year from 2023"". On `00e18ed` it passes: small mammals
+    CLBJ 2023, mosquitoes BARR 2019, plants CLBJ 2016; the thin BART 2020 mosquito year keeps its note
+    in the thin line once; JORN 2015 beetles print no note; "APP BOOT SMOKE PASSED". No tested beetle
+    year at JORN or SRER (the two sites with a beetle lead) carries a note yet, so beetles join the
+    check when the second Ground Beetle PR's 2023 notes arrive.
+  - Keyboard and phone (the staged app, Playwright Chromium, no NEON token): at BARR mosquito activity,
+    the year picker reached by focus, the type-ahead key "2" moving a year at a time, the page moving
+    focus to the year detail after each pick and Shift+Tab returning to the picker. 2018 prints no note
+    line; 2019 prints "Note from the Mosquito Pulse app: ..." on one line at 1440 px and four at 375 px,
+    inside the panel, which is `aria-live`. Sweep from 320 to 440 px at both years: 363 statistics read
+    in the detail and the card each time, none split by a line break; no width with sideways scroll or
+    panel overflow; no console error at either width.
+  - Aquatic: `output$aquaticPanel` is cards with a `note_line`, with no year detail and no scatter, so
+    it is not the same function; listed and left.
+- **Promotion, changed by the lead:** METHODS states the without-2023 result exactly as measured on
+  the runner's family, plainly, including that JORN's r turns from negative to positive and that the
+  pooled low-confidence beetle row would read 1 of 2 instead of 0 of 2. The LAJA small-mammal case is
+  a new learning-loop row, an open question for the small-mammal specialist; nothing is changed for it.
 - **Local checks on `4c5c06e`** (`CASCADE_ROOT` empty), all PASS: `ci/setter-priority.R` ("setters ok:
   14 observers in 10 R files; each one that sets a value outputs read beside its trigger runs before
   them"), `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
@@ -181,17 +222,20 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
   10 to 6 plots per site is not marked in the feed today, both tested leads include 2023, and the wave
   2 Ground Beetle row in the learning loop holds any annual series that includes 2023; the lead
   resolves that hold for the two tested series at promotion (decisions above), and the cut's note
-  will not show on the page (above). `siblings: current` also reads the other eight apps' current
-  heads (each equal to its pin at 15:20 MST), so the promotion compare must show nothing outside
-  beetles moving. README lines 39 and 71 describe the current screenshots (ground beetles not ready at
-  SRER) and change with them. CI stays red at "Validate committed snapshot" until the promotion.
+  shows in the year detail of a 2023 beetle year since `00e18ed` (in no pin card and no export); its
+  wording is the Ground Beetle PR's, not yet seen here. `siblings: current` also reads the other
+  eight apps' current heads (each equal to its pin at 15:20 MST), so the promotion compare must show
+  nothing outside beetles moving. README lines 39 and 71 describe the current screenshots (ground
+  beetles not ready at SRER) and change with them. CI stays red at "Validate committed snapshot"
+  until the promotion.
 - **Next action:** wait for the lead's message naming the second Ground Beetle PR's merge commit; the
   lead then runs `gh workflow run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref
   feed/ground-beetle -f siblings=current`. Then: receipt check, compare against master's family
   (tolerance 0 outside the beetle signals and the two beetle leads), the pins, the tally numbers from
-  that family, the without-2023 rerun and its three records (here, METHODS, the wave 2 row), the
-  JORN and SRER comparison with the app, screenshots only where a byte compare says they moved, and
-  the `pinned` run.
+  that family, the without-2023 rerun and its three records (here, METHODS with JORN's flip and the
+  pooled 1 of 2, the wave 2 row), the JORN and SRER comparison with the app, screenshots only where a
+  byte compare says they moved, and the `pinned` run. At promotion, the smoke test's note cases
+  should include beetles (a 2023 year at JORN or SRER); read that line in the runner's log.
 
 ## 2026-12-06 [Claude]: the climate layer 2026-12-4, statistics kept on one line on the page, the priority check in CI (branch `layer/2026-12-4`)
 
