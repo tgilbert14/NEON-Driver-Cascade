@@ -6,6 +6,82 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: the climate layer 2026-12-4, statistics kept on one line on the page, the priority check in CI (branch `layer/2026-12-4`)
+
+2026-12-06, a bounded worker for the lead, on `layer/2026-12-4` from `master` `b7fc56c`. Draft pull
+request; nothing merged and no workflow dispatched. The overrides file and its approval columns, PR #86
+and the staging checkout were not touched.
+
+- **The layer.** `R/climate.R`, `data/driver_priors.csv`, `data/climate_aquatic.rds`,
+  `data/aquatic_settings.csv` and `scripts/test_climate.R` are the suite release 2026-12-4, byte for
+  byte (md5 `e30e92d5…`, `97cccfda…`, `63df4bb4…`, `83f47d26…`, `14b198e3…`); `data/climate.rds` is
+  unchanged (`7996ccc3…`). `scripts/test_suite_synthesis.R:62` pins `priors_version` "2026-12-4". The
+  release changes wording only.
+- **A statistic stays on one line (the lead's option (a)).** `climate_nbsp()` and its two constants are
+  copied from the layer into `R/cascade_helpers.R` under a provenance line, because the layer is a
+  build input and is never deployed. `server.R` calls it only where a line is drawn: the measures
+  table's result (`:403`), the land card's setting, driver and caveat (`:644-646`), the pin card's test
+  sentence (`:717`), "The season in context" (`:754`), the pooled detail (`:970`) and the aquatic panel
+  (`:1130`, `:1131`, `:1147`). Never in storage, a download, the PDF or a table export.
+- **Checks, each shown to fail first.**
+  - `scripts/test_helpers.R`: the copy's code, constants and output equal the layer's, byte for byte
+    and in encoding, on all 3,217 lines stored in `cascade.rds`; no stored line holds U+00A0, and 494
+    of them change on the page. With no copy it fails ("climate_nbsp() is missing from
+    R/cascade_helpers.R"); with the degree rule taken out of the copy it fails ("3217 stored lines, 168
+    of them change on the page").
+  - `scripts/smoke_app.R` (stage 8): at every site the measures table holds no r, p or degree value
+    with a plain space; at every site and measure the land card and the season line hold none and the
+    card binds its statistic; the pooled details appear in their bound form; the aquatic panel holds
+    none; the nine downloads and the SRER report PDF hold no U+00A0 and still carry their plain
+    statistics. On master's `server.R` it fails ("ABBY: the measures table draws an r, a p or a degree
+    value with a plain space"); with the measures export wrapped it fails ("a download holds a
+    no-break space or lost its plain statistics: dlReport, dlReportPdf").
+  - `ci/setter-priority.R`, the hub template's copy byte for byte (hub `990deec`), runs as its own step
+    in `rebuild-contracts` once R is set up and prints "setters ok: 14 observers in 10 R files; each
+    one that sets a value outputs read beside its trigger runs before them". On `f1a882a` it names
+    `server.R:167` and `:168` and exits 1.
+- **Release replay (scratch builds, not canonical bytes).** The branch built on the sibling commits of
+  master's family, against master built the same way (which equals the committed family exactly): no
+  number or tier moved (tolerance 0). Text moved in 14 small-mammal reasons in the stated links, 3
+  reasons in the table, SYCA's collection-density card line and the version cells; the meta records the
+  new table version and md5s. The suite notes expect "Why this driver" to change at the six conductance
+  sites and the About table to change for all nine reworded rows, but the Atlas prints no reason for an
+  aquatic link and its About table lists land rows only, so the five aquatic table cells change nothing
+  on this page.
+- **Width sweep, every px from 320 to 440** (phone context with touch; master's build on port 7531
+  against the branch's on 7532): at SRER and OSBS a statistic in the places above broke across two lines
+  in 469 of 4,840 checks before and in none after (2 of the 469 at 375 px); on BLDE's aquatic cards 102
+  of 726 before and none after. SYCA's cards and the pooled detail hold no r, p or degree value today
+  (the pooled detail says "p under 0.001"), so the call there changes nothing yet. Outside the brief's
+  list and still plain: the year detail under the scatter (`#scatterDetail`, driver words such as
+  "15.9 °C" at OSBS) breaks at 23 of the 121 widths, 375 px among them. The pin card's driver row, and
+  the setting fact in the hero and the This site summary (the same text the card binds, "13 °C" at
+  OSBS), hold a plain degree value that did not break. No console errors.
+- **Phone session** (`node ci/phone.mjs` with `ci/app.conf`: HARV, then KONZ through the site select, 390
+  px): on the staged branch "phone ok: ?site=HARV, then KONZ through the picker, at 390 px; the band
+  named KONZ 213 ms after Explore; no update refused". It also passes on `f1a882a`, 4 runs of 4: as the
+  setter-priority entry below found, the refusal needs an output reported hidden in the same message,
+  and this session opens no year detail. On the Atlas the priority scan is the gate.
+- **Docs.** README and METHODS name version 2026-12-4, and METHODS has a short section on it. The
+  playbook (the suite's canonical home) gets "A site load on a phone" in section 4b and version line
+  2026-12-06; L16's home checks pass (line 1 format, no stale string), and the stub checks do not read
+  the home, so no stub changes. The compatibility table's Birds next action and the learning loop's
+  backlog rows now say what is merged (#88 `8fe971c`, #89 `f1a882a`, #90 `b7fc56c`).
+- **Not run here.** This repository has no `ci/local.sh` or `ci/manifest.mjs` (not applicable). The
+  branch head does not boot until the family is regenerated: `R/cascade_helpers.R`, `R/climate.R` and
+  the table are recorded build inputs, so `global.R` refuses the committed family, and
+  `rebuild-contracts` is red at "Validate committed snapshot" until the promotion.
+- **Commands and environment:** macOS 27.2.1 arm64, R 4.5.2 (shiny 1.14.0), Node 24.20.0, Playwright
+  1.62.1 (Chromium 151). Scratch stage: `build_cascade.R`, `build_search_index.R` and `cascade_meta.R`
+  with `CASCADE_ROOT` at the nine pinned siblings, then the manifest checksums rewritten in the stage
+  only. There `test_helpers.R` passed 214 checks (with `test_climate.R`: 115 passed, 5 skipped),
+  `test_suite_synthesis.R` passed, and `smoke_app.R` ended "APP BOOT SMOKE PASSED".
+- **Driver implication:** NONE (text and version bytes only).
+- **Next action:** after the Phenology, Vegetation and Ground Beetle pull requests merge, the lead runs
+  `gh workflow run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref layer/2026-12-4
+  -f siblings=current`; then the receipt check, the five files by explicit path, the value comparison,
+  the nine ledger pins and the screenshots whose render changed, and a person merges.
+
 ## 2026-12-06 [Claude]: the inspected year is cleared before the outputs (branch `fix/setter-priority`)
 
 2026-12-06, a bounded worker for the lead, on `fix/setter-priority` from `master` `f1a882a`. Draft pull

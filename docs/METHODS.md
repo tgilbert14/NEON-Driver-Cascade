@@ -76,6 +76,32 @@ to September rain, June to August temperature, August to November rain and peak 
 snow-free date exists only where Daymet models a snowpack to melt: 239 site-years at 19 sites.
 Annual rain and annual temperature stay in the table of signals and are never a stated driver.
 
+## The climate layer 2026-12-4
+
+The suite's climate layer moved from version 2026-12-3 to 2026-12-4 (`R/climate.R`,
+`data/driver_priors.csv`, `data/climate_aquatic.rds`, `data/aquatic_settings.csv` and
+`scripts/test_climate.R`, byte for byte from the suite release; `data/climate.rds` unchanged). The
+release changes wording only. A scratch build on 2026-12-06 (macOS arm64, R 4.5.2), on the sibling
+commits of master's family, moved no tier, number, driver, lag or count against that family.
+
+- **Reasons.** Three small-mammal reasons in the table were reworded to say what is expected to
+  follow the season's rain. The new text shows under "Why this driver" on the One link card at the
+  14 sites of those settings and in the About table. The release's other text edits are aquatic
+  table text (four conductance reasons and the desert-stream wait), which the Atlas does not print.
+- **One aquatic card line.** The no-driver line for collection density at SYCA now speaks of "a
+  three-year record at one desert stream", since the row prints at every site of its setting.
+- **A statistic stays on one line.** On a narrow screen a line could break between "r =" and its
+  value, between "p =" and its value, or between a number and "°C". The page now puts a no-break
+  space there with `climate_nbsp()`, copied from the layer into `R/cascade_helpers.R`, because the
+  layer is a build input and is never deployed (`scripts/test_helpers.R` requires the copy to give
+  the layer's bytes on every line stored in the bundle). It is applied only where `server.R` draws a
+  line: the land card, "The season in context", the aquatic cards, the measures table's result, the
+  pooled detail and the pin card's test sentence. The bundle, every download and the report PDF keep
+  plain spaces, and `scripts/smoke_app.R` checks both. In a sweep of every width from 320 to 440 px
+  at SRER and OSBS, a statistic in those places broke across two lines in 469 of 4,840 checks
+  (40 statistics, 121 widths) before the change and in none after; on BLDE's aquatic cards, 102 of
+  726 before and none after.
+
 ## The climate layer 2026-12-3
 
 The suite's climate layer moved from version 2026-12-1 to 2026-12-3 (`R/climate.R`,
@@ -172,7 +198,7 @@ The setting replaces the keyword grouping; `biome_class` and its keyword test ar
 
 ## The table of stated drivers
 
-Version 2026-12-3 holds 95 rows for land sites: 32 expected main drivers (two of them for tree
+Version 2026-12-4 holds 95 rows for land sites: 32 expected main drivers (two of them for tree
 growth, which is not testable in this release), 7 second drivers and 56 rows that state no weather
 driver (nine of them for tree growth). Of the 32 expected main drivers, 24 are stated with low
 confidence, 7 with moderate and 1 with strong. Each row gives its reason, its confidence, its basis

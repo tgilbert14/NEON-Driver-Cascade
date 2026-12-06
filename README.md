@@ -87,7 +87,7 @@ year. Water chemistry and aquatic invertebrates are read from their explorers' f
 and shown as context at NEON's aquatic sites, each card as its explorer shows it.
 
 **Drivers stated in advance, by climate.** Each site gets one of ten climate settings by rule from
-its 1991 to 2020 normals. The suite's table of stated drivers (version 2026-12-3: 95 rows for land
+its 1991 to 2020 normals. The suite's table of stated drivers (version 2026-12-4: 95 rows for land
 sites and 68 for aquatic sites) names the weather window expected to matter for each measure in each
 setting, with its reason, its confidence and a source. The Atlas holds no driver list of its own and
 picks nothing by its correlation. The table was written by people who had already seen earlier
