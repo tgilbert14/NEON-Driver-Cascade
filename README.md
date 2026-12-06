@@ -36,7 +36,7 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    names the expected main driver, the years on record and the result. Where no weather driver is
    expected, the row says so and gives the reason. That is a result too.
 
-   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs), plant species and mosquitoes, no clear link for birds, not ready for ground beetles, and no weather driver stated for green-up, introduced plant cover or tree growth; each of the five stated drivers here is marked low confidence](assets/walkthrough-02-measures.jpg)
+   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs), plant species and mosquitoes, no clear link for ground beetles (r = −0.22 over 7 year-pairs, in the other direction) and birds, and no weather driver stated for green-up, introduced plant cover or tree growth; each of the five stated drivers here is marked low confidence](assets/walkthrough-02-measures.jpg)
 
 3. **Read the timeline.** *Weather and living records, year by year* draws the site's stated
    weather windows and every plant and animal measure as one line each, scaled to its own average
@@ -68,7 +68,7 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    what the Atlas can and cannot say, how the expected drivers are chosen, the table of stated
    drivers, where the weather comes from, and the codebook.
 
-   ![About at SRER: five data-check flags, among them an unusually high or low year, green-up resting on a short phenology record and one stated driver whose yearly number is not ready, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
+   ![About at SRER: four data-check flags, among them an unusually high or low year and green-up resting on a short phenology record, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
 
 7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
    export the selected site. **One link** has the year-pairs behind the open link; **All sites** has
