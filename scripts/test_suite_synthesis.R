@@ -36,9 +36,11 @@ stopifnot(all(is_sha(ledger$current_driver_pin[ingested])),
 
 # The audited data authorities date from the October audit. Since the December
 # rebuild the Atlas reads each app's own yearly feed at that app's current
-# watched branch, so all seven pins have moved past the audited commits and
-# every ingested row reads byte_stale until the audit is run again.
-expected_pin_states <- c(byte_current = 0L, byte_stale = 7L, not_ingested = 2L)
+# watched branch, so every pin has moved past the audited commits and every
+# ingested row reads byte_stale until the audit is run again. From the climate
+# layer 2026-12-3 the Atlas also reads Water Chemistry and My Little Inverts, as
+# context at the aquatic sites, so all nine products are ingested.
+expected_pin_states <- c(byte_current = 0L, byte_stale = 9L, not_ingested = 0L)
 observed_pin_states <- table(factor(ledger$pin_state,
                                    levels = names(expected_pin_states)))
 stopifnot(identical(as.integer(observed_pin_states),
@@ -48,19 +50,21 @@ stopifnot(identical(as.integer(observed_pin_states),
 driver <- readRDS("data/cascade.rds")
 # Row counts of the family this ledger ships with. Weather is Daymet for every
 # site and year (46 sites x 2013 to 2025), and the stated links come from the
-# suite's table of drivers (84 rows, version 2026-12-1).
+# suite's table of drivers (95 rows, version 2026-12-3): eight yearly measures
+# at each land site, tree growth among them as context.
 stopifnot(is.list(driver), is.data.frame(driver$annual),
           is.data.frame(driver$site_meta), is.data.frame(driver$suite_links),
           is.data.frame(driver$priors), is.data.frame(driver$pooled),
-          is.data.frame(driver$cards),
+          is.data.frame(driver$cards), is.data.frame(driver$aquatic_cards),
           nrow(driver$annual) == 598L, nrow(driver$site_meta) == 46L,
-          nrow(driver$suite_links) == 337L, nrow(driver$priors) == 84L,
-          identical(driver$meta$priors_version, "2026-12-1"))
+          nrow(driver$suite_links) == 381L, nrow(driver$priors) == 95L,
+          nrow(driver$aquatic_cards) == 136L,
+          identical(driver$meta$priors_version, "2026-12-3"))
 
 driver_name <- c(
   mammal = "mammal", phenology = "phe", plant_diversity = "plant",
   vegetation = "veg", ground_beetle = "beetle", mosquito = "mosq",
-  birds = "bird")
+  birds = "bird", water_chemistry = "water", inverts = "inv")
 source_products <- driver$meta$source_products
 stopifnot(is.data.frame(source_products),
           all(c("product", "commit") %in% names(source_products)))
@@ -70,8 +74,7 @@ for (product in names(driver_name)) {
   stopifnot(nrow(row) == 1L, length(pin) == 1L,
             identical(row$current_driver_pin[[1L]], pin[[1L]]))
 }
-stopifnot(all(ledger$current_driver_pin[
-  ledger$product %in% c("water_chemistry", "inverts")] == "NOT_INGESTED"))
+stopifnot(setequal(names(driver_name), expected_products), all(ingested))
 
 numeric_value <- function(product, column) {
   value <- ledger[ledger$product == product, column, drop = TRUE]
@@ -153,12 +156,57 @@ stopifnot(nrow(harv) == 1L, identical(harv$setting, "temperate_forest"),
                 harv_card$driver_line),
           grepl("^Waiting for ", harv_card$caveat_line))
 
+# Plants in the monsoon desert follow each site's survey month (the Plant Diversity
+# feed states it). Santa Rita surveys in August: species per m2 leads with the same
+# year's monsoon rain; the winter row is counted in the corrected p (0.036 against
+# 0.019) and is never listed. Introduced cover, stated only for winter rain, waits
+# for a spring survey. The Jornada surveys in April: the winter rain before it leads.
+srer_plant <- link_rows("SRER", "plant_richness_m2")
+jorn_plant <- link_rows("JORN", "plant_richness_m2")
+stopifnot(nrow(srer_plant) == 1L, identical(srer_plant$role, "lead"),
+          identical(srer_plant$driver, "precip_monsoon"), identical(srer_plant$lag, 0L),
+          identical(srer_plant$n, 8L), identical(srer_plant$tier, "suggestive"),
+          identical(srer_plant$confidence, "low"), identical(srer_plant$p_adj_also_counts, "precip_winter"),
+          isTRUE(all.equal(round(srer_plant$r, 2), 0.78)),
+          isTRUE(all.equal(round(srer_plant$p, 3), 0.019)), isTRUE(all.equal(round(srer_plant$p_adj, 3), 0.036)),
+          grepl("usually in August", card_row("SRER", "plant_richness_m2")$note_line, fixed = TRUE),
+          identical(link_rows("SRER", "plant_intro_pct")$role, "none"),
+          identical(card_row("SRER", "plant_intro_pct")$caveat_line, "Waiting for a spring survey."),
+          nrow(jorn_plant) == 1L, identical(jorn_plant$driver, "precip_winter"),
+          identical(jorn_plant$n, 9L), identical(jorn_plant$tier, "suggestive"),
+          identical(jorn_plant$confidence, "moderate"), isTRUE(jorn_plant$vote_eligible),
+          grepl("usually in April", card_row("JORN", "plant_richness_m2")$note_line, fixed = TRUE),
+          !any(links$response %in% c("plant_richness_m2", "plant_intro_pct") & links$tier == "not_ready"))
+
+# Tree growth is in the table and marked not testable in this release: its stated
+# driver is shown as context, with no r, no vote and no place in any count.
+tree <- links[links$response == "veg_dbh_increment", , drop = FALSE]
+stopifnot(nrow(tree) == 46L, all(tree$tier %in% c("not_tested", "not_measured", "none")),
+          sum(tree$role == "lead") == 14L, all(is.na(tree$r)), all(is.na(tree$p)),
+          all(is.na(tree$vote)), !any(tree$vote_eligible),
+          !any(grepl("^veg_dbh_increment\\|", pooled$unit)))
+
+# The aquatic context: the apps' own cards at the aquatic sites, by water year for
+# water chemistry. Kings Creek conductance reads r = -0.87 over 8 water years;
+# Sycamore Creek conductance has 2 of the 6 water years a number needs.
+aq <- driver$aquatic_cards
+aq_card <- function(site, response) aq[aq$site == site & aq$response == response, , drop = FALSE]
+stopifnot(length(unique(aq$site)) == 34L, !any(aq$site %in% driver$annual$site),
+          identical(aq_card("KING", "swc_spc")$tier, "suggestive"),
+          identical(aq_card("KING", "swc_spc")$driver_line,
+                    paste("Expected main driver: April to September rain. Specific conductance was lower in water",
+                          "years with a wetter April to September, r = −0.87 over 8 water years, 2016 to 2023.")),
+          identical(aq_card("SYCA", "swc_spc")$tier, "too_few"),
+          identical(aq_card("SYCA", "swc_spc")$caveat_line, "2 of 6 water years so far."))
+
 # No correlation appears anywhere under six year-pairs.
 card_number <- grepl("r = |p = |P = |p under", paste(cards$driver_line, cards$caveat_line))
+aq_number <- grepl("r = |p = |P = |p under", paste(aq$driver_line, aq$caveat_line))
 stopifnot(!any(!is.na(links$r) & (is.na(links$n) | links$n < 6L)),
           !any(!is.na(links$p) & (is.na(links$n) | links$n < 6L)),
           any(links$tier == "too_few"),
-          !any(card_number & cards$tier %in% c("too_few", "none", "not_measured", "not_ready")))
+          !any(card_number & cards$tier %in% c("too_few", "none", "not_measured", "not_ready", "not_tested")),
+          !any(aq_number & aq$tier %in% c("too_few", "none", "not_measured", "not_ready", "not_tested")))
 
 # The count across sites. One stated link has five or more voting sites: green-up
 # against pre-season temperature, at 22 of 24 sites, in a family of one. The

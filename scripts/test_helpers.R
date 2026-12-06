@@ -261,7 +261,7 @@ feed_fixture <- function(product, sites = c("SRER", "HARV"), years = 2018:2022) 
   attr(d, "data_through") <- "2022-12"
   attr(d, "thin_rule") <- "A year is thin when its effort is under 100."
   attr(d, "signals") <- stats::setNames(sprintf("One sentence about %s.", reg$feed_signal), reg$feed_signal)
-  if (identical(product, "plant"))
+  if ("survey_month" %in% CASCADE_FEED_ATTRS_EXTRA[[product]])
     attr(d, "survey_month") <- stats::setNames(rep(NA_integer_, length(sites)), sites)
   d
 }
@@ -272,36 +272,52 @@ feed_keep <- function(new, old) {            # a changed copy keeps the feed's a
 }
 feed_names <- names(CASCADE_FEED_PRODUCTS)
 feed_clean <- stats::setNames(lapply(feed_names, feed_fixture), feed_names)
-check(identical(feed_names, c("mammal", "plant", "bird", "mosq")) &&
+check(identical(feed_names, c("mammal", "plant", "bird", "mosq", "veg", "water", "inv")) &&
         identical(unname(CASCADE_FEED_PRODUCTS),
-                  c("DP1.10072.001", "DP1.10058.001", "DP1.10003.001", "DP1.10043.001")) &&
+                  c("DP1.10072.001", "DP1.10058.001", "DP1.10003.001", "DP1.10043.001",
+                    "DP1.10098.001", "DP1.20093.001", "DP1.20120.001")) &&
+        identical(CASCADE_FEED_AND_SITES, "veg") &&
+        identical(CASCADE_AQUATIC_PRODUCTS, c("water", "inv")) &&
+        identical(CASCADE_FEED_ATTRS_EXTRA, list(plant = "survey_month", inv = "survey_month")) &&
         identical(CASCADE_FEED_CONTRACT, "neon-annual-signals-v1") &&
         identical(CASCADE_FEED_FILE, "data/annual_signals.rds") &&
         identical(names(CASCADE_FEED_COLUMNS),
                   c("site", "year", "signal", "value", "unit", "effort", "effort_unit", "thin", "note")) &&
         all(vapply(feed_names, function(p) !length(cascade_feed_problems(feed_clean[[p]], p)), logical(1))),
-      "a well-formed feed passes the contract for each of the four products")
+      "a well-formed feed passes the contract for each of the seven feed products")
 
 # Which feed signal becomes which Atlas column, and which yearly measure it is tested as,
 # is a decision, so it is written out here by hand and the registry must match it.
+# Aquatic signals are never a column of the terrestrial analysis table (wide FALSE).
 registry_oracle <- data.frame(
-  product = c("mammal", "mammal", "plant", "plant", "bird", "bird", "mosq", "mosq", "mosq", "mosq"),
+  product = c("mammal", "mammal", "plant", "plant", "bird", "bird", "mosq", "mosq", "mosq", "mosq",
+              "veg", "water", "water", "inv", "inv"),
   feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2", "plant_intro_pct",
                   "bird_index", "bird_richness_rare", "mosq_activity_night", "mosq_activity_pooled",
-                  "mosq_richness_rare", "mosq_culex_share"),
+                  "mosq_richness_rare", "mosq_culex_share", "veg_dbh_increment",
+                  "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness", "plant_intro_pct",
           "bird_index", "bird_richness", "mosq_activity", "mosq_activity_pooled",
-          "mosq_richness", "mosq_culex"),
+          "mosq_richness", "mosq_culex", "veg_dbh_increment",
+          "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct", "bird_index", "",
-               "mosq_activity", "", "", ""),
-  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
+               "mosq_activity", "", "", "", "veg_dbh_increment",
+               "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
+           FALSE, FALSE, FALSE, FALSE),
   stringsAsFactors = FALSE)
 feed_resp <- CASCADE_FEED_REGISTRY[nzchar(CASCADE_FEED_REGISTRY$response), , drop = FALSE]
+feed_resp_land <- feed_resp[!feed_resp$product %in% CASCADE_AQUATIC_PRODUCTS, , drop = FALSE]
+feed_resp_water <- feed_resp[feed_resp$product %in% CASCADE_AQUATIC_PRODUCTS, , drop = FALSE]
+feed_is_aquatic <- CASCADE_FEED_REGISTRY$product %in% CASCADE_AQUATIC_PRODUCTS
 check(identical(CASCADE_FEED_REGISTRY[names(registry_oracle)], registry_oracle) &&
         !anyDuplicated(CASCADE_FEED_REGISTRY$key) &&
-        identical(CASCADE_RESPONSES$signal[match(feed_resp$response, CASCADE_RESPONSES$response)],
-                  feed_resp$key) &&
-        all(CASCADE_FEED_REGISTRY$layer %in% c("producer", "consumer")) &&
+        identical(CASCADE_RESPONSES$signal[match(feed_resp_land$response, CASCADE_RESPONSES$response)],
+                  feed_resp_land$key) &&
+        identical(feed_resp_water$response, CASCADE_AQUATIC_RESPONSES$response) &&
+        identical(feed_resp_water$product, CASCADE_AQUATIC_RESPONSES$product) &&
+        all(CASCADE_FEED_REGISTRY$layer[!feed_is_aquatic] %in% c("producer", "consumer")) &&
+        all(CASCADE_FEED_REGISTRY$layer[feed_is_aquatic] == "aquatic") &&
         all(nzchar(CASCADE_FEED_REGISTRY$label)) && all(nzchar(CASCADE_FEED_REGISTRY$unit)) &&
         all(nzchar(CASCADE_FEED_REGISTRY$higher_is)),
       "the feed registry maps each feed signal to the Atlas column and measure written out by hand")
@@ -349,14 +365,17 @@ feed_breaks <- list(
 feed_missed <- character()
 for (b in feed_breaks) for (p in feed_names) {
   res <- cascade_feed_problems(b[[3]](feed_clean[[p]]), p)
-  if (!any(grepl(b[[2]], res, fixed = TRUE))) feed_missed <- c(feed_missed, sprintf("%s (%s)", b[[1]], p))
+  # A feed with one signal (tree growth) left without it has no rows at all.
+  want <- if (identical(b[[1]], "a required signal missing") &&
+              sum(CASCADE_FEED_REGISTRY$product == p) == 1L) "no rows" else b[[2]]
+  if (!any(grepl(want, res, fixed = TRUE))) feed_missed <- c(feed_missed, sprintf("%s (%s)", b[[1]], p))
 }
 check(!length(feed_missed) &&
         all(vapply(feed_names, function(p) expect_error(cascade_feed_validate(
           feed_breaks[[1]][[3]](feed_clean[[p]]), p)), logical(1))) &&
         identical(cascade_feed_problems(feed_clean$mammal, "beetle"),
                   "'beetle' is not a product that reads a feed"),
-      sprintf("each of %d ways a feed can break the contract is refused by name, for all four products",
+      sprintf("each of %d ways a feed can break the contract is refused by name, for all seven feed products",
               length(feed_breaks)),
       paste(feed_missed, collapse = "; "))
 
@@ -365,7 +384,11 @@ feed_extra <- list(
   list("plant", "survey_month", function(d) { attr(d, "survey_month") <- NULL; d }),
   list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 13L, HARV = 6L); d }),
   list("plant", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 7L); d }),
+  list("inv", "survey_month", function(d) { attr(d, "survey_month") <- NULL; d }),
+  list("inv", "survey_month", function(d) { attr(d, "survey_month") <- c(SRER = 0L, HARV = 6L); d }),
   list("mammal", "attributes are", function(d) { attr(d, "survey_month") <- c(SRER = 7L, HARV = 6L); d }),
+  list("water", "attributes are", function(d) { attr(d, "survey_month") <- c(SRER = 7L, HARV = 6L); d }),
+  list("veg", "attributes are", function(d) { attr(d, "survey_month") <- c(SRER = 7L, HARV = 6L); d }),
   list("bird", "must have one unit", function(d) {
     d$unit[d$signal == "bird_index" & d$site == "HARV"] <- "another unit"; d }),
   list("mammal", "must have one unit", function(d) {
@@ -373,15 +396,17 @@ feed_extra <- list(
 feed_extra_missed <- vapply(feed_extra, function(b)
   !any(grepl(b[[2]], cascade_feed_problems(b[[3]](feed_clean[[b[[1]]]]), b[[1]]), fixed = TRUE)), logical(1))
 plant_months <- feed_clean$plant; attr(plant_months, "survey_month") <- c(SRER = 7L, HARV = NA_integer_)
+inv_months <- feed_clean$inv; attr(inv_months, "survey_month") <- c(SRER = 4L, HARV = 9L)
 check(!any(feed_extra_missed) &&
         !length(cascade_feed_problems(plant_months, "plant")) &&
+        !length(cascade_feed_problems(inv_months, "inv")) &&
         !length(cascade_feed_problems(feed_clean$bird, "bird")) &&
         length(unique(feed_clean$bird$unit[feed_clean$bird$signal == "bird_richness_rare"])) == 2L &&
         length(unique(feed_clean$mosq$unit[feed_clean$mosq$signal == "mosq_richness_rare"])) == 2L &&
         all(CASCADE_FEED_REGISTRY$unit_by_site[CASCADE_FEED_REGISTRY$feed_signal %in%
               c("bird_richness_rare", "mosq_richness_rare")]) &&
         sum(CASCADE_FEED_REGISTRY$unit_by_site) == 2L,
-      "survey_month is required of plants only; only rarefied richness may change unit between sites")
+      "survey_month is required of plants and aquatic invertebrates only; only rarefied richness may change unit between sites")
 
 # A feed on disk: read, marked as UTF-8, validated; a missing, damaged or
 # mismatched file stops the build and there is no fallback reader.
@@ -1442,17 +1467,22 @@ check(all(vapply(c(
         grepl("cascade_data_frame(d, sprintf(\"%s beetle bundle\", site))",
               build_source, fixed = TRUE),
       "every existing vegetation and beetle bundle fails closed")
-# The four feed products are read through the validator, from the feed file only;
-# the readers that recomputed their numbers are gone and nothing calls them.
+# The seven feed products are read through the validator, from the feed file only;
+# the readers that recomputed their numbers are gone and nothing calls them. The
+# aquatic feeds are assembled apart and never join the terrestrial table.
 adapter_gone <- c("ann_plant", "ann_mammal", "ann_bird", "ann_mosq", "cascade_mammal_",
                   "CASCADE_MAMMAL_", "CASCADE_PLANT_OCC_REQUIRED", "CASCADE_BIRD_OBS_REQUIRED",
                   "CASCADE_MOSQ_", "cascade_mosq_effort", "mammal_mnka", "MAMMAL_SHAPE")
 check(grepl("cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)", build_source, fixed = TRUE) &&
-        grepl("cascade_feed_assemble(FEEDS,", build_source, fixed = TRUE) &&
+        grepl("TERRESTRIAL_FEEDS <- FEEDS[setdiff(names(FEEDS), CASCADE_AQUATIC_PRODUCTS)]",
+              build_source, fixed = TRUE) &&
+        grepl("cascade_feed_assemble(TERRESTRIAL_FEEDS,", build_source, fixed = TRUE) &&
+        grepl("cascade_feed_assemble(AQUATIC_FEEDS, AQUATIC_SITES,", build_source, fixed = TRUE) &&
+        !grepl("cascade_feed_assemble(FEEDS,", build_source, fixed = TRUE) &&
         !any(vapply(adapter_gone, grepl, logical(1), x = paste(adapter_source, build_source,
                                                                  helper_source_text, collapse = "\n"),
                     fixed = TRUE)),
-      "small mammals, plants, birds and mosquitoes are read from their feeds; the old readers are gone")
+      "seven products are read from their feeds, the aquatic two apart; the old readers are gone")
 check(!grepl("round\\s*\\(", build_source),
       "analytical annual fields retain full precision in the built artifact")
 check(!any(vapply(list(oracle_veg_bundle, oracle_veg_legacy_bundle, oracle_veg_event_bundle),
@@ -1539,12 +1569,22 @@ same_table <- function(a, b) {
   }
   isTRUE(all.equal(utf8(a), utf8(b), check.attributes = FALSE))
 }
+# The weather file keeps the copy of the table it was built with (2026-12-1); the
+# layer reads the stated drivers from data/driver_priors.csv beside it, so the
+# table the bundle names is the CSV's, whose md5 the layer itself pins.
+priors_csv <- utils::read.csv("data/driver_priors.csv", stringsAsFactors = FALSE,
+                              fileEncoding = "UTF-8")
+layer_pins <- new.env()
+eval(parse(text = grep("^CLIMATE_PRIORS_(MD5|VERSION) <- ",
+                       readLines("R/climate.R", warn = FALSE), value = TRUE)), envir = layer_pins)
 check(identical(clim$meta$schema, CASCADE_CLIMATE_SCHEMA) &&
         identical(cascade$meta$climate_schema, CASCADE_CLIMATE_SCHEMA) &&
         identical(cascade$meta$climate_md5, unname(tools::md5sum("data/climate.rds"))) &&
         identical(cascade$meta$priors_md5, unname(tools::md5sum("data/driver_priors.csv"))) &&
-        identical(cascade$meta$priors_md5, clim$meta$priors_md5) &&
-        identical(cascade$meta$priors_version, unique(as.character(clim$priors$version))) &&
+        identical(cascade$meta$priors_md5, layer_pins$CLIMATE_PRIORS_MD5) &&
+        identical(cascade$meta$priors_version, layer_pins$CLIMATE_PRIORS_VERSION) &&
+        identical(cascade$meta$priors_version, unique(as.character(priors_csv$version))) &&
+        identical(cascade$meta$climate_aquatic_md5, unname(tools::md5sum("data/climate_aquatic.rds"))) &&
         identical(cascade$meta$climate_doi, clim$meta$doi) &&
         identical(as.integer(cascade$meta$climate_years), as.integer(clim$meta$years)),
       "bundle names the exact climate bundle and driver table it was built from",
@@ -1621,10 +1661,17 @@ check(!anyNA(domain_row) && !anyNA(expected_domain) &&
         identical(enc2utf8(as.character(site_meta$setting_fact)), enc2utf8(as.character(clim_set$fact))) &&
         identical(enc2utf8(as.character(site_meta$setting_rule)), enc2utf8(as.character(clim_set$rule))),
       "each site's NEON domain is the site table's and its climate setting is the climate bundle's")
+# The driver table is the one the layer's own loader reads: the terrestrial rows of
+# data/driver_priors.csv, never the older copy kept inside the weather file.
+layer_env <- new.env()
+eval(parse(file = "R/climate.R", encoding = "UTF-8", keep.source = FALSE), envir = layer_env)
+clim_loaded <- layer_env$climate_load("data/climate.rds")
 check(same_table(settings, clim$settings[clim$settings$site %in% annual_sites, , drop = FALSE]) &&
-        same_table(priors, clim$priors),
+        !is.null(clim_loaded) && same_table(priors, clim_loaded$priors) &&
+        identical(unique(as.character(priors$version)), cascade$meta$priors_version) &&
+        nrow(priors) < nrow(priors_csv),
       "the bundle's climate settings and driver table are the suite's, unchanged",
-      sprintf("%d settings, %d driver rows", nrow(settings), nrow(priors)))
+      sprintf("%d settings, %d terrestrial driver rows of %d", nrow(settings), nrow(priors), nrow(priors_csv)))
 check(!any(grepl("^biome", names(site_meta))) && !any(grepl("biome", names(suite))) &&
         !any(grepl("biome", names(cascade$meta$data_caveats))) &&
         !any(grepl("biome", names(neon_sites))),
@@ -1871,22 +1918,39 @@ check(all(vapply(annual[greenup_width_cols], function(x)
                  annual$greenup_onset_interval_p90_days <=
                    annual$greenup_onset_interval_max_days)),
       "green-up contributor interval-width keys and ordering reconcile exactly")
-# The four feed products: annual_long holds the feeds' rows; the analysis table holds
-# the same numbers with each thin year as NA, and the effort behind every number
-# beside it. The numbers themselves are the product apps' own and are compared with
-# the feed files further down when the source snapshot is present.
+# The five terrestrial feed products: annual_long holds the feeds' rows; the analysis
+# table holds the same numbers with each thin year as NA, and the effort behind every
+# number beside it. The numbers themselves are the product apps' own and are compared
+# with the feed files further down when the source snapshot is present. The two
+# aquatic feeds are held apart, in aquatic_long, at their own sites.
 feed_long <- cascade$annual_long
-feed_wide_keys <- registry_oracle$key[registry_oracle$wide]
+land_oracle <- registry_oracle[!registry_oracle$product %in% CASCADE_AQUATIC_PRODUCTS, , drop = FALSE]
+water_oracle <- registry_oracle[registry_oracle$product %in% CASCADE_AQUATIC_PRODUCTS, , drop = FALSE]
+land_feed_products <- setdiff(names(CASCADE_FEED_PRODUCTS), CASCADE_AQUATIC_PRODUCTS)
+feed_wide_keys <- land_oracle$key[land_oracle$wide]
 feed_thin_key <- paste(feed_long$site, feed_long$year, feed_long$key)[feed_long$thin]
 check(is.null(cascade_annual_long_problem(feed_long, annual)) &&
-        setequal(unique(feed_long$key), registry_oracle$key) &&
+        setequal(unique(feed_long$key), land_oracle$key) &&
         all(feed_long$site %in% annual_sites) &&
         all(feed_long$year >= cascade$meta$min_year & feed_long$year <= cascade$meta$last_complete_year) &&
         any(feed_long$thin) && any(!feed_long$thin) &&
         all(nzchar(feed_long$unit)) && all(nzchar(feed_long$effort_unit)) &&
-        identical(sort(unique(feed_long$product)), sort(names(CASCADE_FEED_PRODUCTS))),
+        identical(sort(unique(feed_long$product)), sort(land_feed_products)),
       "annual_long holds every registered feed row, thin years included, and the analysis table is exactly that with thin years as NA",
       sprintf("%d rows, %d thin", nrow(feed_long), sum(feed_long$thin)))
+aq_long <- cascade$aquatic_long
+aq_set <- readRDS("data/climate_aquatic.rds")$settings
+check(identical(names(aq_long), CASCADE_ANNUAL_LONG_COLS) && nrow(aq_long) > 0L &&
+        setequal(unique(aq_long$key), water_oracle$key) &&
+        identical(sort(unique(aq_long$product)), sort(CASCADE_AQUATIC_PRODUCTS)) &&
+        all(aq_long$site %in% aq_set$site) && !any(aq_long$site %in% annual_sites) &&
+        !any(water_oracle$key %in% names(annual)) &&
+        !anyDuplicated(aq_long[c("site", "year", "key")]) &&
+        all(is.finite(aq_long$value) | aq_long$thin) && any(aq_long$thin) &&
+        identical(order(aq_long$site, aq_long$year, aq_long$key, method = "radix"), seq_len(nrow(aq_long))),
+      "the aquatic feeds are held apart at their own sites and never join the terrestrial table",
+      sprintf("%d rows at %d aquatic sites, %d thin, years %d to %d", nrow(aq_long),
+              length(unique(aq_long$site)), sum(aq_long$thin), min(aq_long$year), max(aq_long$year)))
 check(all(vapply(feed_wide_keys, function(k)
           identical(is.finite(annual[[k]]), is.finite(annual[[paste0(k, "_effort")]])) &&
             all(annual[[paste0(k, "_effort")]][is.finite(annual[[paste0(k, "_effort")]])] >= 0), logical(1))) &&
@@ -1962,8 +2026,8 @@ check(all(!present) || same_num(
           annual$beetle_catch_event_trap_nights[present], tolerance = 1e-15),
       "beetle recorded-effort support reproduces index")
 
-# All seven source products must have exact, nonempty provenance and output coverage.
-products <- c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle")
+# All nine source products must have exact, nonempty provenance and output coverage.
+products <- c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle", "water", "inv")
 expected_origins <- c(
   mammal = "github.com/tgilbert14/neon-small-mammal-tracker-app",
   plant = "github.com/tgilbert14/neon-plant-diversity",
@@ -1971,7 +2035,9 @@ expected_origins <- c(
   bird = "github.com/tgilbert14/neon-breeding-birds",
   phe = "github.com/tgilbert14/neon-plant-phenology-explorer",
   mosq = "github.com/tgilbert14/neon-mosquito-pulse",
-  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker")
+  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker",
+  water = "github.com/tgilbert14/neon-waterchemistry-analyte-viewer-app",
+  inv = "github.com/tgilbert14/neon-my-little-inverts")
 sp <- cascade$meta$source_products
 pc <- cascade$meta$product_coverage
 si <- cascade$meta$source_inputs
@@ -1980,19 +2046,26 @@ bt <- cascade$meta$build_toolchain
 
 check_cols(sp, c("product", "repo", "origin", "commit", "commit_epoch",
                  "clean", "n_site_files", "input_kind"), "source-product provenance schema")
-# Four products reach the Atlas as one feed file each; the other three as site bundles.
-check(identical(as.character(sp$input_kind[match(names(CASCADE_FEED_PRODUCTS), sp$product)]),
-                rep("feed", 4L)) &&
-        all(sp$input_kind[!sp$product %in% names(CASCADE_FEED_PRODUCTS)] == "sites") &&
+# Six products reach the Atlas as one feed file each; vegetation as its feed and its
+# site bundles (the stand context); phenology and ground beetles as site bundles.
+expected_kind <- c(mammal = "feed", plant = "feed", veg = "feed+sites", bird = "feed",
+                   phe = "sites", mosq = "feed", beetle = "sites", water = "feed", inv = "feed")
+aq_settings_n <- nrow(readRDS("data/climate_aquatic.rds")$settings)
+check(identical(as.character(sp$input_kind), unname(expected_kind[as.character(sp$product)])) &&
         all(sp$n_site_files[sp$input_kind == "feed"] == 1L) &&
         all(sp$n_site_files[sp$input_kind == "sites"] > 1L) &&
+        all(sp$n_site_files[sp$input_kind == "feed+sites"] > 2L) &&
         identical(cascade$meta$feed_contract, CASCADE_FEED_CONTRACT) &&
         identical(as.character(cascade$meta$feeds$product), names(CASCADE_FEED_PRODUCTS)) &&
         identical(as.character(cascade$meta$feeds$dpid), unname(CASCADE_FEED_PRODUCTS)) &&
+        identical(as.character(cascade$meta$feeds$site_set),
+                  ifelse(names(CASCADE_FEED_PRODUCTS) %in% CASCADE_AQUATIC_PRODUCTS, "aquatic", "terrestrial")) &&
         all(cascade$meta$feeds$contract == CASCADE_FEED_CONTRACT) &&
         all(nzchar(cascade$meta$feeds$thin_rule)) && all(cascade$meta$feeds$n_rows > 0L) &&
-        all(cascade$meta$feeds$n_sites_in_scope <= length(annual_sites)),
-      "four products are read from their feed files and each feed's contract, release and thin rule are recorded",
+        all(cascade$meta$feeds$n_sites_in_scope[cascade$meta$feeds$site_set == "terrestrial"] <= length(annual_sites)) &&
+        all(cascade$meta$feeds$n_sites_in_scope[cascade$meta$feeds$site_set == "aquatic"] <= aq_settings_n) &&
+        identical(as.integer(cascade$meta$n_aquatic_sites), aq_settings_n),
+      "seven products are read from their feed files and each feed's contract, release, thin rule and site set are recorded",
       paste(sprintf("%s %s", cascade$meta$feeds$product, cascade$meta$feeds$data_through), collapse = "; "))
 # F16 release basis: test-owned synthetic bundles with hand-written expectations.
 rel_a <- list(obs = data.frame(collectDate = as.Date(c("2024-06-01", "2025-03-10"))),
@@ -2027,7 +2100,7 @@ check(all(c("release", "doi", "schema", "data_through", "provisional_from") %in%
       "source products carry release, DOI, schema, data-through and provisional-from fields")
 check(nrow(sp) == length(products) && !anyDuplicated(sp$product) &&
         setequal(as.character(sp$product), products),
-      "exactly seven source products are fingerprinted",
+      "exactly nine source products are fingerprinted",
       paste(sort(sp$product), collapse = ", "))
 check(!anyNA(sp$repo) && all(nzchar(as.character(sp$repo))) &&
         !anyNA(sp$origin) && all(nzchar(as.character(sp$origin))) &&
@@ -2075,7 +2148,7 @@ expected_local_build_paths <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
   "R/site_metadata.R", "R/source_adapters.R",
-  "R/climate.R", "data/climate.rds", "data/driver_priors.csv")
+  "R/climate.R", "data/climate.rds", "data/climate_aquatic.rds", "data/driver_priors.csv")
 check(is.data.frame(lbi) &&
         identical(names(lbi), c("relative_path", "md5")) &&
         identical(as.character(lbi$relative_path),
@@ -2103,7 +2176,10 @@ check(nrow(si) > 0L && !anyNA(si$product) &&
         all(table(factor(si$product, levels = products)) > 0L) &&
         all(vapply(names(CASCADE_FEED_PRODUCTS), function(p)
           "data/annual_signals.rds" %in% si$relative_path[si$product == p], logical(1))) &&
-        all(si$relative_path[si$product %in% c("plant", "bird", "mosq")] == "data/annual_signals.rds") &&
+        all(si$relative_path[si$product %in% c("plant", "bird", "mosq", "water", "inv")] ==
+              "data/annual_signals.rds") &&
+        all(grepl("^data/(annual_signals\\.rds|sites/[A-Z]{4}\\.rds)$", si$relative_path[si$product == "veg"])) &&
+        sum(grepl("^data/sites/", si$relative_path[si$product == "veg"])) > 1L &&
         all(grepl("^data/(annual_signals\\.rds|env/[A-Z]{4}\\.rds)$", si$relative_path[si$product == "mammal"])),
       "every required tracked source input has one exact nonempty fingerprint, and each feed file is among them",
       sprintf("%d files", nrow(si)))
@@ -2119,7 +2195,9 @@ check_cols(pc, c("product", "signal", "n_nonmissing", "n_sites"),
 expected_coverage_keys <- c(
   "mammal|mammal_cpue", "plant|plant_richness", "bird|bird_index",
   "phe|greenup_doy", "mosq|mosq_activity", "beetle|beetle_activity",
-  paste("climate", weather_keys, sep = "|"), "veg|veg_ba_ha")
+  "veg|veg_dbh_increment",
+  paste("climate", weather_keys, sep = "|"), "veg|veg_ba_ha",
+  "water|swc_spc", "water|swc_doc", "inv|inv_density", "inv|inv_ept_share")
 coverage_key <- paste(pc$product, pc$signal, sep = "|")
 check(nrow(pc) == length(expected_coverage_keys) &&
         !anyDuplicated(coverage_key) &&
@@ -2128,7 +2206,10 @@ check(nrow(pc) == length(expected_coverage_keys) &&
       "product coverage has the exact product-signal inventory")
 coverage_expected <- lapply(seq_len(nrow(pc)), function(i) {
   key <- as.character(pc$signal[i])
-  if (identical(key, "veg_ba_ha")) {
+  if (key %in% water_oracle$key) {
+    r <- aq_long[aq_long$key == key & !aq_long$thin & is.finite(aq_long$value), , drop = FALSE]
+    c(n_nonmissing = nrow(r), n_sites = length(unique(r$site)))
+  } else if (identical(key, "veg_ba_ha")) {
     c(n_nonmissing = sum(is.finite(site_meta$veg_ba_ha)),
       n_sites = sum(is.finite(site_meta$veg_ba_ha)))
   } else {
@@ -2180,41 +2261,71 @@ check(nrow(suite) > 0L && !anyDuplicated(link_key(suite)) &&
       "stated-link key (site, response, role, driver, lag) is unique and typed",
       sprintf("%d rows", nrow(suite)))
 
-# The seven yearly measures, the annual column that holds each today, whether that
+# The eight yearly measures, the annual column that holds each today, whether that
 # number may be read (rule c) and the month a same-year driver window must end by
 # (rule d). Written here by hand: changing which measure is ready is a decision,
-# so it has to be made in the registry and here.
+# so it has to be made in the registry and here. Tree growth is in the table and
+# ready, but the suite table marks it not testable in this release.
 test_responses <- data.frame(
   response = c("mammal_cpue", "greenup_doy", "plant_richness_m2", "plant_intro_pct",
-               "beetle_activity", "mosq_activity", "bird_index"),
+               "beetle_activity", "mosq_activity", "bird_index", "veg_dbh_increment"),
   signal = c("mammal_cpue", "greenup_doy", "plant_richness", "plant_intro_pct",
-             "beetle_activity", "mosq_activity", "bird_index"),
-  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
-  usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L),
+             "beetle_activity", "mosq_activity", "bird_index", "veg_dbh_increment"),
+  ready = c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE),
+  usual_month = c(NA, NA, NA, 6L, 9L, 9L, 6L, NA),
+  testable = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE),
   stringsAsFactors = FALSE)
-# A measure that is ready in general can still be held in one climate setting. NEON
-# surveys plants twice in some years at monsoon-desert sites, and the Plant Diversity
-# feed does not yet say which month its one survey bout falls in, so the stated rain
-# season cannot be matched to it. Written here by hand; the producer must agree.
-hold_oracle <- data.frame(response = c("plant_richness_m2", "plant_intro_pct"),
-                          setting = "monsoon_desert", stringsAsFactors = FALSE)
 check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
         identical(CASCADE_RESPONSES$signal, test_responses$signal) &&
         identical(CASCADE_RESPONSES$ready, test_responses$ready) &&
         identical(as.integer(CASCADE_RESPONSES$usual_month), as.integer(test_responses$usual_month)) &&
         all(test_responses$signal %in% names(annual)) &&
         setequal(test_responses$response, unique(priors$response)) &&
+        identical(test_responses$response[!test_responses$testable],
+                  sort(unique(priors$response[priors$testable %in% "no"]))) &&
+        all(priors$testable[priors$response %in% test_responses$response[test_responses$testable]] == "yes") &&
         all(grepl("^Not ready: ", CASCADE_RESPONSES$ready_reason[!test_responses$ready])) &&
         !any(grepl("^Not ready", CASCADE_RESPONSES$ready_reason[test_responses$ready])),
-      "the seven yearly measures: only ground beetles are held as not ready everywhere",
+      "the eight yearly measures: only ground beetles are held as not ready; tree growth is not testable in this release",
       paste(test_responses$response[!test_responses$ready], collapse = ", "))
-check(identical(CASCADE_RESPONSE_HOLDS[c("response", "setting")], hold_oracle) &&
-        all(grepl("^Not ready: ", CASCADE_RESPONSE_HOLDS$reason)) &&
-        all(vapply(seq_len(nrow(hold_oracle)), function(i) is.character(
-          cascade_response_hold(hold_oracle$response[i], hold_oracle$setting[i])), logical(1))) &&
-        is.null(cascade_response_hold("plant_richness_m2", "grassland_savanna")) &&
-        is.null(cascade_response_hold("mammal_cpue", "monsoon_desert")),
-      "plant species and introduced cover are held as not ready in the monsoon desert only, with the reason stated")
+# The survey month. The plant holds at the two monsoon-desert sites are lifted:
+# the Plant Diversity feed now states each site's survey month and the layer picks
+# the rain season by it (rule of record, lead 2026-12-05). Written here by hand for
+# the two sites. Santa Rita's survey is usually in August, under the summer monsoon,
+# so species per m2 leads with the same year's monsoon rain (the table's second row
+# for that setting) and the winter row stays only inside that lead's second p: it is
+# never listed and never given a tier. Introduced cover is stated only for winter rain,
+# so at an August survey no driver is stated and the card waits for a spring survey.
+# The Jornada's survey is usually in April, after the winter: the winter rows lead and
+# the monsoon row, which comes after the survey, is set aside.
+sm_tab <- cascade$meta$survey_months
+check(is.data.frame(sm_tab) && identical(names(sm_tab), c("product", "site", "survey_month")) &&
+        setequal(unique(sm_tab$product), c("plant", "inv")) &&
+        all(sm_tab$site[sm_tab$product == "plant"] %in% annual_sites) &&
+        !any(sm_tab$site[sm_tab$product == "inv"] %in% annual_sites) &&
+        all(is.na(sm_tab$survey_month) | sm_tab$survey_month %in% 1:12) &&
+        identical(sm_tab$survey_month[sm_tab$product == "plant" & sm_tab$site == "SRER"], 8L) &&
+        identical(sm_tab$survey_month[sm_tab$product == "plant" & sm_tab$site == "JORN"], 4L) &&
+        !exists("CASCADE_RESPONSE_HOLDS") && !exists("cascade_response_hold"),
+      "the bundle keeps the survey month each feed states; the monsoon-desert plant holds are gone",
+      sprintf("%d plant sites, %d aquatic sites; SRER August, JORN April",
+              sum(sm_tab$product == "plant"), sum(sm_tab$product == "inv")))
+plant_sm <- stats::setNames(sm_tab$survey_month[sm_tab$product == "plant"], sm_tab$site[sm_tab$product == "plant"])
+survey_oracle <- function(site, response, p) {
+  if (identical(site, "SRER") && identical(response, "plant_richness_m2")) {
+    p <- p[!(p$driver == "precip_winter" & p$lag_years %in% 0L), , drop = FALSE]
+    p$tier[p$driver == "precip_monsoon" & p$lag_years %in% 0L] <- "lead"
+  } else if (identical(site, "SRER") && identical(response, "plant_intro_pct")) {
+    i <- which(p$tier == "lead" & p$driver == "precip_winter" & p$lag_years %in% 0L)
+    p$tier[i] <- "none"; p$driver[i] <- ""; p$sign[i] <- ""; p$lag_years[i] <- NA; p$confidence[i] <- ""
+    p$reason[i] <- paste("A link with winter rain is expected only in a spring survey; NEON's yearly",
+                         "survey here is usually in August, during the summer monsoon")
+    p$waiting_for[i] <- "a spring survey"
+  } else if (identical(site, "JORN") && identical(response, "plant_richness_m2")) {
+    p <- p[!(p$driver == "precip_monsoon" & p$lag_years %in% 0L), , drop = FALSE]
+  }
+  p
+}
 
 # Which driver-table rows apply at a site: the rows for its climate setting that
 # hold for every site, plus any written for that site. Where a main driver is
@@ -2224,6 +2335,7 @@ expected_links <- do.call(rbind, lapply(annual_sites, function(s) {
   do.call(rbind, lapply(seq_len(nrow(test_responses)), function(i) {
     p <- priors[priors$setting == site_setting & priors$response == test_responses$response[i] &
                   priors$site %in% c("", s), , drop = FALSE]
+    p <- survey_oracle(s, test_responses$response[i], p)
     if (!nrow(p)) return(NULL)
     if (any(p$tier == "lead")) p <- p[p$tier != "none", , drop = FALSE]
     data.frame(site = s, response = test_responses$response[i], signal = test_responses$signal[i],
@@ -2254,8 +2366,7 @@ check(utf8_same(suite$signal, expected_links$signal[expected_row]) &&
                   as.character(settings$setting[match(suite$site, settings$site)])) &&
         identical(as.character(suite$domain),
                   as.character(site_meta$domain[match(suite$site, site_meta$site)])) &&
-        identical(suite$ready, test_responses$ready[match(suite$response, test_responses$response)] &
-                    !paste(suite$response, suite$setting) %in% paste(hold_oracle$response, hold_oracle$setting)),
+        identical(suite$ready, test_responses$ready[match(suite$response, test_responses$response)]),
       "each stated link carries the driver table's sign, confidence, basis, reason and source unchanged")
 site_response <- paste(suite$site, suite$response, sep = "|")
 lead_or_none <- table(factor(site_response[suite$role %in% c("lead", "none")],
@@ -2279,7 +2390,7 @@ result_tiers <- c("supported", "suggestive", "no_clear_link", "opposite")
 number_cols <- c("r", "p", "p_adj", "lo", "hi", "r_detrended")
 has_number <- Reduce(`|`, lapply(number_cols, function(k) !is.na(suite[[k]])))
 has_result <- suite$tier %in% result_tiers
-check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "not_ready")) &&
+check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "not_ready", "not_tested")) &&
         !any(has_number & !has_result) &&
         !any(has_number & (is.na(suite$n) | suite$n < 6L)) &&
         all(!has_result | (is.finite(suite$n) & suite$n >= 6L & is.finite(suite$r) &
@@ -2291,22 +2402,37 @@ check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "no
       sprintf("%d rows with a result, %d without", sum(has_result), sum(!has_result & suite$role != "none")))
 
 # Plant species per m2 and introduced cover at the two monsoon-desert sites (Santa Rita
-# and the Jornada) are held as not ready, with the reason on the card. The same rows at
-# every other setting are ready, so they are tested and shown.
-plant_rows <- suite[suite$response %in% hold_oracle$response & suite$role != "none", , drop = FALSE]
-plant_held <- plant_rows$setting == "monsoon_desert"
-plant_cards <- cards[cards$response %in% hold_oracle$response, , drop = FALSE]
-plant_cards$setting <- settings$setting[match(plant_cards$site, settings$site)]
-plant_cards_held <- plant_cards[plant_cards$setting == "monsoon_desert", , drop = FALSE]
-check(any(plant_held) && setequal(unique(plant_rows$site[plant_held]), c("SRER", "JORN")) &&
-        all(!plant_rows$ready[plant_held]) && all(plant_rows$tier[plant_held] == "not_ready") &&
-        all(is.na(plant_rows$r[plant_held]) & is.na(plant_rows$p[plant_held]) & is.na(plant_rows$vote[plant_held])) &&
-        all(plant_rows$ready[!plant_held]) && any(plant_rows$tier[!plant_held] %in% result_tiers) &&
-        nrow(plant_cards_held) > 0L && all(plant_cards_held$tier == "not_ready") &&
-        identical(as.character(plant_cards_held$caveat_line),
-                  CASCADE_RESPONSE_HOLDS$reason[match(plant_cards_held$response, CASCADE_RESPONSE_HOLDS$response)]),
-      "Santa Rita and Jornada plant rows are held as not ready with the reason on the card; other settings are tested",
-      sprintf("%d held rows, %d tested or waiting rows elsewhere", sum(plant_held), sum(!plant_held)))
+# and the Jornada) are no longer held: each is read at the site's survey month. The kept
+# winter row at Santa Rita's August survey is counted in the lead's second p and named
+# there, and appears nowhere else: no row of its own, no tier, no pairs, no vote.
+desert_plant <- suite[suite$site %in% c("SRER", "JORN") &
+                        suite$response %in% c("plant_richness_m2", "plant_intro_pct"), , drop = FALSE]
+dp <- function(site, response, role) desert_plant[desert_plant$site == site & desert_plant$response == response &
+                                                     desert_plant$role == role, , drop = FALSE]
+srer_rich <- dp("SRER", "plant_richness_m2", "lead"); jorn_rich <- dp("JORN", "plant_richness_m2", "lead")
+srer_intro <- dp("SRER", "plant_intro_pct", "none"); jorn_intro <- dp("JORN", "plant_intro_pct", "lead")
+desert_cards <- cards[cards$site %in% c("SRER", "JORN") &
+                        cards$response %in% c("plant_richness_m2", "plant_intro_pct"), , drop = FALSE]
+dc <- function(site, response) desert_cards[desert_cards$site == site & desert_cards$response == response, , drop = FALSE]
+check(all(desert_plant$ready) && !any(desert_plant$tier == "not_ready") &&
+        nrow(desert_plant) == 4L && !any(desert_plant$role == "second") &&
+        nrow(srer_rich) == 1L && identical(srer_rich$driver, "precip_monsoon") && identical(srer_rich$lag, 0L) &&
+        identical(srer_rich$p_adj_also_counts, "precip_winter") && srer_rich$tier %in% result_tiers &&
+        is.finite(srer_rich$p_adj) && srer_rich$p_adj >= srer_rich$p &&
+        nrow(jorn_rich) == 1L && identical(jorn_rich$driver, "precip_winter") && identical(jorn_rich$p_adj_also_counts, "") &&
+        nrow(srer_intro) == 1L && identical(srer_intro$waiting_for, "a spring survey") &&
+        nrow(jorn_intro) == 1L && identical(jorn_intro$driver, "precip_winter") &&
+        !any(link_pairs$site == "SRER" & link_pairs$response == "plant_richness_m2" & link_pairs$driver == "precip_winter") &&
+        !any(suite$driver[suite$role == "second" & suite$lag %in% 0L &
+                            paste(suite$site, suite$response) %in% paste(suite$site, suite$response)[nzchar(suite$p_adj_also_counts)]] %in%
+               unlist(strsplit(suite$p_adj_also_counts[nzchar(suite$p_adj_also_counts)], ","))) &&
+        grepl("both seasonal drivers on this card are counted", dc("SRER", "plant_richness_m2")$caveat_line, fixed = TRUE) &&
+        grepl("usually in August", dc("SRER", "plant_richness_m2")$note_line, fixed = TRUE) &&
+        identical(dc("SRER", "plant_intro_pct")$caveat_line, "Waiting for a spring survey.") &&
+        grepl("usually in April", dc("JORN", "plant_richness_m2")$note_line, fixed = TRUE),
+      "Santa Rita and Jornada plants are read at their survey month; the kept winter row is counted only in the lead's second p",
+      sprintf("SRER species: %s, p %s and %s; JORN species: %s; SRER introduced cover waits for a spring survey",
+              srer_rich$tier, format(srer_rich$p), format(srer_rich$p_adj), jorn_rich$tier))
 
 # The year-pairs, r, the detrended r and the interval, recomputed for every row.
 # The driver in year t is paired with the response in year t + lag; a response
@@ -2356,9 +2482,12 @@ oracle_years <- vapply(oracle_link, function(m) paste(m$response_year, collapse 
 # under six year-pairs (or no correlation to compute), or a result.
 measured_here <- vapply(stated, function(i)
   any(is.finite(annual[[suite$signal[i]]][annual$site == suite$site[i]])), logical(1))
-expected_state <- ifelse(!suite$ready[stated], "not_ready",
+testable_here <- test_responses$testable[match(suite$response[stated], test_responses$response)]
+expected_state <- ifelse(!testable_here & !measured_here, "not_measured",
+                  ifelse(!testable_here, "not_tested",
+                  ifelse(!suite$ready[stated], "not_ready",
                   ifelse(!measured_here, "not_measured",
-                  ifelse(oracle_n < 6L | !is.finite(oracle_r), "too_few", "result")))
+                  ifelse(oracle_n < 6L | !is.finite(oracle_r), "too_few", "result")))))
 check(identical(as.integer(suite$n[stated]), as.integer(oracle_n)) &&
         identical(as.character(suite$years[stated]), oracle_years) &&
         identical(suite$first_year[stated], vapply(oracle_link, function(m)
@@ -2377,13 +2506,14 @@ check(sum(shown) > 0L &&
                         vapply(oracle_stat[shown], `[[`, numeric(1), "r_detrended"))) &&
         all(rounded_gap(suite$lo[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "lo"))) &&
         all(rounded_gap(suite$hi[stated][shown], vapply(oracle_stat[shown], `[[`, numeric(1), "hi"))) &&
-        all(suite$p[stated][shown] >= 0 & suite$p[stated][shown] <= 1) &&
-        all(abs(suite$p[stated][shown] * 1000 - round(suite$p[stated][shown] * 1000)) < 1e-6) &&
+        all(suite$p[stated][shown] > 0 & suite$p[stated][shown] <= 1) &&
+        all(abs(suite$p[stated][shown] * 1000 - round(suite$p[stated][shown] * 1000)) < 1e-6 |
+              suite$p[stated][shown] < 0.0005) &&
         all(suite$p_adj[stated][shown] >= suite$p[stated][shown] - 1e-9 & suite$p_adj[stated][shown] <= 1) &&
-        identical(unname(cascade_fmt_p(c(0, 0.0004))), c("p under 0.001", "p under 0.001")),
+        identical(unname(cascade_fmt_p(c(1 / 2001, 0.0004))), c("p under 0.001", "p under 0.001")),
       "r, its 95% interval and r with the trend removed recompute for every row with six or more year-pairs",
-      sprintf("%d rows; p is stored to three places, so 0 means under 0.0005 and prints as 'p under 0.001' (%d rows)",
-              sum(shown), sum(suite$p[stated][shown] == 0)))
+      sprintf("%d rows; p is stored to three places, and one that would round to zero keeps its value (a shuffle p is never zero) and prints as 'p under 0.001' (%d rows)",
+              sum(shown), sum(suite$p[stated][shown] < 0.0005)))
 
 # The tier follows the suite rule. Stored values are rounded, so each condition is
 # checked with half a rounding step of slack; exact parity with the suite method
@@ -2436,20 +2566,29 @@ check(identical(suite$vote, as.integer(expected_vote)) &&
 window_end_month <- c(precip_monsoon = 9L, precip_winter = 3L, precip_cool = 5L, precip_wy = 9L,
                       precip_gs = 9L, precip_spring = 5L, precip_wet_trop = 11L, precip_cal = 12L,
                       temp_spring = 5L, temp_summer = 8L, temp_winter = 2L, temp_cal = 12L, wb_gs = 9L)
+# Where the plant feed states a site's survey month, that month replaces the
+# response's usual month at the site.
 expected_rule_d <- vapply(seq_len(nrow(suite)), function(i) {
   if (suite$role[i] == "none" || is.na(suite$lag[i])) return(FALSE)
   if (suite$lag[i] >= 1L) return(TRUE)
   if (suite$driver[i] == "temp_preseason" && suite$response[i] == "greenup_doy") return(TRUE)
   usual <- test_responses$usual_month[test_responses$response == suite$response[i]]
+  if (suite$response[i] %in% c("plant_richness_m2", "plant_intro_pct") &&
+      suite$site[i] %in% names(plant_sm) && is.finite(plant_sm[[suite$site[i]]]))
+    usual <- plant_sm[[suite$site[i]]]
   end <- unname(window_end_month[suite$driver[i]])
   !is.na(usual) && !is.na(end) && end <= usual
 }, logical(1))
 expected_eligible <- suite$role == "lead" & !suite$site_row &
-  suite$confidence %in% c("moderate", "strong") & suite$ready & expected_rule_d
+  suite$confidence %in% c("moderate", "strong") & suite$ready & expected_rule_d &
+  test_responses$testable[match(suite$response, test_responses$response)]
+suite_testable <- test_responses$testable[match(suite$response, test_responses$response)]
 check(identical(suite$rule_d, expected_rule_d) && identical(suite$vote_eligible, expected_eligible) &&
         all(nzchar(suite$ineligible_reason) == !suite$vote_eligible) &&
-        all(suite$ineligible_reason[suite$role == "lead" & !suite$site_row & suite$confidence == "low"] ==
-              "stated with low confidence") &&
+        all(suite$ineligible_reason[suite$role == "lead" & !suite$site_row & suite$confidence == "low" &
+                                      suite_testable] == "stated with low confidence") &&
+        all(suite$ineligible_reason[suite$role == "lead" & !suite$site_row & !suite_testable] ==
+              "not tested in this release") &&
         sum(expected_eligible) > 0L,
       "vote eligibility follows rules (a) to (d): setting-wide main driver, moderate or strong, ready, driver first",
       sprintf("%d of %d main-driver rows", sum(expected_eligible), sum(suite$role == "lead")))
@@ -2466,9 +2605,11 @@ driver_kind <- c(precip_monsoon = "water", precip_winter = "water", precip_cool 
                  temp_cal = "temperature", temp_preseason = "temperature",
                  swe_max_mm = "snow", melt_doy = "snow", monsoon_onset_doy = "monsoon timing")
 check_cols(pooled, CASCADE_POOLED_COLS, "count-across-sites schema")
-pool_rows <- suite[suite$role == "lead" & !suite$site_row, , drop = FALSE]
+# A response the table marks not testable (tree growth) enters no count.
+pool_at <- suite$role == "lead" & !suite$site_row & suite_testable
+pool_rows <- suite[pool_at, , drop = FALSE]
 pool_rows$kind <- unname(driver_kind[pool_rows$driver])
-pool_rows$class <- ifelse(expected_eligible[suite$role == "lead" & !suite$site_row], "eligible",
+pool_rows$class <- ifelse(expected_eligible[pool_at], "eligible",
                           ifelse(pool_rows$confidence == "low", "low_confidence", "not_ready"))
 pool_rows$unit <- paste(pool_rows$response, pool_rows$kind, pool_rows$expected, pool_rows$lag, sep = "|")
 tail_p <- function(went, voting) sum(stats::dbinom(went:voting, voting, 0.5))
@@ -2547,7 +2688,7 @@ check(all(nzchar(pooled$phrase)) && !any(grepl("\\b(drives|causes|explains)\\b",
 
 check_cols(response_summary, c("response", "measure", "n_sites", "sites_measured", "sites_lead", "sites_six",
                                "sites_went", "sites_against", "sites_waiting", "sites_unmeasured",
-                               "sites_not_ready", "sites_no_lead", "sites_none_row"),
+                               "sites_not_ready", "sites_not_tested", "sites_no_lead", "sites_none_row"),
            "per-measure summary schema")
 summary_recount <- do.call(rbind, lapply(seq_len(nrow(test_responses)), function(i) {
   d <- suite[suite$response == test_responses$response[i], , drop = FALSE]
@@ -2558,6 +2699,7 @@ summary_recount <- do.call(rbind, lapply(seq_len(nrow(test_responses)), function
              sites_went = sum(lead$vote %in% 1L), sites_against = sum(lead$vote %in% -1L),
              sites_waiting = sum(lead$tier == "too_few"), sites_unmeasured = sum(lead$tier == "not_measured"),
              sites_not_ready = sum(lead$tier == "not_ready"),
+             sites_not_tested = sum(lead$tier == "not_tested"),
              sites_no_lead = length(annual_sites) - nrow(lead),
              sites_none_row = sum(d$role == "none"), stringsAsFactors = FALSE)
 }))
@@ -2592,9 +2734,11 @@ check(nrow(cards) == length(annual_sites) * nrow(test_responses) && !anyDuplicat
 check(!any(shows_number & !card_has_result) && all(shows_number[card_has_result]) &&
         all(vapply(which(card_has_result), function(i)
           grepl(fmt_r_test(lead_suite$r[i]), card_text[i], fixed = TRUE), logical(1))) &&
-        all(grepl("Six are needed before a direction is stated", cards$caveat_line[card_tier == "too_few"],
-                  fixed = TRUE)) &&
+        all(grepl("^([0-9]+ of 6|0 usable) (years|year-pairs) so far\\.$|did not change over these",
+                  cards$caveat_line[card_tier == "too_few"])) &&
         all(grepl("^Not ready: ", cards$caveat_line[card_tier == "not_ready"])) &&
+        all(grepl("^Not tested in this release: ([0-9]+ years? on file|[0-9]+ of 6 years so far)\\.$",
+                  cards$caveat_line[card_tier == "not_tested"])) &&
         all(grepl("^The Atlas holds no yearly value for ", cards$caveat_line[card_tier == "not_measured"])),
       "a card shows r and p only with six or more year-pairs, and then the stored r",
       sprintf("%d cards with a number, %d without", sum(card_has_result), sum(!card_has_result)))
@@ -2606,7 +2750,9 @@ check(all(grepl("^Expected main driver: ", cards$driver_line[card_tier != "none"
                    paste(cards$setting_line, card_text, cards$confidence_line), ignore.case = TRUE)) &&
         !any(grepl("\\b(drives|causes|explains)\\b",
                    c(suite$reason, suite$waiting_for, suite$label, suite$more), ignore.case = TRUE)) &&
-        identical(nzchar(cards$confidence_line), card_tier != "none" & lead_suite$confidence %in% "low"),
+        identical(nzchar(cards$confidence_line),
+                  !card_tier %in% c("none", "not_tested") & lead_suite$confidence %in% "low" &
+                    test_responses$testable[match(cards$response, test_responses$response)]),
       "cards say 'Expected main driver' or 'No weather driver is stated', never drives, causes or explains")
 
 check_cols(link_pairs, c("site", "response", "role", "driver", "lag", "year", "response_year", "x", "y",
@@ -2614,7 +2760,7 @@ check_cols(link_pairs, c("site", "response", "role", "driver", "lag", "year", "r
 pair_key <- paste(link_pairs$site, link_pairs$response, link_pairs$role, link_pairs$driver,
                   link_pairs$lag, sep = "|")
 pair_count <- table(factor(pair_key, levels = link_key(suite)))
-expects_pairs <- suite$role != "none" & suite$tier != "not_ready"
+expects_pairs <- suite$role != "none" & !suite$tier %in% c("not_ready", "not_tested")
 oracle_pair_table <- do.call(rbind, lapply(which(expects_pairs[stated]), function(j) {
   m <- oracle_link[[j]]
   if (!nrow(m)) return(NULL)
@@ -2653,9 +2799,17 @@ parity <- do.call(rbind, lapply(parity_sites, function(s) {
     b <- suite_clim
     if (identical(test_responses$response[i], "greenup_doy") && nrow(y))
       b <- suite_method$climate_with_onset(suite_clim, s, stats::median(y$value))
-    t <- suite_method$climate_driver_test(b, s, test_responses$response[i], y, nperm = 2000L)
+    sm <- if (test_responses$response[i] %in% c("plant_richness_m2", "plant_intro_pct") &&
+              s %in% names(plant_sm)) plant_sm[[s]] else NA_integer_
+    t <- suite_method$climate_driver_test(b, s, test_responses$response[i], y, nperm = 2000L,
+                                          survey_month = sm)
     if (is.null(t) || is.null(t$links)) return(NULL)
-    cbind(site = s, response = test_responses$response[i], t$links, stringsAsFactors = FALSE)
+    lk <- t$links
+    # The kept season at a late survey is counted in the lead's second p only.
+    if (isTRUE(t$survey$kept))
+      lk <- lk[!(lk$role == "second" & lk$driver %in% t$survey$other & lk$lag %in% 0L), , drop = FALSE]
+    if (!nrow(lk)) return(NULL)
+    cbind(site = s, response = test_responses$response[i], lk, stringsAsFactors = FALSE)
   }))
 }))
 parity_row <- match(link_key(parity), link_key(suite))
@@ -2675,13 +2829,131 @@ check(!anyNA(parity_row) &&
       "per-site numbers and tiers are the suite method's own (climate_driver_test, 2,000 shuffles), unchanged",
       sprintf("%d sites, %d links, %d with a result", length(parity_sites), nrow(parity), sum(parity_shown)))
 
+# Thin years on the scatter. A year the product app marks thin is drawn beside its
+# link with the app's own value and never enters the year-pairs behind r.
+thin_pairs <- cascade$link_thin_pairs
+tp_signal <- test_responses$signal[match(thin_pairs$response, test_responses$response)]
+tp_long <- match(paste(thin_pairs$site, thin_pairs$response_year, tp_signal),
+                 paste(feed_long$site, feed_long$year, feed_long$key))
+check(is.data.frame(thin_pairs) && identical(names(thin_pairs), CASCADE_THIN_PAIR_COLS) && nrow(thin_pairs) > 0L &&
+        all(paste(thin_pairs$site, thin_pairs$response_year, tp_signal) %in% feed_thin_key) &&
+        !anyNA(tp_long) && identical(as.numeric(thin_pairs$y), as.numeric(feed_long$value[tp_long])) &&
+        identical(as.character(thin_pairs$note), as.character(feed_long$note[tp_long])) &&
+        all(link_key(thin_pairs) %in% link_key(suite)) &&
+        !any(paste(link_key(thin_pairs), thin_pairs$response_year) %in%
+               paste(link_key(link_pairs), link_pairs$response_year)) &&
+        all(suite$tier[match(link_key(thin_pairs), link_key(suite))] %in% c(result_tiers, "too_few")),
+      "a thin year is drawn beside its link with the app's value and note, and never enters the year-pairs behind r",
+      sprintf("%d thin points on %d links", nrow(thin_pairs), length(unique(link_key(thin_pairs)))))
+
+# Puerto Rico and Hurricane Maria (climate layer notes, section 0.7). Daymet reads
+# September 2017 as drier than usual at the Puerto Rico sites, so it misses the
+# storm. The 2017 pairs are kept, and every land link there with a 2017 weather year
+# carries one line saying so; no card anywhere else does. The sentence is written here.
+maria_line <- paste("The weather record here does not hold Hurricane Maria in September 2017,",
+                    "so a year-pair with 2017 weather is kept but misses the storm.")
+pr_land <- c("GUAN", "LAJA")
+pr_pairs <- rbind(link_pairs[, c("site", "response", "year")], thin_pairs[, c("site", "response", "year")])
+maria_due <- unique(paste(pr_pairs$site, pr_pairs$response)[pr_pairs$site %in% pr_land & pr_pairs$year == 2017L])
+maria_has <- paste(cards$site, cards$response)[grepl(maria_line, cards$note_line, fixed = TRUE)]
+check(identical(CASCADE_MARIA_LINE, maria_line) && length(maria_due) > 0L && setequal(maria_due, maria_has) &&
+        !any(grepl("Hurricane Maria", cards$note_line[!cards$site %in% pr_land], fixed = TRUE)) &&
+        any(link_pairs$site %in% pr_land & link_pairs$year == 2017L),
+      "a Puerto Rico link with a 2017 weather year keeps that pair and says the weather record misses Hurricane Maria",
+      paste(sort(maria_has), collapse = ", "))
+
+# The per-site results counted across sites, with what chance alone would give.
+# A hand fixture first: five leads with a result (one supported, two suggestive, one
+# no clear link, one opposite), a second row and two leads with no result, which
+# are not counted. Three of the five have ten or more pairs and are not stated with
+# low confidence, so only those three could be supported. 0.025 x 5 = 0.125 and
+# 0.005 x 3 = 0.015: fewer than one each.
+tally_fixture <- data.frame(
+  role = c("lead", "lead", "lead", "lead", "lead", "second", "lead", "lead"),
+  tier = c("supported", "suggestive", "suggestive", "no_clear_link", "opposite", "suggestive", "too_few", "not_tested"),
+  n = c(12L, 8L, 11L, 10L, 6L, 9L, 4L, 7L),
+  confidence = c("strong", "low", "moderate", "moderate", "strong", "moderate", "moderate", "moderate"),
+  stringsAsFactors = FALSE)
+tt <- cascade_tier_tally(tally_fixture)
+tt_big <- cascade_tier_tally(data.frame(role = "lead", tier = "no_clear_link", n = rep(10L, 120L),
+                                        confidence = "moderate", stringsAsFactors = FALSE))
+# 107 leads, none with ten pairs stated with moderate or strong confidence (the
+# December 2026 snapshot's shape): 0.025 x 107 = 2.675, about 3, and none can be supported.
+tt_none <- cascade_tier_tally(data.frame(role = "lead", tier = rep(c("suggestive", "no_clear_link"), c(22L, 85L)),
+                                         n = rep(c(8L, 10L), c(91L, 16L)),
+                                         confidence = rep(c("moderate", "low"), c(91L, 16L)),
+                                         stringsAsFactors = FALSE))
+check(tt$leads == 5L && tt$leads_ten == 3L && tt$supported == 1L && tt$suggestive == 2L &&
+        tt$no_clear_link == 1L && tt$opposite == 1L &&
+        same_num(tt$expected_suggestive, 0.125, 0) && same_num(tt$expected_supported, 0.015, 0) &&
+        identical(tt$tally, paste("Of the 5 expected main drivers with six or more year-pairs at their site,",
+                                  "1 is supported, 2 suggestive, 1 shows no clear link and 1 runs opposite to what was expected.")) &&
+        identical(tt$chance, paste("By chance alone, with no link at any site, fewer than one of these 5 would read",
+                                   "suggestive or supported and fewer than one opposite, and fewer than one of the 3 that",
+                                   "could be supported (ten or more year-pairs, stated with moderate or strong confidence)",
+                                   "would read supported.")) &&
+        grepl("about 3 of these 120 would read suggestive or supported and about 3 opposite", tt_big$chance, fixed = TRUE) &&
+        !grepl("\\bp\\b", tt_big$chance) &&
+        tt_none$leads_ten == 0L &&
+        identical(tt_none$tally, paste("Of the 107 expected main drivers with six or more year-pairs at their site,",
+                                       "0 are supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected.")) &&
+        identical(tt_none$chance, paste("By chance alone, with no link at any site, about 3 of these 107 would read",
+                                        "suggestive and about 3 opposite; none could read supported, which needs ten or",
+                                        "more year-pairs stated with moderate or strong confidence.")),
+      "the tally of per-site results prints beside it what chance alone would give (hand fixture)")
+
+# The aquatic context: each card is the one the product app shows, recomputed here
+# with the layer's own calls from aquatic_long (thin years left out; My Little Inverts
+# passes each site's survey month). The nouns are the ones the apps pass.
+aq_clim <- suite_method$climate_load("data/climate_aquatic.rds")
+aq_words <- data.frame(response = c("swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
+                       noun = c("Specific conductance", "Dissolved organic carbon", "Collection density", "EPT share"),
+                       plural = c("specific conductance", "dissolved organic carbon", "collection density", "EPT share"),
+                       inv = c(FALSE, FALSE, TRUE, TRUE), stringsAsFactors = FALSE)
+inv_sm <- stats::setNames(sm_tab$survey_month[sm_tab$product == "inv"], sm_tab$site[sm_tab$product == "inv"])
+aq_cards <- cascade$aquatic_cards
+aq_links <- cascade$aquatic_links
+aq_recomputed <- do.call(rbind, lapply(sort(as.character(aq_clim$settings$site)), function(s)
+  do.call(rbind, lapply(seq_len(nrow(aq_words)), function(i) {
+    f <- aq_long[aq_long$site == s & aq_long$key == aq_words$response[i], , drop = FALSE]
+    y <- f[!f$thin & is.finite(f$value), c("year", "value"), drop = FALSE]
+    sm <- if (aq_words$inv[i] && s %in% names(inv_sm)) as.integer(inv_sm[[s]]) else NA_integer_
+    t <- suite_method$climate_driver_test(aq_clim, s, aq_words$response[i], y, nperm = 2000L, survey_month = sm)
+    if (is.null(t)) return(NULL)
+    cl <- suite_method$climate_card_lines(t, aq_words$noun[i], aq_words$plural[i])
+    tier <- cl$tier %||% "none"
+    if (!nrow(f) && !identical(tier, "none")) tier <- "not_measured"
+    data.frame(site = s, response = aq_words$response[i], tier = tier, driver_line = cl$driver %||% "",
+               caveat_line = if (identical(tier, "not_measured")) NA_character_ else cl$caveat %||% "",
+               stringsAsFactors = FALSE)
+  }))))
+aq_row <- match(paste(aq_recomputed$site, aq_recomputed$response), paste(aq_cards$site, aq_cards$response))
+aq_caveat_ok <- is.na(aq_recomputed$caveat_line) | aq_recomputed$caveat_line == aq_cards$caveat_line[aq_row]
+check(is.data.frame(aq_cards) && identical(names(aq_cards), CASCADE_AQUATIC_CARD_COLS) &&
+        nrow(aq_recomputed) == nrow(aq_cards) && !anyNA(aq_row) && !anyDuplicated(aq_row) &&
+        identical(aq_recomputed$tier, as.character(aq_cards$tier[aq_row])) &&
+        utf8_same(aq_recomputed$driver_line, aq_cards$driver_line[aq_row]) && all(aq_caveat_ok) &&
+        !any(aq_cards$site %in% annual_sites) &&
+        all(grepl("water year", paste(aq_cards$driver_line, aq_cards$caveat_line)[
+          aq_cards$response %in% c("swc_spc", "swc_doc") & aq_cards$tier %in% result_tiers], fixed = TRUE)),
+      "each aquatic card is the product app's own card, rebuilt here with the layer, at its own aquatic site",
+      sprintf("%d cards at %d aquatic sites: %s", nrow(aq_cards), length(unique(aq_cards$site)),
+              paste(sprintf("%s %d", names(table(aq_cards$tier)), as.integer(table(aq_cards$tier))), collapse = ", ")))
+check(is.data.frame(aq_links) && identical(names(aq_links), CASCADE_AQUATIC_LINK_COLS) &&
+        all(aq_links$site %in% aq_cards$site) && !any(aq_links$site %in% annual_sites) &&
+        all(is.na(aq_links$r[aq_links$n < 6L])) && all(is.na(aq_links$p[aq_links$n < 6L])) &&
+        identical(unique(as.character(aq_links$priors_version)), cascade$meta$priors_version) &&
+        !any(aq_links$tier == "supported" & (aq_links$confidence == "low" | aq_links$n < 10L)),
+      "the aquatic links carry no r or p under six years and no low-confidence lead past suggestive; they never vote",
+      sprintf("%d rows", nrow(aq_links)))
+
 # The suite's own tests of R/climate.R and data/climate.rds, run as shipped.
 climate_test <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
                                          c("--vanilla", "scripts/test_climate.R"),
                                          stdout = TRUE, stderr = TRUE))
 climate_test_status <- attr(climate_test, "status")
 check((is.null(climate_test_status) || identical(as.integer(climate_test_status), 0L)) &&
-        any(grepl("^All [0-9]+ climate checks passed\\.$", climate_test)) &&
+        any(grepl("^All [0-9]+ climate checks passed(\\.|; [0-9]+ skipped in this copy: .*\\.)$", climate_test)) &&
         !any(grepl("^FAIL", climate_test)),
       "the suite's climate tests (scripts/test_climate.R) pass against the copied climate files",
       utils::tail(climate_test[nzchar(climate_test)], 1L))
@@ -2725,7 +2997,7 @@ grid_vote <- all_leads$vote[grid_lead]
 grid_direction <- ifelse(is.na(grid_vote), "",
                          ifelse(grid_vote == 1L, "as stated", ifelse(grid_vote == -1L, "other way", "flat")))
 grid_second <- grid_key %in% site_response[suite$role == "second"]
-empty_states <- c("none", "too_few", "not_measured", "not_ready")
+empty_states <- c("none", "too_few", "not_measured", "not_ready", "not_tested")
 check(nrow(grid) == length(annual_sites) * nrow(test_responses) && !anyDuplicated(grid_key) &&
         setequal(grid_key, unique(site_response)) &&
         identical(as.character(grid$state), grid_state) &&
@@ -2748,9 +3020,24 @@ check(setequal(names(TIER_META), c(result_tiers, empty_states)) &&
         all(empty_states %in% grid$state) &&
         !anyDuplicated(unname(tier_cols)) && !anyDuplicated(unname(tier_labs)) &&
         identical(unname(tier_labs[["none"]]), "No weather driver stated"),
-      "the four kinds of empty cell are four different states with four different colours",
+      "the five kinds of empty cell are five different states with five different colours",
       paste(sprintf("%s %d", empty_states, vapply(empty_states, function(s) sum(grid$state == s), integer(1))),
             collapse = ", "))
+# The tally on the All sites tab counts the grid's cells: one main driver per site
+# and measure. Only a lead with ten or more pairs, not stated with low confidence,
+# can be supported, and none stated with low confidence is promoted past suggestive.
+bundle_tt <- cascade_tier_tally(suite)
+grid_result <- grid[grid$state %in% result_tiers, , drop = FALSE]
+check(bundle_tt$leads == nrow(grid_result) &&
+        bundle_tt$leads_ten == sum(grid_result$n >= 10L & grid_result$confidence != "low") &&
+        bundle_tt$supported == sum(grid$state == "supported") && bundle_tt$suggestive == sum(grid$state == "suggestive") &&
+        bundle_tt$no_clear_link == sum(grid$state == "no_clear_link") && bundle_tt$opposite == sum(grid$state == "opposite") &&
+        same_num(bundle_tt$expected_suggestive, 0.025 * nrow(grid_result), 1e-12) &&
+        !any(grid$state == "supported" & (grid$confidence == "low" | grid$n < 10L)),
+      "the tally counts each site's main driver once, beside what chance alone would give, and promotes no low-confidence lead",
+      sprintf("%d leads: %d supported, %d suggestive, %d no clear link, %d opposite; by chance about %.1f and %.2f",
+              bundle_tt$leads, bundle_tt$supported, bundle_tt$suggestive, bundle_tt$no_clear_link,
+              bundle_tt$opposite, bundle_tt$expected_suggestive, bundle_tt$expected_supported))
 
 catalog <- search$link_catalog
 check_cols(catalog, c("link_id", "unit", "class", "display", "response", "measure", "kind", "expected",
@@ -2781,7 +3068,7 @@ check(nrow(strength) == length(annual_sites) && !anyNA(strength_row) &&
           identical(as.integer(strength[[paste0("n_", state)]][strength_row]),
                     unname(strength_recount(grid$state == state))), logical(1))) &&
         all(rowSums(strength[, state_count_cols, drop = FALSE]) == nrow(test_responses)),
-      "site-strength counts recount from the grid: seven measures per site, split by state")
+      "site-strength counts recount from the grid: eight measures per site, split by state")
 
 # ---------------------------------------------------------------------------
 # The companion: for every tested link, the same count with the years NEON
@@ -2937,7 +3224,9 @@ feed_rule_of <- cascade$meta$feeds$thin_rule[match(feed_product_of, cascade$meta
 feed_effort_unit_of <- vapply(feed_wide_keys, function(k)
   unique(cascade$annual_long$effort_unit[cascade$annual_long$key == k])[1], character(1))
 check(!anyNA(feed_cb_value$key) && !anyNA(feed_cb_effort$key) &&
-        all(feed_cb_value$n_gate == "feed: a thin site-year is left out") &&
+        all(feed_cb_value$n_gate == ifelse(feed_cb_value$key %in% test_responses$signal[!test_responses$testable],
+                                           "feed: a thin site-year is left out; not tested in this release",
+                                           "feed: a thin site-year is left out")) &&
         all(vapply(seq_along(feed_wide_keys), function(i)
           grepl(feed_rule_of[i], feed_cb_value$na_meaning[i], fixed = TRUE), logical(1))) &&
         all(grepl("audit denominator from the feed", feed_cb_effort$n_gate)) &&
@@ -3066,26 +3355,31 @@ check(identical(unname(cascade_fmt_p(c(0.0000179, 0.0004, 0.001, 0.0461, 0.2266,
 
 summary_grid <- data.frame(
   site = "FIX", setting = "monsoon_desert", response = CASCADE_RESPONSES$response,
-  state = c("suggestive", "none", "not_ready", "no_clear_link", "not_ready", "too_few", "none"),
+  state = c("suggestive", "none", "not_ready", "no_clear_link", "not_ready", "too_few", "none", "not_tested"),
   stringsAsFactors = FALSE)
 check(identical(cascade_site_summary(summary_grid),
-                c("Five of the seven yearly measures here have a weather driver stated in advance.",
+                c("Six of the eight yearly measures here have a weather driver stated in advance.",
                   "Small mammals went the expected way: suggestive, not settled.",
                   "Introduced plant cover shows no clear link yet.",
                   "Mosquitoes have under six years so far.",
                   "Plant species and ground beetles are not ready to read yet.",
+                  "Tree growth is shown as context and not tested in this release.",
                   "No weather driver is stated for green-up or birds.")) &&
         identical(cascade_site_summary(transform(summary_grid, state = "none")),
-                  "No weather driver is stated in advance for any of the seven yearly measures here.") &&
+                  "No weather driver is stated in advance for any of the eight yearly measures here.") &&
         identical(cascade_site_summary(transform(summary_grid,
-                    state = c("supported", rep("none", 6))))[1:2],
-                  c("One of the seven yearly measures here has a weather driver stated in advance.",
+                    state = c("supported", rep("none", 7))))[1:2],
+                  c("One of the eight yearly measures here has a weather driver stated in advance.",
                     "Small mammals are supported at this site.")) &&
         !length(cascade_site_summary(summary_grid[0, ])),
       "a site's first sentences count the stated drivers and give 'none stated' its own sentence")
 
-network_summary <- data.frame(response = CASCADE_RESPONSES$response, n_sites = 46L,
-                              sites_no_lead = c(30L, 4L, 30L, 42L, 44L, 2L, 41L), stringsAsFactors = FALSE)
+network_summary <- data.frame(response = CASCADE_RESPONSES$response, measure = CASCADE_RESPONSES$measure,
+                              n_sites = 46L,
+                              sites_no_lead = c(30L, 4L, 30L, 42L, 44L, 2L, 41L, 32L),
+                              sites_not_tested = c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 14L),
+                              stringsAsFactors = FALSE)
+network_summary$sites_lead <- network_summary$n_sites - network_summary$sites_no_lead
 network_companion <- list(list(unit = "greenup_doy|temperature|-|0", leave_out = list(
   `2020` = list(years = 2020L, went = 6L, voting = 6L),
   `2020_2021` = list(years = c(2020L, 2021L), went = 4L, voting = 5L))))
@@ -3118,7 +3412,10 @@ check(identical(network_fixture$counted,
                   "species count higher in years with a wetter October to March: stated at 2 sites") &&
         !any(has_p(network_low)) &&
         identical(network_fixture$none_line,
-                  "No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species, 42 for introduced plant cover, 44 for ground beetles, 2 for mosquitoes and 41 for birds."),
+                  "No weather driver leads at 30 of 46 sites for small mammals, 4 for green-up, 30 for plant species, 42 for introduced plant cover, 44 for ground beetles, 2 for mosquitoes, 41 for birds and 32 for trees.") &&
+        identical(network_fixture$context,
+                  "Tree growth: an expected main driver is stated at 14 sites; it is shown as context and not tested in this release") &&
+        !has_p(network_fixture$context),
       "counted, named, waiting, low-confidence and not-ready links print no p; 'none stated' has its own line")
 one_tested <- cascade_network_lines(all_clear, network_summary)
 none_tested <- cascade_network_lines(pooled_fixture[pooled_fixture$display != "tested", ], network_summary)
@@ -3339,12 +3636,15 @@ if (nzchar(source_root)) {
         "the fruiting peak and its support counts match the raw overlays",
         paste(fruit_fields[!fruit_exact], collapse = ", "))
 
-  # The four feeds, read straight from the source snapshot with readRDS and compared
+  # The seven feeds, read straight from the source snapshot with readRDS and compared
   # with what the bundle holds. Nothing here calls the producer's reader or its
   # registry: the mapping from a feed signal to an Atlas column is registry_oracle,
-  # written out by hand above.
+  # written out by hand above. The five terrestrial feeds are annual_long; the two
+  # aquatic feeds are aquatic_long, at the aquatic sites, every year they hold.
   feed_repo <- c(mammal = "App-NEON-Small-Mammal-Tracker", plant = "NEON-Plant-Diversity",
-                 bird = "NEON-Breeding-Birds", mosq = "NEON-Mosquito-Pulse")
+                 bird = "NEON-Breeding-Birds", mosq = "NEON-Mosquito-Pulse",
+                 veg = "NEON-Veg-Structure", water = "NEON-WaterChemistry-Analyte-Viewer-App",
+                 inv = "NEON-My-Little-Inverts")
   feed_path <- function(p) file.path(source_root, feed_repo[[p]], "data", "annual_signals.rds")
   check(all(file.exists(vapply(names(feed_repo), feed_path, character(1)))),
         "every feed file is in the source snapshot", paste(names(feed_repo), collapse = ", "))
@@ -3352,7 +3652,7 @@ if (nzchar(source_root)) {
   check(all(vapply(names(feed_raw), function(p)
           !length(cascade_feed_problems(cascade_feed_mark_utf8(feed_raw[[p]]), p)), logical(1))),
         "each product's committed feed passes the contract validator")
-  feed_expected <- do.call(rbind, lapply(names(feed_raw), function(p) {
+  feed_rows <- function(products) do.call(rbind, lapply(products, function(p) {
     x <- feed_raw[[p]]
     reg <- registry_oracle[registry_oracle$product == p, , drop = FALSE]
     x <- x[x$signal %in% reg$feed_signal, , drop = FALSE]
@@ -3361,21 +3661,40 @@ if (nzchar(source_root)) {
                effort = x$effort, effort_unit = x$effort_unit, thin = x$thin, note = x$note,
                stringsAsFactors = FALSE)
   }))
-  feed_expected <- build_window(feed_expected)
+  feed_expected <- build_window(feed_rows(land_feed_products))
   feed_k <- function(x) paste(x$site, x$year, x$key, sep = "|")
-  long_hit <- match(feed_k(feed_expected), feed_k(cascade$annual_long))
-  long_got <- cascade$annual_long[long_hit, , drop = FALSE]
-  check(nrow(feed_expected) > 0L && !anyDuplicated(feed_k(feed_expected)) && !anyNA(long_hit) &&
-          nrow(feed_expected) == nrow(cascade$annual_long) &&
-          identical(long_got$product, feed_expected$product) &&
-          same_num(long_got$value, feed_expected$value, tolerance = 0) &&
-          same_num(long_got$effort, feed_expected$effort, tolerance = 0) &&
-          identical(long_got$thin, feed_expected$thin) &&
-          utf8_same(long_got$unit, feed_expected$unit) &&
-          utf8_same(long_got$effort_unit, feed_expected$effort_unit) &&
-          utf8_same(long_got$note, feed_expected$note),
-        "annual_long is the four feeds' rows for the sites and years in scope, value for value",
+  long_parity <- function(expected, long) {
+    hit <- match(feed_k(expected), feed_k(long))
+    got <- long[hit, , drop = FALSE]
+    nrow(expected) > 0L && !anyDuplicated(feed_k(expected)) && !anyNA(hit) &&
+      nrow(expected) == nrow(long) &&
+      identical(got$product, expected$product) &&
+      same_num(got$value, expected$value, tolerance = 0) &&
+      same_num(got$effort, expected$effort, tolerance = 0) &&
+      identical(got$thin, expected$thin) &&
+      utf8_same(got$unit, expected$unit) &&
+      utf8_same(got$effort_unit, expected$effort_unit) &&
+      utf8_same(got$note, expected$note)
+  }
+  check(long_parity(feed_expected, cascade$annual_long),
+        "annual_long is the five terrestrial feeds' rows for the sites and years in scope, value for value",
         sprintf("%d rows, %d thin", nrow(feed_expected), sum(feed_expected$thin)))
+  aq_expected <- feed_rows(CASCADE_AQUATIC_PRODUCTS)
+  aq_expected <- aq_expected[aq_expected$site %in% aq_set$site, , drop = FALSE]
+  check(long_parity(aq_expected, cascade$aquatic_long),
+        "aquatic_long is the two aquatic feeds' rows at the aquatic sites, every year they hold, value for value",
+        sprintf("%d rows, %d thin", nrow(aq_expected), sum(aq_expected$thin)))
+  sm_expected <- rbind(
+    data.frame(product = "plant", site = names(attr(feed_raw$plant, "survey_month")),
+               survey_month = as.integer(attr(feed_raw$plant, "survey_month")), stringsAsFactors = FALSE),
+    data.frame(product = "inv", site = names(attr(feed_raw$inv, "survey_month")),
+               survey_month = as.integer(attr(feed_raw$inv, "survey_month")), stringsAsFactors = FALSE))
+  sm_expected <- sm_expected[(sm_expected$product == "plant" & sm_expected$site %in% annual_sites) |
+                               (sm_expected$product == "inv" & sm_expected$site %in% aq_set$site), , drop = FALSE]
+  sm_hit <- match(paste(sm_expected$product, sm_expected$site), paste(sm_tab$product, sm_tab$site))
+  check(!anyNA(sm_hit) && nrow(sm_expected) == nrow(sm_tab) &&
+          identical(sm_tab$survey_month[sm_hit], sm_expected$survey_month),
+        "the survey months the bundle keeps are the plant and invertebrate feeds' own")
   feed_wide_ok <- vapply(feed_wide_keys, function(k) {
     o <- feed_expected[feed_expected$key == k, , drop = FALSE]
     want <- ifelse(!o$thin & is.finite(o$value), o$value, NA_real_)
