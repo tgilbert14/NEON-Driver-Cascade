@@ -19,10 +19,13 @@ and the staging checkout were not touched.
   release changes wording only.
 - **A statistic stays on one line (the lead's option (a)).** `climate_nbsp()` and its two constants are
   copied from the layer into `R/cascade_helpers.R` under a provenance line, because the layer is a
-  build input and is never deployed. `server.R` calls it only where a line is drawn: the measures
-  table's result (`:403`), the land card's setting, driver and caveat (`:644-646`), the pin card's test
-  sentence (`:717`), "The season in context" (`:754`), the pooled detail (`:970`) and the aquatic panel
-  (`:1130`, `:1131`, `:1147`). Never in storage, a download, the PDF or a table export.
+  build input and is never deployed. `server.R` calls it only where a line is drawn: the setting fact
+  in the hero (`:225`) and the This site summary (`:372`), the measures table's result (`:403`), the
+  land card's setting, driver and caveat (`:644-646`), the pin card's test sentence (`:717`) and driver
+  row (`:722`, `:730`), "The season in context" (`:754`), the year detail under the scatter (`:787`),
+  the pooled detail (`:970`) and the aquatic panel (`:1130`, `:1131`, `:1147`). The hero, summary, pin
+  driver row and year detail were added at the lead's decision (option (b)) after the first sweep found
+  them plain. Never in storage, a download, the PDF or a table export.
 - **Checks, each shown to fail first.**
   - `scripts/test_helpers.R`: the copy's code, constants and output equal the layer's, byte for byte
     and in encoding, on all 3,217 lines stored in `cascade.rds`; no stored line holds U+00A0, and 494
@@ -31,11 +34,17 @@ and the staging checkout were not touched.
     of them change on the page").
   - `scripts/smoke_app.R` (stage 8): at every site the measures table holds no r, p or degree value
     with a plain space; at every site and measure the land card and the season line hold none and the
-    card binds its statistic; the pooled details appear in their bound form; the aquatic panel holds
-    none; the nine downloads and the SRER report PDF hold no U+00A0 and still carry their plain
+    card binds its statistic; the hero and the This site summary hold none (16 setting facts bound);
+    no pin card holds one (905 of 1,013 pin cards bound), and the year detail at a year with a degree
+    value binds it (43 year details); the pooled details appear in their bound form; the aquatic panel
+    holds none; the nine downloads and the SRER report PDF hold no U+00A0 and still carry their plain
     statistics. On master's `server.R` it fails ("ABBY: the measures table draws an r, a p or a degree
-    value with a plain space"); with the measures export wrapped it fails ("a download holds a
-    no-break space or lost its plain statistics: dlReport, dlReportPdf").
+    value with a plain space"); on `467350b`'s it fails ("ABBY greenup_doy: a pin card draws a
+    statistic with a plain space"); with only the year detail left plain it fails ("ABBY greenup_doy
+    2016: the year detail draws a degree value with a plain space"); with only the hero, or only the
+    summary, left plain it fails ("DELA: the hero or the This site summary draws a degree value with a
+    plain space"); with the measures export wrapped it fails ("a download holds a no-break space or
+    lost its plain statistics: dlReport, dlReportPdf").
   - `ci/setter-priority.R`, the hub template's copy byte for byte (hub `990deec`), runs as its own step
     in `rebuild-contracts` once R is set up and prints "setters ok: 14 observers in 10 R files; each
     one that sets a value outputs read beside its trigger runs before them". On `f1a882a` it names
@@ -52,11 +61,12 @@ and the staging checkout were not touched.
   against the branch's on 7532): at SRER and OSBS a statistic in the places above broke across two lines
   in 469 of 4,840 checks before and in none after (2 of the 469 at 375 px); on BLDE's aquatic cards 102
   of 726 before and none after. SYCA's cards and the pooled detail hold no r, p or degree value today
-  (the pooled detail says "p under 0.001"), so the call there changes nothing yet. Outside the brief's
-  list and still plain: the year detail under the scatter (`#scatterDetail`, driver words such as
-  "15.9 °C" at OSBS) breaks at 23 of the 121 widths, 375 px among them. The pin card's driver row, and
-  the setting fact in the hero and the This site summary (the same text the card binds, "13 °C" at
-  OSBS), hold a plain degree value that did not break. No console errors.
+  (the pooled detail says "p under 0.001"), so the call there changes nothing yet. The places added at
+  the lead's decision, swept at SRER, OSBS and DELA (`467350b`'s `server.R` on port 7532 against the
+  next commit's on 7533): before, 968 of their 1,815 checks drew a plain space and 46 broke across two
+  lines, all in the year detail ("15.9 °C" at OSBS and "11.1 °C" at DELA, 23 widths each, 375 px
+  among them); after, none plain and none broken, and no break anywhere on those pages (8,107
+  checks). No console errors.
 - **Phone session** (`node ci/phone.mjs` with `ci/app.conf`: HARV, then KONZ through the site select, 390
   px): on the staged branch "phone ok: ?site=HARV, then KONZ through the picker, at 390 px; the band
   named KONZ 213 ms after Explore; no update refused". It also passes on `f1a882a`, 4 runs of 4: as the

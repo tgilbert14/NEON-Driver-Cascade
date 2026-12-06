@@ -95,12 +95,14 @@ commits of master's family, moved no tier, number, driver, lag or count against 
   space there with `climate_nbsp()`, copied from the layer into `R/cascade_helpers.R`, because the
   layer is a build input and is never deployed (`scripts/test_helpers.R` requires the copy to give
   the layer's bytes on every line stored in the bundle). It is applied only where `server.R` draws a
-  line: the land card, "The season in context", the aquatic cards, the measures table's result, the
-  pooled detail and the pin card's test sentence. The bundle, every download and the report PDF keep
-  plain spaces, and `scripts/smoke_app.R` checks both. In a sweep of every width from 320 to 440 px
-  at SRER and OSBS, a statistic in those places broke across two lines in 469 of 4,840 checks
-  (40 statistics, 121 widths) before the change and in none after; on BLDE's aquatic cards, 102 of
-  726 before and none after.
+  line: the setting fact in the hero and the This site summary, the land card, "The season in
+  context", the aquatic cards, the measures table's result, the pooled detail, the pin card's driver
+  row and test sentence, and the year detail under the scatter. The bundle, every download and the
+  report PDF keep plain spaces, and `scripts/smoke_app.R` checks both. In a sweep of every width from
+  320 to 440 px at SRER and OSBS, a statistic in the card, the season line, the measures table and
+  the pin card's sentence broke across two lines in 469 of 4,840 checks (40 statistics, 121 widths)
+  before the change and in none after; on BLDE's aquatic cards, 102 of 726 before and none after; in
+  the year detail at OSBS and DELA, 46 of 242 before and none after.
 
 ## The climate layer 2026-12-3
 
