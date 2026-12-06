@@ -1,4 +1,4 @@
-<!-- playbook-version: 2026-12-04 -->
+<!-- playbook-version: 2026-12-06 -->
 # The NEONize Playbook
 
 **How to build or remake a trustworthy NEON data-product app.**
@@ -428,6 +428,39 @@ app, metric, effect, prior, vote or Atlas rebuild. Worked example: `docs/DISCHAR
 - **Re-theme by token remap plus a CI grep guard.** Keep the CSS variable names and remap their values in
   `:root` and the dark block, fix the few hard-coded literals (gradients, status tints, plotly marker colors,
   the PDF palette, JS dialog colors), then assert in CI that the old hexes are gone and the new tokens present.
+
+A site load on a phone (Shiny 1.14). Water Chemistry shipped a first session that kept the old site on screen
+on a phone. Five rules came out of it:
+
+- **An observer that sets a value outputs read runs at priority 100.** Every output runs at priority 0. When
+  an observer at 0 sets a value that an output reads beside the observer's own trigger, the output can run
+  first and be invalidated again by the set; if the browser reported that output hidden in the same
+  message, it refuses the whole flush ("the output is in an unexpected state of: 'invalidated'").
+  `ci/setter-priority.R` (run by `ci/parse.R` in `check`, and as its own step in the Atlas's `ci.yml`)
+  fails on such an observer and prints the fix; a real exception goes in the app's
+  `ci/setter-priority.allow` with its reason.
+- **The ready messages go after the flush.** `nav_select()` and `update*Input()` reach the browser at the end
+  of the flush; `session$sendCustomMessage()` goes out at once. A load that switches tabs sends `loadDone`
+  and `countUp` from `session$onFlushed(function() ..., once = TRUE)`, never beside the queued
+  `nav_select()`. A refused load switches no tab and sends its bare `loadDone` at once. Reference: Breeding
+  Birds `server.R` (grep `onFlushed`).
+- **Focus after a load goes to the hero band, with the in-use guard.** On `loadDone` with `ok = TRUE` the
+  band (`#heroStats .hero-band`, `tabindex="-1"`) takes focus without scrolling, and the page goes to the
+  top only when the band is off screen. A person already on a visible control outside the splash and the
+  map popup keeps their focus and their place (the `inUse` test in Small Mammal's `smtFocusHeroBand()`). A
+  refused load moves no focus.
+- **`kickMaps` calls the widget's own `resize()`.** Leaflet holds back a render that arrived while the map was
+  hidden until the widget's `resize()` runs; after a `?site=` load a window `resize` event alone left zoom
+  buttons with no tiles or sites. Call `HTMLWidgets.find("#<picker>").resize(el.clientWidth,
+  el.clientHeight)` when `el.clientWidth > 0`, and close a stale picker popup once before the kicks.
+  Reference: Mosquito `www/app.js` (grep `kickMaps`).
+- **The phone first session runs before you push.** `ci/local.sh` runs `ci/phone.mjs` after `ci/boot.sh`
+  when Playwright can be imported, and prints one line and passes without it. It starts a fresh R process
+  with no `NEON_TOKEN` and outside requests refused, opens `?site=` the first `PHONE_SITES` code at 390 px
+  with touch, switches to the second through the app's own picker (`PHONE_PICKER`: `map <selector>` or
+  `select <id>`, in `ci/app.conf`), and fails on a refused update or a hero band that does not name the
+  second site. No workflow installs a browser. The priority scan is the gate and the phone session the
+  confirmation: a phone session can pass while the scan flags a loader.
 
 ### 4c. Data, estimands and release identity
 
