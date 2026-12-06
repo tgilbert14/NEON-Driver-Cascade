@@ -6,6 +6,115 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: ground beetles from the Ground Beetle app's feed, and the gate's result section (branch `feed/ground-beetle`)
+
+2026-12-06 15:00 MST, a bounded worker for the lead, on `feed/ground-beetle` from `master` `c28928f`
+(PR #91 merged at 21:02 UTC). Draft pull request #92; nothing merged; this session dispatched no
+workflow. Option C of the 2026-12-06 dry run: ground beetles only. Green-up, `ann_phe` and the
+phenology seal jobs are untouched. The overrides file (md5 `daf76717b3f4ab911e33fd1ddb41f7b6`) and its
+approval columns were not touched, and no artifact byte is committed: the family is regenerated on
+the runner once the Ground Beetle fix for DSNY 2013 and OSBS 2013 is on that app's `main`.
+
+- **Commits.**
+  - `cb40afe`: `scripts/check_coverage_regression.R`'s result section reads the Atlas's own tables. A
+    stated link is driver -> response at its lag, keyed on site, response, driver and lag, with the
+    vote as its verdict; a pooled row is keyed on unit and class, with sites voting, went, `p_sign`,
+    `p_holm` and `holds`. Before, it keyed on columns the Atlas never had, so every real run printed
+    "No site-pairing comparison". The section still never changes the exit status.
+  - `fa7aa8b`: `beetle` (`DP1.10022.001`) joins `CASCADE_FEED_PRODUCTS`. The two registry rows carry
+    the specialist's signed mapping (`BEETLE-FEED-SIGNOFF-2026-12-06.md`): `beetle_activity` on the
+    ladder and tested, unit "beetles caught per 100 trap-nights", higher is "more beetles caught per
+    trap-night"; `beetle_richness_rare` read as `beetle_richness`, off the ladder and untested, unit
+    "expected species in 50 beetles named to species", higher is "more species among 50 beetles". The
+    activity reason line is the signed one. `ann_beetle`, `CASCADE_BEETLE_REQUIRED` and the two
+    catch-event support columns are gone; every measure is ready; the unusual-year screen reads
+    `beetle_activity_effort`; the input kind is `feed`. `beetle_richness_blank_line()` in
+    `R/cascade_helpers.R` reads the feed's own notes, and the This site annual CSV prints its line in
+    the header at a site whose rarefied richness is blank in every year (GUAN).
+  - `3c64fed`: About, codebook notes, comments, README, METHODS (a dated section "The ground beetle
+    feed 2026-12-06"; the history rows stay as they were) and DEPLOY. The tally numbers wait for the
+    runner's family.
+  - `4c5c06e`: the ledger's `ground_beetle` next action says the Atlas reads the feed since PR #92.
+- **Checks added, each shown to fail first.**
+  - `scripts/test_coverage_regression.R`: the committed family against itself passes and the section
+    reports no change; one lead's tier and one pooled row's `went`, changed in a copy, both reach the
+    report; the same moves leave a coverage refusal a refusal. With master's gate script all three
+    fail: its section finds none of the columns it keys on and reports no comparison, whether the
+    gate passes or refuses.
+  - `scripts/test_helpers.R` "no tested ground-beetle activity value is zero" fails on a family built
+    from the unfixed `88c1f97` feed ("353 tested site-years at 46 sites, the lowest 0 per 100
+    trap-nights"), so `rebuild_all.R` stops at stage 4 on that feed. The synthetic hold test (a hold the
+    test makes at SRER) fails when the `not_ready` branch of `cascade_site_stated_links()` is switched
+    off. On master's tree the new file fails 8 checks, then stops at the missing GUAN helper.
+- **The fixed form of DSNY 2013 and OSBS 2013** (the lead's question), simulated in a scratch Ground
+  Beetle commit on `88c1f97` (`c838758`, never pushed): value NA, thin TRUE, effort kept (3654 and 2506
+  trap-nights), note "No sampled plot-bout holds a carabid record, so a zero is not confirmed; no
+  rate". `cascade_feed_problems()` accepts it; it refuses only NA with thin FALSE, NA with an empty
+  note, or a negative or non-finite effort. No site holds drawn years without a tested one, so none
+  reads "The Atlas holds no yearly value".
+- **Measured on scratch builds** (macOS arm64, R 4.5.2; siblings at master's family commits with the
+  simulated fix; not canonical bytes):
+  - Beetle activity: 385 tested site-years on master (the Atlas's own catch-event rate), 351 at 46
+    sites from the feed; 37 thin, 33 drawn hollow and 4 without a value (DSNY 2013, OSBS 2013, TALL
+    2020, YELL 2022); no tested zero (lowest 0.0366).
+  - JORN: July to September rain, same year, 8 year-pairs 2015 to 2023, r = -0.19, p = 0.648, no clear
+    link. SRER: the same driver, 7 year-pairs 2016 to 2023, r = -0.22, p = 0.588, no clear link. The
+    Ground Beetle app's own test on the same feed (`clim_test` in its `server.R`, its
+    `data/climate.rds` md5 `7996ccc3…` equal to the Atlas's) gives the same driver, lag, n, r, p, tier
+    and years at both sites.
+  - Rarefied richness: 329 site-years at 45 sites. GUAN's annual CSV carries "# beetle_richness is
+    blank in every year at this site. Too few ground beetles were caught to compare species: at most
+    16 named to species in a year, and the measure needs 50."; SRER and JORN carry no such line.
+  - Grid: beetle activity reads no clear link at 2 sites (not ready on master) and none at 44. Empty
+    cells: none 226, too few 14, not measured 5, not ready 0, not tested 14. Green-up 22 of 24.
+  - Coverage gate against master's family with the committed overrides: `COVERAGE GATE: PASS`. Beetle
+    385 -> 351, a drop within tolerance; every other signal unchanged. Result section: 2 tier moves
+    (July to September rain -> beetle activity, not ready -> no clear link) and the pooled
+    low-confidence beetle row from 0 to 2 sites voting, 0 went. All six override rows read unused or
+    STALE, bypassing nothing.
+- **Ledger counts not changed.** `scripts/audit_suite_compatibility.R ground_beetle` reads the site
+  bundles at the row's data authority `a615d6c` and still prints 46 sites, 388 site-years, 43 at six or
+  more years, 46 and 388 on the Driver calendar, rate 1. The feed file is not in that commit (it first
+  appears in December), so these counts cannot be measured from the feed without a new audit
+  authority. From the feed (`88c1f97` and the simulated fix agree): 391 site-years with positive
+  trap-nights at 47 sites, 43 sites with six or more; at the Atlas's 46 sites 386 (rate 0.987212). PUUM
+  (2019 to 2023) is outside the Atlas's roster; TALL 2020 and YELL 2022 have no usable trap-nights.
+- **Local checks on `4c5c06e`** (`CASCADE_ROOT` empty), all PASS: `ci/setter-priority.R` ("setters ok:
+  14 observers in 10 R files; each one that sets a value outputs read beside its trigger runs before
+  them"), `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+  `test_suite_synthesis.R`, `test_manifest_compare.R`, `test_coverage_regression.R`, the source lock (9
+  lines) and `git diff --check`. The boot step refuses master's family on this head ("Runtime deploy
+  integrity check failed: checksum mismatch for global.R, server.R, R/cascade_helpers.R"), as on
+  `e474444` before the PR #91 promotion. On the stage built from `4c5c06e` (manifest checksums
+  rewritten in the stage only): parse and boot, `test_helpers.R` (281 pass, 1 skip), `climate_ci_check`,
+  `test_boot_integrity.R` and `smoke_app.R` ("APP BOOT SMOKE PASSED: 598 annual rows, 381 stated links
+  at 46 sites, 95 driver-table rows.") pass, and `test_suite_synthesis.R` passes with the beetle pin set
+  to the scratch commit in the stage's copy of the ledger. `verify_manifest.R`: NOT RUN here (this Mac's
+  package versions differ from the manifest's). This repository has no `ci/local.sh` or
+  `ci/manifest.mjs` (N/A).
+- **The staged app in a browser** (Playwright 1.62.1, Chromium, no NEON token, neonscience.org
+  refused): `node ci/phone.mjs` reads "phone ok: ?site=HARV, then KONZ through the picker, at 390 px;
+  the band named KONZ 213 ms after Explore; no update refused". At 1440 and 375 px, at SRER, JORN and
+  GUAN over all four tabs: SRER's measures row reads "No clear link r = −0.22, p = 0.59, in the other
+  direction.", JORN's "r = −0.19, p = 0.65" and GUAN's "No weather driver stated"; no console error,
+  no 0-width widget, no sideways scroll, and About says nothing about beetles being not ready.
+- **CI expected:** red at "Validate committed snapshot" in `rebuild-contracts` (the boot refusal above)
+  until the regenerated family is promoted.
+- **Driver implication:** the beetle activity series now comes from the Ground Beetle app, and its two
+  stated links move from not ready to no clear link. `vote_eligible` stays FALSE in the ledger.
+- **Residual risk:** the real Ground Beetle fix may differ from the simulation, so the zero test, the
+  gate and the JORN and SRER comparison run again on the runner's family. NEON's 2023 cut from 10 to 6
+  plots per site is not marked in the feed, both tested leads include 2023, and the wave 2 Ground
+  Beetle row in the learning loop holds any annual series that includes 2023; the sign-off lists the
+  cut as known and outside this work. `siblings: current` also reads the other eight apps' current
+  heads, so the promotion compare must show nothing outside beetles moving. README lines 39 and 71
+  describe the current screenshots (ground beetles not ready at SRER) and change with them.
+- **Next action:** once the lead names the Ground Beetle commit with the fix on its `main`, the lead runs
+  `gh workflow run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref
+  feed/ground-beetle -f siblings=current`. Then: receipt check, compare against master's family
+  (tolerance 0 outside the beetle signals and the two beetle leads), the pins, the tally numbers from
+  that family, screenshots only where a byte compare says they moved, and the `pinned` run.
+
 ## 2026-12-06 [Claude]: the climate layer 2026-12-4, statistics kept on one line on the page, the priority check in CI (branch `layer/2026-12-4`)
 
 2026-12-06, a bounded worker for the lead, on `layer/2026-12-4` from `master` `b7fc56c`. Draft pull
