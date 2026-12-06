@@ -15,7 +15,9 @@ phenology seal jobs are untouched. The overrides file (md5 `daf76717b3f4ab911e33
 approval columns were not touched, and no artifact byte is committed: the family is regenerated on
 the runner once the Ground Beetle fix for DSNY 2013 and OSBS 2013 is on that app's `main`. Updated
 15:30 MST: that fix merged as Ground Beetle `5a85175` (PR #41), and the lead holds the regeneration
-for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
+for a second Ground Beetle PR (a note for NEON's 2023 plot cut). Updated about 16:50 MST: that PR
+merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 47714264505 on
+`4e34364`), and the runner's family is promoted as `2b9dabc` (the promotion block below).
 
 - **Commits.**
   - `cb40afe`: `scripts/check_coverage_regression.R`'s result section reads the Atlas's own tables. A
@@ -50,6 +52,9 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
     says the gate covers ground beetles only, and two lines are added.
   - `00e18ed` (the lead's second message): the One link year detail prints a tested year's feed note
     (below).
+  - `2b9dabc`: the runner's five files from run 47714264505 and the ledger's two moved pins (parent
+    `4e34364`). `7dc8aac`: the six README screenshots the family moved and two alt texts. `f35e6bb`:
+    METHODS from the promoted family. Then this record and the learning loop.
 - **Lead's decisions (2026-12-06, on the PR):** the ledger counts stay and only `next_action` moves;
   DEPLOY is fine; the promotion list stands; the About sentence is fixed here (above); no zero test
   beyond beetles. NEON's 2023 cut is resolved at promotion: rerun JORN and SRER with 2023 left out,
@@ -194,6 +199,106 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
   the runner's family, plainly, including that JORN's r turns from negative to positive and that the
   pooled low-confidence beetle row would read 1 of 2 instead of 0 of 2. The LAJA small-mammal case is
   a new learning-loop row, an open question for the small-mammal specialist; nothing is changed for it.
+- **Promotion (2026-12-06, about 16:50 MST).** The lead dispatched `siblings: current` on `4e34364`
+  after Ground Beetle PR #42 merged as `dbd07ce` (the 2023 and 2018 notes; measured here, 178 note
+  cells differ from `5a85175`, and value, effort, thin, units and every attribute are identical).
+  This session dispatched nothing.
+  - **Run 47714264505:** success, all 13 steps, 23:07:25 to 23:11:23 UTC. Its fetch step, the
+    bundle's `meta$source_products` and `workflow_guard.R source-lock` (9 lines) name the same
+    commits: mammal `2ebff84`, plant `3f1ba0c`, veg `1c1bf8b`, bird `4df35bd`, phe `432716d`, mosq
+    `b146bd9`, beetle `dbd07ce`, water `7094030`, inv `f478ee0`. The beetle feed md5 the bundle
+    records (`593ff607…`) is `dbd07ce`'s `data/annual_signals.rds`.
+  - **Receipt:** artifact 16014254504, `cascade-regenerated-current-4e3436429b1a18e0df9ece053fb7b17887a3d2e2`,
+    278,457 bytes, zip SHA-256 `f5ceae8b…6f1f` equal to the API digest; `shasum -a 256 -c` on the
+    artifact's receipt reads OK for all five files in the download and in this tree. Promoted by
+    explicit path as `2b9dabc` (parent `4e34364`). The ledger's `current_driver_pin` now equals the
+    bundle's nine commits; two cells moved (phenology `5e4d0b3` to `432716d`, ground beetle `88c1f97`
+    to `dbd07ce`); `pin_state` stays `byte_stale`; no other cell, and no approval column, moved.
+  - **Against master's family (`c28928f`), tolerance 0:** 1,716 differences, 1,691 on beetle rows or
+    columns and 25 others, all provenance or tallies the beetle leads feed. Beetle: `annual`
+    `beetle_activity` (384 cells) and `beetle_richness` (385), the catch-event support columns
+    `beetle_total_catch` and `beetle_catch_event_trap_nights` replaced by `beetle_activity_effort`
+    and `beetle_richness_effort`, with the two codebook rows (both files); `signals` (11 cells:
+    label, units, higher-is, source "feed", feed and effort units); codebook `unit`, `label`,
+    `higher_is`, `na_meaning`, `n_gate` for the two signals; `annual_long` gains 776 beetle rows (388
+    per signal; the feed's notes). The two leads (JORN and SRER, July to September rain, lag 0):
+    `suite_links` r, p, p_adj, lo, hi, r_detrended, tier, vote, vote_detrended, and `ready` TRUE on
+    all 46 beetle rows; `link_pairs` gains 15 year-pairs (8 at JORN, 7 at SRER); `cards` tier,
+    caveat and confidence lines; grid state, direction, r and p. Tallies: the pooled low-confidence
+    beetle row (sites voting 0 to 2, against 0 to 2, went 0, detrended 2 voting and 1 went, 1
+    domain, "Monsoon desert 0 of 2"); `response_summary` (sites_six 0 to 2, against 0 to 2,
+    not_ready 2 to 0); `link_catalog` sites voting 0 to 2; `site_strength` JORN (other way 1 to 2,
+    no clear link 4 to 5, not ready 1 to 0) and SRER (0 to 1, 1 to 2, 1 to 0). Provenance: 11 `meta`
+    keys, `search_index` built time and source md5, 6 `cascade_meta` attributes. Nothing else moved:
+    no float noise (runner against runner), `cascade_meta` content identical (green-up 22 of 24,
+    with 2020 left out 22 of 24, with 2020 and 2021 left out 16 of 19), `priors`, `settings`,
+    `link_thin_pairs`, the aquatic tables and `site_meta` identical. Against this session's scratch
+    family the beetle values, tests and tallies are identical; the notes differ on 180 cells (the
+    2018 and 2023 notes and the merged DSNY and OSBS 2013 wording) and the codebook's `na_meaning`
+    on the feed's thin rule.
+  - **Coverage gate on the runner:** `COVERAGE GATE: PASS`; beetle 385 -> 351 site-years "drop within
+    tolerance", every other signal unchanged; the six override rows read unused (3) or STALE (3),
+    bypassing nothing; no row added (md5 `daf76717…`). Result section, as printed: "381 site-pairings
+    in both: n changed at 0, tier at 2, verdict at 2; 0 added, 0 removed."; "| precip_monsoon ->
+    beetle_activity (lag 0) | 2 -> 2 | 0 | 2 | 2 | 0 | 0 | not_ready -> no_clear_link 2 |"; pooled
+    "| water (+) -> beetle_activity (lag 0) | low_confidence | 0 -> 2 | 0 -> 0 | NA -> NA | NA -> NA |
+    FALSE -> FALSE |".
+  - **JORN and SRER against the Ground Beetle app** (`clim_test` in its `server.R` at `dbd07ce`, its
+    `data/climate.rds` md5 `7996ccc3…` equal to the Atlas's): identical in driver, lag, n, r, p,
+    tier, first and last year, and the year sets (JORN 2015 to 2023 without 2020, 8; SRER 2016 to
+    2023 without 2020, 7). The runner's family holds 351 tested beetle site-years at 46 sites, 37
+    thin (33 drawn, 4 without a value), lowest 0.0366, no zero; rarefied richness 329 at 45 sites.
+  - **Without 2023, on the runner's family** (the Atlas's own `cascade_site_stated_links()` with the
+    2023 value set aside; the rerun with 2023 equals the built lead rows exactly): JORN with 2023, 8
+    year-pairs 2015 to 2023, r = -0.19, p = 0.648, no clear link, vote -1; without, 7 year-pairs 2015
+    to 2022, r = 0.15, p = 0.756, no clear link, vote 1. SRER with 2023, 7 year-pairs 2016 to 2023,
+    r = -0.22, p = 0.588, no clear link, vote -1; without, 6 year-pairs 2016 to 2022, r = -0.11,
+    p = 0.700, no clear link, vote -1. Neither tier moves, so the promotion went ahead. JORN's sign
+    flips, so the pooled low-confidence beetle row would read 1 of 2 in place of 0 of 2. Kept-plot
+    ratio (`site_index$kept_ratio` in `dbd07ce`'s `data/precomputed.rds`, over 2017 to 2022): JORN
+    1.087, SRER 0.971, inside the app's 0.8 to 1.25 band (`KEPT_RATIO_BAND`). Recorded in METHODS
+    and as a dated addition to the wave 2 Ground Beetle row of the learning loop.
+  - **The note line with beetles.** Not-thin beetle activity rows with a note: 112 of 351 (42 before
+    the 2018 and 2023 notes). The year detail can show a beetle note only at JORN and SRER, the two
+    sites with a beetle lead: 2018 "3 traps per plot from 2018" and 2023 "6 plots per site from
+    2023" at both, no joined note. The runner's smoke log reads one beetle case, "beetle JORN
+    beetle_activity 2018": the check takes each product's first noted tested year, so no 2023 row is
+    in the log (reported to the lead; the check is unchanged). A scratch copy of the check with every
+    noted beetle year as a case (not committed) prints "Note from the Ground Beetles app: 6 plots per
+    site from 2023" at JORN 2023 and SRER 2023 and the 2018 line at both. In Chromium on the
+    promoted stage, reached by the keyboard: at JORN and SRER, 2017 prints no note, 2018 and 2023
+    print the note on one line at 1440 px and two at 375 and 320 px, inside the panel; the 320 to
+    440 px sweep reads 242 statistics, none split, with no sideways scroll, no panel overflow and no
+    console error. The longest note line the year detail can print is Mosquito Pulse BART 2021 (148
+    characters, four lines at 320 px); the longest joined one is Small Mammals CPER 2023 ("4 bouts a
+    year from 2023; 6 grids from 2023", three lines at 320 px). The kept-plot notes (BARR, MOAB,
+    ORNL, PUUM, RMNP; up to 115 characters) never reach the year detail: none of those sites has a
+    beetle lead, and PUUM is outside the Atlas.
+  - **Screenshots.** The render script reproduces master's nine JPEGs byte for byte from master's
+    tree; from the promoted stage six differ and are replaced (`7dc8aac`): the hero and the site
+    panel (the data-through line no longer says the release is unrecorded for ground beetles), the
+    measures table (ground beetles no clear link, r = −0.22, p = 0.59, in the other direction), the
+    timeline (the feed's beetle line), All sites (the beetle row 0 of 2; 109, 87, 82) and About (four
+    flags; the not-ready flag gone). One link, the every-site grid and the phone screen are byte
+    identical. Alt texts changed for the measures and About shots only. README line 110 still lists
+    "stated drivers whose yearly number is not ready" among the flag kinds; body text, left for the
+    lead.
+  - **METHODS (`f35e6bb`):** the beetle section's result with and without 2023 as above; the count
+    across sites from this family (109 leads with six or more year-pairs, 22 suggestive, 87 no clear
+    link, 27 moderate or strong with 8 suggestive, 82 low with 14, 16 with ten or more all low, the
+    beetle row 0 of 2); the green-up leave-out count with 2020 and 2021 left out corrected from 14 of
+    17 (a 2026-12-05 scratch number) to the 16 of 19 the family has held since before this branch.
+    `scripts/test_helpers.R` keeps its hand fixtures of the 107, 85 and 80 shape: they test the
+    sentence builder, not the family.
+  - **Local checks on `f35e6bb`** (a git archive of the head, `CASCADE_ROOT` empty): setter priority
+    ("setters ok: 14 observers in 10 R files"), parse and boot, `node --check`, `check_cover.sh`,
+    `test_trusted_publish.py`, `workflow_guard.R self-test`, `test_helpers.R` ("ALL CASCADE CONTRACT
+    TESTS PASSED", the source recomputation skipped without siblings), `climate_ci_check`,
+    `test_suite_synthesis.R`, `test_manifest_compare.R`, `test_coverage_regression.R`,
+    `test_boot_integrity.R`, the source lock (9 lines, equal to the run's) and `smoke_app.R` ("APP
+    BOOT SMOKE PASSED: 598 annual rows, 381 stated links at 46 sites, 95 driver-table rows.") pass.
+    `verify_manifest.R` refuses on this Mac ("runtime package version drift: bslib=0.12.0 (manifest
+    0.11.0)", and four more), a property of this Mac's library; CI runs it on the snapshot.
 - **Local checks on `4c5c06e`** (`CASCADE_ROOT` empty), all PASS: `ci/setter-priority.R` ("setters ok:
   14 observers in 10 R files; each one that sets a value outputs read beside its trigger runs before
   them"), `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
@@ -214,7 +319,8 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
   direction.", JORN's "r = −0.19, p = 0.65" and GUAN's "No weather driver stated"; no console error,
   no 0-width widget, no sideways scroll, and About says nothing about beetles being not ready.
 - **CI expected:** red at "Validate committed snapshot" in `rebuild-contracts` (the boot refusal above)
-  until the regenerated family is promoted.
+  until the regenerated family is promoted. From `2b9dabc` on, the committed family matches the code,
+  so CI is expected green on the promoted head; its result is in the PR and the next record here.
 - **Driver implication:** the beetle activity series now comes from the Ground Beetle app, and its two
   stated links move from not ready to no clear link. `vote_eligible` stays FALSE in the ledger.
 - **Residual risk:** the merged fix matches the simulation in every number, but the zero test, the
@@ -227,15 +333,23 @@ for a second Ground Beetle PR (a note for NEON's 2023 plot cut).
   eight apps' current heads (each equal to its pin at 15:20 MST), so the promotion compare must show
   nothing outside beetles moving. README lines 39 and 71 describe the current screenshots (ground
   beetles not ready at SRER) and change with them. CI stays red at "Validate committed snapshot"
-  until the promotion.
-- **Next action:** wait for the lead's message naming the second Ground Beetle PR's merge commit; the
-  lead then runs `gh workflow run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref
-  feed/ground-beetle -f siblings=current`. Then: receipt check, compare against master's family
-  (tolerance 0 outside the beetle signals and the two beetle leads), the pins, the tally numbers from
-  that family, the without-2023 rerun and its three records (here, METHODS with JORN's flip and the
-  pooled 1 of 2, the wave 2 row), the JORN and SRER comparison with the app, screenshots only where a
-  byte compare says they moved, and the `pinned` run. At promotion, the smoke test's note cases
-  should include beetles (a 2023 year at JORN or SRER); read that line in the runner's log.
+  until the promotion. At promotion (above): the compare showed nothing outside beetles, their tallies
+  and provenance moving; no tier moves without 2023; the 2023 note reaches the year detail at JORN and
+  SRER. Left open: the runner's smoke log carries the 2018 beetle note, not a 2023 one (the check's
+  case choice); README line 110 still names a not-ready flag kind; the 2023 note shows in no pin card
+  and no export; the hold stays on every other annual beetle series that includes 2023.
+- **Next action (after the promotion):** CI on the promoted head, then the lead dispatches `gh workflow
+  run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f
+  siblings=pinned`; it should reproduce the committed family byte for byte. Record both results here.
+- **Next action (before the promotion, done):** wait for the lead's message naming the second Ground
+  Beetle PR's merge commit; the lead then runs `gh workflow run regenerate-artifacts.yml --repo
+  tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=current`. Then: receipt check,
+  compare against master's family (tolerance 0 outside the beetle signals and the two beetle leads),
+  the pins, the tally numbers from that family, the without-2023 rerun and its three records (here,
+  METHODS with JORN's flip and the pooled 1 of 2, the wave 2 row), the JORN and SRER comparison with
+  the app, screenshots only where a byte compare says they moved, and the `pinned` run. At
+  promotion, the smoke test's note cases should include beetles (a 2023 year at JORN or SRER); read
+  that line in the runner's log. (Done at promotion, above; the log reads the 2018 case.)
 
 ## 2026-12-06 [Claude]: the climate layer 2026-12-4, statistics kept on one line on the page, the priority check in CI (branch `layer/2026-12-4`)
 
