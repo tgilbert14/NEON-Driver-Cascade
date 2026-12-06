@@ -50,7 +50,7 @@ stopifnot(identical(as.integer(observed_pin_states),
 driver <- readRDS("data/cascade.rds")
 # Row counts of the family this ledger ships with. Weather is Daymet for every
 # site and year (46 sites x 2013 to 2025), and the stated links come from the
-# suite's table of drivers (95 rows, version 2026-12-3): eight yearly measures
+# suite's table of drivers (95 rows, version 2026-12-4): eight yearly measures
 # at each land site, tree growth among them as context.
 stopifnot(is.list(driver), is.data.frame(driver$annual),
           is.data.frame(driver$site_meta), is.data.frame(driver$suite_links),
@@ -59,7 +59,7 @@ stopifnot(is.list(driver), is.data.frame(driver$annual),
           nrow(driver$annual) == 598L, nrow(driver$site_meta) == 46L,
           nrow(driver$suite_links) == 381L, nrow(driver$priors) == 95L,
           nrow(driver$aquatic_cards) == 136L,
-          identical(driver$meta$priors_version, "2026-12-3"))
+          identical(driver$meta$priors_version, "2026-12-4"))
 
 driver_name <- c(
   mammal = "mammal", phenology = "phe", plant_diversity = "plant",
