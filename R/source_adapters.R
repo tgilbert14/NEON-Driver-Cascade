@@ -1,8 +1,8 @@
 # Reviewed, build-only readers for the nine sibling products. Small mammals, plants,
-# birds, mosquitoes, tree growth, water chemistry and aquatic invertebrates arrive as each
-# app's own feed (below); phenology and ground beetles keep adapters until the Atlas
-# switches to their feeds, and the vegetation stand context still reads the per-site
-# bundles. The cascade treats sibling repositories as data inputs only: it never sources
+# birds, mosquitoes, ground beetles, tree growth, water chemistry and aquatic
+# invertebrates arrive as each app's own feed (below); phenology keeps its adapter
+# until the Atlas switches to its feed, and the vegetation stand context still reads
+# the per-site bundles. The cascade treats sibling repositories as data inputs only: it never sources
 # or executes code from them.
 
 GREENUP <- c("Breaking leaf buds", "Initial growth", "Emerging needles",
@@ -11,15 +11,15 @@ GREENUP <- c("Breaking leaf buds", "Initial growth", "Emerging needles",
 # ---------------------------------------------------------------------------
 # Feeds (contract neon-annual-signals-v1)
 #
-# Small mammals, plants, birds and mosquitoes reach the Atlas as the yearly
-# numbers each product app publishes in its own data/annual_signals.rds, read
+# Small mammals, plants, birds, mosquitoes and ground beetles reach the Atlas as the
+# yearly numbers each product app publishes in its own data/annual_signals.rds, read
 # at a recorded commit. The Atlas does not recompute a product's number. A feed
 # that is missing or fails this contract stops the build; there is no run-time
 # fallback to an older reader. Vegetation's feed (tree growth) joins as context:
 # its response is not tested in this release. Water chemistry and aquatic
 # invertebrates are read at NEON's aquatic sites, whose codes differ from the
 # terrestrial ones; they are shown as context and are never paired with a
-# terrestrial site. Phenology and ground beetles keep their adapters below.
+# terrestrial site. Phenology keeps its adapter below.
 # ---------------------------------------------------------------------------
 CASCADE_FEED_CONTRACT <- "neon-annual-signals-v1"
 CASCADE_FEED_FILE <- "data/annual_signals.rds"
