@@ -36,20 +36,20 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    names the expected main driver, the years on record and the result. Where no weather driver is
    expected, the row says so and gives the reason. That is a result too.
 
-   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs) and mosquitoes, no clear link for birds, not ready for plant species, introduced plant cover and ground beetles, and no weather driver stated for green-up](assets/walkthrough-02-measures.jpg)
+   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs), plant species and mosquitoes, no clear link for birds, not ready for ground beetles, and no weather driver stated for green-up, introduced plant cover or tree growth; each of the five stated drivers here is marked low confidence](assets/walkthrough-02-measures.jpg)
 
 3. **Read the timeline.** *Weather and living records, year by year* draws the site's stated
    weather windows and every plant and animal measure as one line each, scaled to its own average
    year, so 0 is a usual year. Compare when lines rise and fall, not how high they sit. A hollow
    point is a year the product app marks too thinly sampled: it is drawn, and left out of every test.
 
-   ![SRER's timeline: two weather lines from 2013 to 2025, then plant and animal lines from 2016, each scaled to its own average, with hollow points for the years a product app marks too thinly sampled and notes on what the chart shows and cannot show](assets/walkthrough-03-timeline.jpg)
+   ![SRER's timeline: two weather lines from 2013 to 2025, a green-up line for 2022 to 2024, then plant and animal lines from 2016, each scaled to its own average, with hollow points for the years a product app marks too thinly sampled and notes on what the chart shows and cannot show](assets/walkthrough-03-timeline.jpg)
 
 4. **Open one link.** Select a row (here, small mammals) to open it on **One link**: the climate
    setting, the expected main driver and why it was stated, then one dot per year-pair. Under six
    year-pairs the page shows the dots and nothing else: no r, no line, no direction.
 
-   ![One link at SRER: small mammals, expected main driver July to September rain the year before, suggestive and not settled in 8 year-pairs (r = +0.73, p = 0.046), and the eight years plotted with a dashed fitted line](assets/walkthrough-04-one-link.jpg)
+   ![One link at SRER: small mammals, expected main driver July to September rain the year before, suggestive and not settled in 8 year-pairs (r = +0.73, p = 0.046), stated with low confidence, and the eight years plotted with a dashed fitted line, with the thin year 2020 drawn hollow](assets/walkthrough-04-one-link.jpg)
 
 5. **Compare across NEON.** **All sites** counts, for each stated link, the sites where the record
    went the stated way. A link with five or more voting sites is tested, one with three or four is
@@ -61,14 +61,14 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    for all eight measures, ordered by climate setting, and *Aquatic sites, shown as context* opens
    the water chemistry and invertebrate cards of one aquatic site.
 
-   ![All sites: green-up came earlier after a warmer pre-season at 22 of 24 sites, the count by climate setting, the links named by site, the rows stated with low confidence and the start of the rows that are not ready](assets/walkthrough-05-all-sites.jpg)
+   ![All sites: green-up came earlier after a warmer pre-season at 22 of 24 sites, the count by climate setting, the links named by site, the rows stated with low confidence, counted with no sign test across sites, and tree growth shown as context, not tested](assets/walkthrough-05-all-sites.jpg)
 
 6. **Check the data.** **About** opens with the data checks for the selected site. Each flag marks
    a value worth a second look, not an error; open one to list the rows behind it. Further down:
    what the Atlas can and cannot say, how the expected drivers are chosen, the table of stated
    drivers, where the weather comes from, and the codebook.
 
-   ![About at SRER: five data-check flags, among them an unusually high or low year, no usable green-up years and stated drivers whose yearly number is not ready, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
+   ![About at SRER: five data-check flags, among them an unusually high or low year, green-up resting on a short phenology record and one stated driver whose yearly number is not ready, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
 
 7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
    export the selected site. **One link** has the year-pairs behind the open link; **All sites** has
@@ -104,7 +104,7 @@ strong confidence and ten or more year-pairs (one stated with low confidence rea
 most); across sites, one vote per site, with r never compared between sites; and beside the tally
 of site results, how many chance alone would give.
 
-![The every-site table ordered by climate setting: cold desert and cold, snow-bound sites against seven measures, with cells reading no clear link, suggestive, too few years or none stated](assets/highlight-every-site-grid.jpg)
+![The every-site table ordered by climate setting: cold desert and cold, snow-bound sites against eight measures, tree growth among them, with cells reading no clear link, suggestive, too few years or none stated](assets/highlight-every-site-grid.jpg)
 
 **Data checks you can open.** Flags for excluded green-up records, years far from a site's usual,
 stated drivers whose yearly number is not ready and other values worth a second look, each with its
