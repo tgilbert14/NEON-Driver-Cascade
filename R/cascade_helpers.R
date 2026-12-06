@@ -771,6 +771,28 @@ cascade_fmt_p <- function(p) {
     else if (v < 0.001) "p under 0.001"
     else paste("p =", formatC(v, format = "f", digits = if (v < 0.1) 3 else 2)), character(1))
 }
+# From R/climate.R, the suite's climate layer version 2026-12-4 (md5
+# e30e92d58be7e82d2385a4f0835c29c4): climate_nbsp() and its two constants, copied
+# byte for byte. The layer is a build input and is never deployed, so the page
+# needs its own copy; scripts/test_helpers.R requires it to give the layer's bytes
+# on every line stored in data/cascade.rds. It puts a no-break space (U+00A0) on
+# each side of the "=" in "r = +0.65" and "p = 0.12" and between a number and
+# "°C", so a narrow screen never breaks a statistic from its value. Call it only
+# where server.R draws a line on the page: never where lines are stored, and never
+# in a download, the report PDF or a table export, which keep plain spaces.
+.CLIM_NBSP <- intToUtf8(160L)
+.CLIM_DEG_C <- paste0(intToUtf8(176L), "C")
+climate_nbsp <- function(x) {
+  if (!is.character(x) || !length(x)) return(x)
+  ok <- !is.na(x) & validUTF8(x)
+  if (!any(ok)) return(x)
+  y <- x[ok]
+  Encoding(y)[Encoding(y) == "unknown"] <- "UTF-8"     # source() under LANG=C leaves UTF-8 unmarked
+  sp <- paste0("[ ", .CLIM_NBSP, "]")
+  y <- gsub(paste0("(?<![[:alnum:]_.])([rp])", sp, "=", sp), paste0("\\1", .CLIM_NBSP, "=", .CLIM_NBSP), y, perl = TRUE)
+  x[ok] <- gsub(paste0("([0-9])", sp, .CLIM_DEG_C), paste0("\\1", .CLIM_NBSP, .CLIM_DEG_C), y, perl = TRUE)
+  x
+}
 cascade_num_word <- function(n) {
   w <- c("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
   if (is.finite(n) && n >= 0 && n <= 12) w[n + 1L] else as.character(n)

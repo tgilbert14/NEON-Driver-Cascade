@@ -1703,6 +1703,34 @@ check(same_table(settings, clim$settings[clim$settings$site %in% annual_sites, ,
         nrow(priors) < nrow(priors_csv),
       "the bundle's climate settings and driver table are the suite's, unchanged",
       sprintf("%d settings, %d terrestrial driver rows of %d", nrow(settings), nrow(priors), nrow(priors_csv)))
+# The page keeps a statistic on one line with a copy of the layer's climate_nbsp()
+# in R/cascade_helpers.R (the layer is never deployed). The copy must be the
+# layer's function and give the layer's bytes on every line stored in the bundle,
+# and the stored lines stay plain: the downloads, the report and the PDF read them.
+stored_text <- function(x) {
+  if (is.factor(x)) x <- as.character(x)
+  if (is.character(x)) return(x[!is.na(x)])
+  if (is.list(x)) return(unlist(lapply(unname(x), stored_text), use.names = FALSE))
+  character()
+}
+stored_lines <- unique(stored_text(cascade))
+nbsp_char <- intToUtf8(160L)
+has_copy <- exists("climate_nbsp", envir = .GlobalEnv, mode = "function", inherits = FALSE) &&
+  is.function(layer_env$climate_nbsp)
+page_copy <- if (has_copy) climate_nbsp(stored_lines) else character()
+page_layer <- if (has_copy) layer_env$climate_nbsp(stored_lines) else character()
+check(has_copy &&
+        identical(deparse(climate_nbsp), deparse(layer_env$climate_nbsp)) &&
+        identical(.CLIM_NBSP, layer_env$.CLIM_NBSP) && identical(.CLIM_DEG_C, layer_env$.CLIM_DEG_C) &&
+        identical(page_copy, page_layer) &&
+        identical(lapply(page_copy, charToRaw), lapply(page_layer, charToRaw)) &&
+        identical(Encoding(page_copy), Encoding(page_layer)) &&
+        !any(grepl(nbsp_char, stored_lines, fixed = TRUE)) &&
+        sum(page_copy != stored_lines) > 0L,
+      "the page's climate_nbsp() is the layer's, byte for byte, and the stored lines stay plain",
+      if (has_copy) sprintf("%d stored lines, %d of them change on the page", length(stored_lines),
+                            sum(page_copy != stored_lines))
+      else "climate_nbsp() is missing from R/cascade_helpers.R")
 check(!any(grepl("^biome", names(site_meta))) && !any(grepl("biome", names(suite))) &&
         !any(grepl("biome", names(cascade$meta$data_caveats))) &&
         !any(grepl("biome", names(neon_sites))),

@@ -400,7 +400,7 @@ server <- function(input, output, session) {
         tags$td(class = "mt-record", `data-label` = "Record", record),
         tags$td(class = "mt-result", `data-label` = "Result",
           tags$span(class = paste0("st-chip st-", r$state), tier_lab(r$state)),
-          tags$span(class = "mt-result-text", " ", result)))
+          tags$span(class = "mt-result-text", " ", climate_nbsp(result))))
     }
     tagList(
       tags$table(class = "inspect-tbl measures-tbl",
@@ -641,9 +641,9 @@ server <- function(input, output, session) {
         `aria-label` = sprintf("%s at %s: %s", R$measure, input$site, tier_lab(state)),
       div(class = "ec-eyebrow", tags$span(class = "ec-measure", R$measure),
           tags$span(class = paste0("st-chip st-", state), tier_lab(state))),
-      p(class = "ec-clim-setting", cd$setting_line, cpop("setting")),
-      p(class = "ec-clim-line", cd$driver_line),
-      if (nzchar(cd$caveat_line)) p(class = "ec-clim-caveat", cd$caveat_line,
+      p(class = "ec-clim-setting", climate_nbsp(cd$setting_line), cpop("setting")),
+      p(class = "ec-clim-line", climate_nbsp(cd$driver_line)),
+      if (nzchar(cd$caveat_line)) p(class = "ec-clim-caveat", climate_nbsp(cd$caveat_line),
                                     if (state %in% RESULT_TIERS) cpop("tier")),
       if (nzchar(cd$confidence_line)) p(class = "ec-clim-conf", cd$confidence_line),
       # The layer's note (the survey month a card was read at) and, at the Puerto
@@ -714,7 +714,7 @@ server <- function(input, output, session) {
       margin = list(l = if (narrow) 62 else 80, r = if (narrow) 26 else 34, t = 62, b = if (narrow) 64 else 54))
     # One pin card per plotted year, keyed by the year on the label.
     a <- ann()
-    enters <- if (ok) sprintf("One of the %d %s behind %s", L$n, pairs_word(L$lag, L$n), cascade_fmt_r(L$r))
+    enters <- if (ok) climate_nbsp(sprintf("One of the %d %s behind %s", L$n, pairs_word(L$lag, L$n), cascade_fmt_r(L$r)))
       else "Plotted. Six are needed before a direction is read"
     cards <- stats::setNames(lapply(seq_len(nrow(m)), function(i) {
       ry <- m$response_year[i]; rrow <- a[a$year == ry, , drop = FALSE]
@@ -751,7 +751,7 @@ server <- function(input, output, session) {
       else sprintf("%s in %d", w, row$year)
     }
     p(class = "clim-note", tags$b("The season in context. "),
-      sprintf("In these years %s ran from %s to %s.", in_sentence(L$label), placed(lo), placed(hi)),
+      climate_nbsp(sprintf("In these years %s ran from %s to %s.", in_sentence(L$label), placed(lo), placed(hi))),
       if (isTRUE(L$lag >= 1L)) sprintf(" Each is set against the %s of the year after.", tolower(reg_row(L$response)$noun)))
   })
   output$scatterYearPicker <- renderUI({
@@ -967,7 +967,7 @@ server <- function(input, output, session) {
     block <- function(title, lines, note = NULL) if (length(lines)) div(class = "net-block",
       tags$h4(class = "net-h", title), if (!is.null(note)) p(class = "net-note", note), items(lines))
     tested <- lapply(nl$tested, function(t) div(class = "net-tested",
-      p(class = "pooled-headline", tags$b(t$headline), " ", t$detail, cpop("vote")),
+      p(class = "pooled-headline", tags$b(t$headline), " ", climate_nbsp(t$detail), cpop("vote")),
       p(class = "net-verdict", paste(c(t$verdict, t$against, t$waiting), collapse = " ")),
       p(class = "net-setting", tags$b("By climate setting: "), sprintf("%s.", t$by_setting)),
       if (identical(t$response, "greenup_doy")) p(class = "net-note",
@@ -1127,8 +1127,8 @@ server <- function(input, output, session) {
           tags$h4(class = "aq-measure", A$measure,
             tags$span(class = "aq-basis", if (identical(yw, "water year")) " · by water year" else " · by year")),
           tags$span(class = paste0("st-chip st-", r$tier), tier_lab(r$tier))),
-        p(class = "aq-driver", r$driver_line),
-        if (nzchar(r$caveat_line)) p(class = "aq-caveat", r$caveat_line),
+        p(class = "aq-driver", climate_nbsp(r$driver_line)),
+        if (nzchar(r$caveat_line)) p(class = "aq-caveat", climate_nbsp(r$caveat_line)),
         if (nrow(lead) && identical(lead$confidence[1], "low") && !identical(r$tier, "none"))
           p(class = "aq-conf", "The table states this driver with low confidence."),
         if (nzchar(r$note_line)) p(class = "ec-clim-note", r$note_line),
@@ -1144,7 +1144,7 @@ server <- function(input, output, session) {
     aq_through <- if (!is.null(ri))
       data_through_sentence(ri[ri$product %in% on_file, , drop = FALSE], by_product = TRUE)
     tagList(
-      p(class = "aq-site-line", tags$b(sprintf("%s · %s", s, st$waterbody[1])), " · ", cd$setting_line[1]),
+      p(class = "aq-site-line", tags$b(sprintf("%s · %s", s, st$waterbody[1])), " · ", climate_nbsp(cd$setting_line[1])),
       if (!is.null(aq_through)) p(class = "data-through", bs_icon("calendar-check"), paste0(" ", aq_through)),
       if (length(pix)) p(class = "aq-pixel", pix[1]),
       div(class = "aq-grid", lapply(seq_len(nrow(cd)), card_ui)),
