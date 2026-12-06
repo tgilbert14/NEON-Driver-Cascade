@@ -6,6 +6,77 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: the pinned regeneration promoted, the two screenshots with the data-through line retaken (branch `drivers/2026-12-3`)
+
+2026-12-06 02:10 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `3214519`.
+Draft pull request #89, still a draft; nothing merged. The lead dispatched the regeneration; this
+session dispatched no workflow. The overrides file and its approval columns, PR #86 and the ledger
+were not touched.
+
+- **Changed.**
+  - `b10b7a3` promotes, by explicit path, the five files of artifact
+    `cascade-regenerated-pinned-3214519869b421482debbe25de4137d7665babb2` (run `47630012608`,
+    `siblings: pinned`, code `3214519`; zip digest `sha256:c3fe06ec…176329c0`, equal to the API's).
+    `shasum -a 256 -c artifact-receipt.tsv` reads OK for all five, in the download and again in the
+    worktree. The codebook bytes do not change, so git records four files.
+  - `77c7176` retakes `assets/readme-hero.jpg` and `assets/walkthrough-01-pick-a-site.jpg`.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `data/cascade.rds` | 210910 | `690d66b2b421b193d488bb1efe02ff66ede24cda4925255e50dd9357211c01d1` |
+| `data/search_index.rds` | 6210 | `df379a72e12fbc6d176d703c975872fd518114ab97bca1bd7a3b2dcfff5eaa00` |
+| `data/cascade_meta.rds` | 1768 | `84655640447bc9867cfa80c4b1169a1f700c81a712c8b6efa92f4f341a652b92` |
+| `data/neon-cascade-codebook.csv` | 17668 | `d6ce6a40a00a617d7450eff78c0a13b1ca6604f7ee5123185aa27d4b9ab82b78` (unchanged) |
+| `manifest.json` | 228559 | `f8eb8cb1a10733b65eb1af2c4e2942154cb6674b738f498cc550d42f7e1891ee` |
+
+- **Compared before promoting, against the family at `312c1e3`.** All 16 data parts of the bundle
+  are identical, bit for bit. Cells 368 (0/22/85/0/14/2/5/14/226), tally 107 (27/8 moderate or
+  strong, 80/14 low, 16 records of ten or more), the tally sentences, green-up 22 of 24 with p_sign x
+  2^24 = 301, the aquatic cards (136 at 34 sites, 38 with a number) and `built_when` (2026-12-06
+  07:39:34 UTC) are unchanged. In `meta` 32 of 37 keys are identical; the five that moved are the
+  expected ones: `source_products` (water's `release`, from "RELEASE-2026, and PROVISIONAL from
+  2025-01-06" to "RELEASE-2026", and its `provisional_from`, from NA to "2025-01-06"; no other cell),
+  `data_caveats` (the two water caveats and `release_basis`), `build_script_md5`,
+  `source_adapters_md5` and `local_build_inputs` (those two files, each equal to the file at
+  `3214519`). The search index differs only in `source_bundle_md5`; `cascade_meta.rds` only in its
+  lineage attributes. The manifest keeps the same 73 packages (no `neonUtilities`, no `terra`), the
+  same 12 files and the same other keys; only the checksums of `global.R`, `server.R` and the three
+  data files moved, and all 12 match the tree. Against the Mac scratch build of `3214519`, `meta` is
+  identical and every data part is equal to 1e-12 (13 of 16 bit for bit).
+- **Pins.** The nine `current_driver_pin` values in `docs/driver-v2-compatibility.csv` equal the
+  promoted `meta$source_products$commit` (full SHAs) and the commits the run's fetch step checked out;
+  all nine stay `byte_stale`.
+- **The regeneration run.** `rebuild_all.R` passed all nine stages, with the new smoke lines for
+  SRER, SYCA, the 34 aquatic sites, About and the SRER report. The coverage gate passed with every
+  signal unchanged; the mosquito effort report compared 598 site-years and moved 0.
+- **What the promoted build reads** (a `git archive` of `b10b7a3` on port 7417, Playwright Chromium at
+  1440 and 375 px, no console error, no sideways scroll):
+  - SRER, This site: "Data through Dec 2023 to Dec 2024, depending on the product (NEON
+    RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and
+    ground beetles)."
+  - SYCA, aquatic card: "Data through Nov 2026 for water chemistry (NEON RELEASE-2026, with
+    provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON RELEASE-2026)."
+  - About lists the nine products with the same parts, and the SRER report PDF names the seven land
+    products only.
+- **Screenshots.** The README script rendered from a `git archive` of `312c1e3` matches all nine
+  committed images byte for byte, so rendering here is deterministic. Rendered from `b10b7a3`, seven
+  are still byte-identical and two differ, both by the This site line: the hero and the site panel.
+  Only those two are committed (313,688 and 183,650 bytes). Their alt text still describes them.
+- **Test process.** In the worktree on this Mac with the promoted family (`CASCADE_ROOT` empty):
+  `ci.yml`'s parse-and-boot command, `test_helpers.R` (all contracts pass, the sibling recomputations
+  skip), `test_suite_synthesis.R` and the source lock (9 lines) pass. CI run `47631111904` on
+  `77c7176`, every job PASS: `rebuild-contracts` (every step, including "Require committed
+  scientific artifacts to reproduce exactly" and "Require the deploy manifest to reproduce
+  semantically"), Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1 synthetic, Seal-2
+  acquire legacy and Seal-2 legacy parity. The red run `47629905338` on `3214519` had failed only
+  where expected: the boot integrity check (checksum mismatch for `global.R` and `server.R`).
+- **Evidence invalidated.** The previous entry's residual risk that CI stays red until promotion.
+- **Residual risk.** As in the previous entry: the SRER smoke literal pins the reviewed dates, the
+  reader stops the build on a release form it does not know, and a 375 px phone may break the land
+  line after "RELEASE-".
+- **Next action.** The lead reviews PR #89 and marks it ready; a person merges it, and the merge to
+  `master` is the deploy. `post-deploy.yml` then checks the live built time and asset md5s.
+
 ## 2026-12-06 [Claude]: the data-through lines name each site's own products, the feed's release split in two (branch `drivers/2026-12-3`)
 
 2026-12-06 01:55 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `312c1e3`.
