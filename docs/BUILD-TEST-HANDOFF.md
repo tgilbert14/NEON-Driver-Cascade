@@ -6,6 +6,156 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: the climate layer 2026-12-4, statistics kept on one line on the page, the priority check in CI (branch `layer/2026-12-4`)
+
+2026-12-06, a bounded worker for the lead, on `layer/2026-12-4` from `master` `b7fc56c`. Draft pull
+request #91; nothing merged. The lead dispatched the regeneration; this session dispatched no
+workflow. The overrides file and its approval columns, PR #86 and the staging checkout were not
+touched.
+
+- **The layer.** `R/climate.R`, `data/driver_priors.csv`, `data/climate_aquatic.rds`,
+  `data/aquatic_settings.csv` and `scripts/test_climate.R` are the suite release 2026-12-4, byte for
+  byte (md5 `e30e92d5…`, `97cccfda…`, `63df4bb4…`, `83f47d26…`, `14b198e3…`); `data/climate.rds` is
+  unchanged (`7996ccc3…`). `scripts/test_suite_synthesis.R:62` pins `priors_version` "2026-12-4". The
+  release changes wording only.
+- **A statistic stays on one line (the lead's option (a)).** `climate_nbsp()` and its two constants are
+  copied from the layer into `R/cascade_helpers.R` under a provenance line, because the layer is a
+  build input and is never deployed. `server.R` calls it only where a line is drawn: the setting fact
+  in the hero (`:225`) and the This site summary (`:372`), the measures table's result (`:403`), the
+  land card's setting, driver and caveat (`:644-646`), the pin card's test sentence (`:717`) and driver
+  row (`:722`, `:730`), "The season in context" (`:754`), the year detail under the scatter (`:787`),
+  the pooled detail (`:970`) and the aquatic panel (`:1130`, `:1131`, `:1147`). The hero, summary, pin
+  driver row and year detail were added at the lead's decision (option (b)) after the first sweep found
+  them plain. Never in storage, a download, the PDF or a table export.
+- **Checks, each shown to fail first.**
+  - `scripts/test_helpers.R`: the copy's code, constants and output equal the layer's, byte for byte
+    and in encoding, on all 3,217 lines stored in `cascade.rds`; no stored line holds U+00A0, and 494
+    of them change on the page. With no copy it fails ("climate_nbsp() is missing from
+    R/cascade_helpers.R"); with the degree rule taken out of the copy it fails ("3217 stored lines, 168
+    of them change on the page").
+  - `scripts/smoke_app.R` (stage 8): at every site the measures table holds no r, p or degree value
+    with a plain space; at every site and measure the land card and the season line hold none and the
+    card binds its statistic; the hero and the This site summary hold none (16 setting facts bound);
+    no pin card holds one (905 of 1,013 pin cards bound), and the year detail at a year with a degree
+    value binds it (43 year details); the pooled details appear in their bound form; the aquatic panel
+    holds none; the nine downloads and the SRER report PDF hold no U+00A0 and still carry their plain
+    statistics. On master's `server.R` it fails ("ABBY: the measures table draws an r, a p or a degree
+    value with a plain space"); on `467350b`'s it fails ("ABBY greenup_doy: a pin card draws a
+    statistic with a plain space"); with only the year detail left plain it fails ("ABBY greenup_doy
+    2016: the year detail draws a degree value with a plain space"); with only the hero, or only the
+    summary, left plain it fails ("DELA: the hero or the This site summary draws a degree value with a
+    plain space"); with the measures export wrapped it fails ("a download holds a no-break space or
+    lost its plain statistics: dlReport, dlReportPdf").
+  - `ci/setter-priority.R`, the hub template's copy byte for byte (hub `990deec`), runs as its own step
+    in `rebuild-contracts` once R is set up and prints "setters ok: 14 observers in 10 R files; each
+    one that sets a value outputs read beside its trigger runs before them". On `f1a882a` it names
+    `server.R:167` and `:168` and exits 1.
+- **Release replay (scratch builds, not canonical bytes).** The branch built on the sibling commits of
+  master's family, against master built the same way (which equals the committed family exactly): no
+  number or tier moved (tolerance 0). Text moved in 14 small-mammal reasons in the stated links, 3
+  reasons in the table, SYCA's collection-density card line and the version cells; the meta records the
+  new table version and md5s. The suite notes expect "Why this driver" to change at the six conductance
+  sites and the About table to change for all nine reworded rows, but the Atlas prints no reason for an
+  aquatic link and its About table lists land rows only, so the five aquatic table cells change nothing
+  on this page.
+- **Width sweep, every px from 320 to 440** (phone context with touch; master's build on port 7531
+  against the branch's on 7532): at SRER and OSBS a statistic in the places above broke across two lines
+  in 469 of 4,840 checks before and in none after (2 of the 469 at 375 px); on BLDE's aquatic cards 102
+  of 726 before and none after. SYCA's cards and the pooled detail hold no r, p or degree value today
+  (the pooled detail says "p under 0.001"), so the call there changes nothing yet. The places added at
+  the lead's decision, swept at SRER, OSBS and DELA (`467350b`'s `server.R` on port 7532 against the
+  next commit's on 7533): before, 968 of their 1,815 checks drew a plain space and 46 broke across two
+  lines, all in the year detail ("15.9 °C" at OSBS and "11.1 °C" at DELA, 23 widths each, 375 px
+  among them); after, none plain and none broken, and no break anywhere on those pages (8,107
+  checks). No console errors.
+- **Phone session** (`node ci/phone.mjs` with `ci/app.conf`: HARV, then KONZ through the site select, 390
+  px): on the staged branch "phone ok: ?site=HARV, then KONZ through the picker, at 390 px; the band
+  named KONZ 213 ms after Explore; no update refused". It also passes on `f1a882a`, 4 runs of 4: as the
+  setter-priority entry below found, the refusal needs an output reported hidden in the same message,
+  and this session opens no year detail. On the Atlas the priority scan is the gate.
+- **Docs.** README and METHODS name version 2026-12-4, and METHODS has a short section on it. METHODS
+  line 56, which describes the table in use, still said 2026-12-1 (stale since 2026-12-3, and missed by
+  the first sweep); it now says 2026-12-4. Lines 311 and 395 name 2026-12-3 as the release that made a
+  change, which stays true, so they stay. The
+  playbook (the suite's canonical home) gets "A site load on a phone" in section 4b and version line
+  2026-12-06; L16's home checks pass (line 1 format, no stale string), and the stub checks do not read
+  the home, so no stub changes. The compatibility table's Birds next action and the learning loop's
+  backlog rows now say what is merged (#88 `8fe971c`, #89 `f1a882a`, #90 `b7fc56c`).
+- **Not run here.** This repository has no `ci/local.sh` or `ci/manifest.mjs` (not applicable). Before
+  the promotion below the branch head did not boot: `R/cascade_helpers.R`, `R/climate.R` and the table
+  are recorded build inputs, so `global.R` refused master's family, and `rebuild-contracts` was red at
+  "Validate committed snapshot" on `e474444` (run `47694218049`), as expected.
+- **The `current` family promoted (run `47694293262`).** The lead dispatched `siblings: current` at
+  `e474444`; this session dispatched no workflow. `50a1d84` promotes, by explicit path, the files of
+  artifact `cascade-regenerated-current-e474444b60df7a5eb98c96918b017f94afae0951` (artifact
+  `16006079745`, R 4.5.2 on the runner; zip digest `sha256:4aec46d4…20007ed9`, equal to the API's).
+  `shasum -a 256 -c artifact-receipt.tsv` reads OK for all five, in the download and again in the
+  worktree. The codebook is byte-identical to master's, so git records four files.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `data/cascade.rds` | 210928 | `88970b676cebb6ce53421161ece43c5ef4240a6bea266fd3f7448d9a46d41fcc` |
+| `data/search_index.rds` | 6210 | `cc57de13cf21371ab135a9419deebcf1a749717425727e6bf2c3a39fa8a42e95` |
+| `data/cascade_meta.rds` | 1763 | `090b456432a86b88695806d943c193c4652871d78ab31d637088cb3ccfab7c99` |
+| `data/neon-cascade-codebook.csv` | 17668 | `d6ce6a40a00a617d7450eff78c0a13b1ca6604f7ee5123185aa27d4b9ab82b78` |
+| `manifest.json` | 228559 | `21d33803a2ffc52125dc40a46f65a732b305e476f920a2dcf226c3e2d5e56464` |
+
+- **Compared before promoting, against master's family (`b7fc56c`, tolerance 0).** No number, tier,
+  grid state or count moves. Identical parts: annual, annual_long, signals, settings, codebook,
+  response_summary, cards (368), link_pairs, link_thin_pairs, aquatic_long, site_meta. Text: 3 reasons
+  in the table, 14 small-mammal reasons in the stated links, SYCA's collection-density card line;
+  version cells 534 (2026-12-3 to 2026-12-4). In `search_index.rds` the grid, the link catalog and the
+  site strengths are identical; `source_bundle_md5`, `priors_version` and `built` move.
+  `cascade_meta.rds`, the green-up companion, holds the same content (22 of 24 voting sites); only its
+  provenance attributes move. Meta: the nine commits and their epochs (`last_complete_year` stays
+  2025), the two table md5s, the local build inputs, `built_when`. The 188 source-input md5s, the 7
+  feeds and the 15 feed signals are identical: each sibling head is the merge of that app's own
+  `layer/2026-12-4` pull request, and none changed a file the Atlas reads. Against the scratch build on
+  master's sibling commits the parts agree to 3.4e-15 relative (this Mac against the runner). The
+  run's coverage gate read every signal unchanged and every override row unused or STALE, bypassing
+  nothing.
+- **Pins.** `50a1d84` also sets the nine `current_driver_pin` values to the bundle's
+  `meta$source_products$commit`, which equal the run's fetch step and the source lock
+  `workflow_guard.R` extracts (9 lines): mammal `2ebff849d43daa32081f88769b48f3960e493bb6`, plant
+  `3f1ba0cb185f7aaabd3d1b4653f7e3ee01a78592`, veg `1c1bf8bde11ab37ba3134ff66e65d3e853ec7b5f`, bird
+  `4df35bd5e8a3b4bd6495d2e9b0a1b16612bc0acb`, phe `5e4d0b3645dddbb4f44d75c55b3259d6bc289903`, mosq
+  `b146bd93e8346c2ae5edcc2235181700b254b7fb`, beetle `88c1f97fa640545b5e8bc8e3491207fcad9ebfe3`, water
+  `7094030bdca5b701f9d1a2c2547e3581b7c5bbfe`, inv `f478ee06286250ec3c78577c15973901480e60c8`.
+  `pin_state` stays `byte_stale`; no other cell moves.
+- **Screenshots.** `d0f082a` retakes `assets/walkthrough-04-one-link.jpg`. The script (port 7417,
+  1440 x 900 at scale 2 and 375 x 812, SRER, light theme, reduced motion) rendered master's tree to all
+  nine committed JPEGs byte for byte; on `50a1d84` only the one-link shot differs, because its "Why
+  this driver" text is the 2026-12-4 wording. The measures shot is byte-identical: its r and p now
+  hold no-break spaces, which draw the same at 1440 px. No console error, 0-width widget or sideways
+  scroll.
+- **Local checks on `50a1d84`** (`CASCADE_ROOT` empty): `ci/setter-priority.R`, parse and boot, `node
+  --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+  `test_helpers.R`, `climate_ci_check`, `test_suite_synthesis.R`, `test_manifest_compare.R`,
+  `test_coverage_regression.R`, the source lock (9 lines), `smoke_app.R` ("APP BOOT SMOKE PASSED"; 16
+  setting facts, 905 of 1,013 pin cards and 43 year details bind their values) and `git diff --check`
+  all pass. `verify_manifest.R` exits 1 here only for local package versions (bslib 0.12.0, curl
+  8.0.0, data.table 1.18.6.1, plotly 4.12.1 and stringi 1.8.9 against the manifest's 0.11.0, 7.1.0,
+  1.18.4, 4.12.0 and 1.8.7), as on `master`. The manifest keeps 73 packages at the same versions, no
+  `neonUtilities`, no `terra`, and all 12 file checksums match the tree.
+- **CI after the promotion.** "Validate cascade build" run `47695805390` on `d8d33c0` passed all seven
+  jobs; in `rebuild-contracts` the committed artifacts reproduce exactly and the manifest semantically.
+  Run `47697830386` on `301e2ee` (the METHODS line) passed all seven. Before each push no run was
+  queued, waiting or in progress on the repository.
+- **Commands and environment:** macOS 27.2.1 arm64, R 4.5.2 (shiny 1.14.0), Node 24.20.0, Playwright
+  1.62.1 (Chromium 151). Scratch stage: `build_cascade.R`, `build_search_index.R` and `cascade_meta.R`
+  with `CASCADE_ROOT` at the nine pinned siblings, then the manifest checksums rewritten in the stage
+  only. There `test_helpers.R` passed 214 checks (with `test_climate.R`: 115 passed, 5 skipped),
+  `test_suite_synthesis.R` passed, and `smoke_app.R` ended "APP BOOT SMOKE PASSED".
+- **Driver implication:** NONE (text and version bytes only).
+- **Next action:** the lead runs `gh workflow run regenerate-artifacts.yml --repo
+  tgilbert14/NEON-Driver-Cascade --ref layer/2026-12-4 -f siblings=pinned`, which reads the source lock
+  of the family promoted above. Every data value must equal this family's; promote it the same way if
+  its bytes differ, and a person merges.
+- **The pinned run.** Run `47699896603` (`siblings: pinned`, code `6234efc`) succeeded. Its receipt
+  checks out, and all five files (`data/cascade.rds`, `data/search_index.rds`, `data/cascade_meta.rds`,
+  `data/neon-cascade-codebook.csv`, `manifest.json`) have the same SHA-256 as the files committed
+  here, so nothing was promoted from it.
+
 ## 2026-12-06 [Claude]: the inspected year is cleared before the outputs (branch `fix/setter-priority`)
 
 2026-12-06, a bounded worker for the lead, on `fix/setter-priority` from `master` `f1a882a`. Draft pull
