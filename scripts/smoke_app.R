@@ -481,6 +481,62 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] under six year-pairs the figure shows points only (%s %s, %d so far)\n",
               few$site[1L], few$response[1L], few$n[1L]))
 
+  # A tested year whose feed row carries a note: the year detail prints that note once,
+  # as the feed gives it, after "Note from the <app> app:" with the app's suite name.
+  # One case for each feed product whose tested years carry a note, from the feed rows
+  # (annual_long) and the lead's year-pairs. A thin year keeps its note in the sd-thin
+  # line only, and a tested year without a note prints no note line.
+  unescape <- function(x) gsub("&amp;", "&", gsub("&lt;", "<", gsub("&gt;", ">", gsub("&#39;", "'",
+    gsub("&quot;", "\"", x, fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE)
+  flat <- function(x) gsub("\\s+", " ", gsub(" ", " ", x))
+  times_in <- function(needle, hay) lengths(regmatches(hay, gregexpr(needle, hay, fixed = TRUE)))
+  detail_at <- function(site, response, year) {
+    go(site, response)
+    session$setInputs(scatterYearPick = as.character(year))
+    session$flushReact()
+    d <- list(html = html_of(output[["scatterDetail"]]), text = flat(unescape(text_of(output[["scatterDetail"]]))))
+    session$setInputs(scatterYearPick = "")
+    session$flushReact()
+    d
+  }
+  lead_years <- LINK_PAIRS[LINK_PAIRS$role == "lead", c("site", "response", "response_year"), drop = FALSE]
+  lead_years$key <- CASCADE_RESPONSES$signal[match(lead_years$response, CASCADE_RESPONSES$response)]
+  lead_years <- merge(lead_years, ANNUAL_LONG[, c("site", "key", "year", "product", "thin", "note")],
+                      by.x = c("site", "key", "response_year"), by.y = c("site", "key", "year"))
+  lead_years <- lead_years[order(lead_years$product, lead_years$site, lead_years$response,
+                                 lead_years$response_year, method = "radix"), , drop = FALSE]
+  noted <- lead_years[!lead_years$thin & nzchar(trimws(lead_years$note)), , drop = FALSE]
+  note_cases <- noted[!duplicated(noted$product), , drop = FALSE]
+  if (!nrow(note_cases))
+    stop("no tested year carries a feed note, so the year detail's note line is untested", call. = FALSE)
+  for (i in seq_len(nrow(note_cases))) {
+    nc <- note_cases[i, ]
+    want <- flat(sprintf("Note from the %s app: %s", SUITE_APPS$name[SUITE_APPS$key == nc$product][1], nc$note))
+    d <- detail_at(nc$site, nc$response, nc$response_year)
+    if (times_in(want, d$text) != 1L || times_in('class="sd-note"', d$html) != 1L ||
+        grepl('class="sd-thin"', d$html, fixed = TRUE))
+      stop(sprintf("%s %s %d: the year detail does not print the feed's note once as \"%s\"",
+                   nc$site, nc$response, nc$response_year, want), call. = FALSE)
+  }
+  bare <- lead_years[!lead_years$thin & !nzchar(trimws(lead_years$note)), , drop = FALSE][1L, ]
+  d <- detail_at(bare$site, bare$response, bare$response_year)
+  if (!nzchar(d$text) || grepl("sd-note", d$html, fixed = TRUE) || grepl("Note from the", d$text, fixed = TRUE))
+    stop(sprintf("%s %s %d: a year without a feed note prints a note line, or no detail",
+                 bare$site, bare$response, bare$response_year), call. = FALSE)
+  thin_noted <- LINK_THIN_PAIRS[LINK_THIN_PAIRS$role == "lead" & nzchar(trimws(LINK_THIN_PAIRS$note)), , drop = FALSE]
+  if (!nrow(thin_noted))
+    stop("no thin year with a note is drawn beside a lead, so the note's single print is untested", call. = FALSE)
+  tn <- thin_noted[1L, ]
+  d <- detail_at(tn$site, tn$response, tn$response_year)
+  if (!grepl('class="sd-thin"', d$html, fixed = TRUE) || grepl("sd-note", d$html, fixed = TRUE) ||
+      times_in(flat(tn$note), d$text) != 1L)
+    stop(sprintf("%s %s %d: a thin year's note is not printed once, in its thin line",
+                 tn$site, tn$response, tn$response_year), call. = FALSE)
+  cat(sprintf("[PASS] the year detail prints a tested year's feed note once, led by the app's name (%s); a thin year's note stays in its thin line (%s %s %d); a year without a note prints none (%s %s %d)\n",
+              paste(sprintf("%s %s %s %d", note_cases$product, note_cases$site, note_cases$response,
+                            note_cases$response_year), collapse = "; "),
+              tn$site, tn$response, tn$response_year, bare$site, bare$response, bare$response_year))
+
   # The network view. Only a tested link prints a p, with its family size. Rows
   # stated with low confidence are counted across sites with no sign test and
   # carry no p anywhere on the page; each site's own test still counts in the

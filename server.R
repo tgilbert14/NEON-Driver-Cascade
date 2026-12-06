@@ -63,6 +63,17 @@ server <- function(input, output, session) {
     cd <- CARDS[CARDS$site == site & CARDS$response == response, , drop = FALSE]
     if (nrow(cd) && grepl(CASCADE_MARIA_LINE, cd$note_line[1], fixed = TRUE)) CASCADE_MARIA_LINE else ""
   }
+  # The note a product app's feed gives a year it does not mark thin, as one line
+  # led by the app's suite name; NULL when there is none. Read from the feed rows
+  # the bundle keeps (annual_long), so it needs no rebuild.
+  feed_note_line <- function(site, key, year) {
+    if (is.null(ANNUAL_LONG) || length(key) != 1L || is.na(key)) return(NULL)
+    r <- ANNUAL_LONG[ANNUAL_LONG$site == site & ANNUAL_LONG$key == key & ANNUAL_LONG$year == year &
+                       !ANNUAL_LONG$thin, , drop = FALSE]
+    if (nrow(r) != 1L || !nzchar(trimws(r$note[1]))) return(NULL)
+    app <- SUITE_APPS$name[SUITE_APPS$key == r$product[1]]
+    sprintf("Note from the %s app: %s", if (length(app)) app[1] else "product", r$note[1])
+  }
   pairs_word <- function(lag, n) {
     w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
     paste0(w, if (isTRUE(n == 1L)) "" else "s")
@@ -774,6 +785,9 @@ server <- function(input, output, session) {
     R <- reg_row(L$response); a <- ann(); arow <- a[a$year == yr, , drop = FALSE]
     sigs <- setdiff(LADDER_KEYS, SIGNALS$key[SIGNALS$layer == "climate"])
     sigs <- sigs[vapply(sigs, function(k) nrow(arow) == 1L && is.finite(arow[[k]][1]), logical(1))]
+    # A tested year's note from the product app's feed (a design change, a bout left
+    # out), in the app's own words; a thin year's note is in its sd-thin line.
+    note_line <- if (is_thin) NULL else feed_note_line(input$site, R$signal, yr)
     div(id = "scatterDetailPanel", class = "scatter-detail", role = "region",
       tabindex = "-1", `aria-live` = "polite", `aria-atomic` = "true",
       `aria-label` = sprintf("Details for %d at %s", yr, input$site),
@@ -785,6 +799,7 @@ server <- function(input, output, session) {
         span(class = "sd-resp", sprintf("%s, %d: %s", R$noun, yr, fmt_val(row$y, R$signal)))),
       if (is_thin) p(class = "sd-thin", sprintf("The product app marks %d thin%s, so it is drawn hollow and left out of the test.",
                                                yr, if (nzchar(thin_row$note[1])) sprintf(" (%s)", thin_row$note[1]) else "")),
+      if (!is.null(note_line)) p(class = "sd-note", climate_nbsp(note_line)),
       div(class = "sd-sigs", lapply(sigs, function(k)
         span(class = "sd-chip", tags$b(sig_label(k)), sprintf(" %s", fmt_val(arow[[k]][1], k))))))
   })
