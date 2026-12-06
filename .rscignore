@@ -15,6 +15,7 @@ docs/
 assets/
 prototypes/
 .github/
+ci/
 .claude/
 .cascade-rebuild.lock/
 .gitattributes

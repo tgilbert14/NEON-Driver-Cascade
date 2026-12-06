@@ -55,6 +55,14 @@ jobs:
           # of any unpinned direct package (shiny 1.15.0, 2026-11-20).
           cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-07-15
 
+      # Base R only. An observer that sets a value outputs read beside its own
+      # trigger must run before them (priority above 0), or Shiny's browser can
+      # refuse the whole update and keep the old site on screen. Prints
+      # "setters ok" when every such observer does. ci/setter-priority.R is the
+      # suite template's copy; change it there and copy it here byte for byte.
+      - name: Check observer priorities
+        run: Rscript --vanilla ci/setter-priority.R
+
       - name: Install build and runtime dependencies
         uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
         with:
