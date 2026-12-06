@@ -6,6 +6,44 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-06 [Claude]: the inspected year is cleared before the outputs (branch `fix/setter-priority`)
+
+2026-12-06, a bounded worker for the lead, on `fix/setter-priority` from `master` `f1a882a`. Draft pull
+request; nothing merged. No refresh run in progress when pushed.
+
+- **What changed.** The two observers that clear `scatterYear()` on a new site (`input$site`) or a new
+  measure (`input$linkPick`) run at `priority = 100` in `server.R`. The One link year picker
+  (`scatterYearPicker`) and the year detail (`scatterDetail`) read `scatterYear()` beside the site and
+  the measure, so at priority 0 they could run first and be invalidated again in the same flush, which
+  Shiny 1.14's browser refuses when such an output was reported hidden in that client message (Water
+  Chemistry on a phone, its PR #40). No session fails on `master`.
+- **Check.** `scripts/test_helpers.R` (stage 4 of `rebuild_all.R`) finds both observers by their handler
+  and requires a priority above 0; it fails on `f1a882a` ("input$site at priority 0; input$linkPick at
+  priority 0") and with either one left at 0.
+- **Manifest.** Only the `server.R` checksum moves, from `python3 scripts/trusted_publish.py
+  update-manifest manifest.json`. No data file, coverage override, ledger, receipt or Driver artifact
+  changes.
+- **Measured** (the app run with no NEON token and every non-local request refused):
+  - Phone probe, six sessions (four at 390 px, two at 1440 px; a site from the site select or a cold
+    `?site=HARV`, then a switch to KONZ), on `f1a882a` and on the branch: 6 of 6 sessions pass both
+    times, 12 of 12 loads name the site, 0 console errors at 390 and 1440 px, 0 refused flushes, 0
+    flushes with an output run twice.
+  - One link at SRER, `mammal_cpue` with the year 2016 picked, three runs each at 1440 and 390 px. A new
+    site (HARV) at 1440 px runs `scatterDetail` twice in one flush on `f1a882a` (3 of 3 runs) and once
+    on the branch (3 of 3); at 390 px it runs once on both. A new measure (`greenup_doy`) runs
+    `scatterYearPicker` and `scatterDetail` once each on both. No flush was refused on `f1a882a`: the
+    detail was on screen, and the refusal needs an output reported hidden in the same message.
+  - `scripts/test_helpers.R` on the branch: 213 checks pass ("ALL CASCADE CONTRACT TESTS PASSED"); the
+    source-level product recomputations are skipped (`CASCADE_ROOT` not set).
+- **Commands and environment:** macOS 27.2.1 arm64, R 4.5.2 (shiny 1.14.0), Node 24.20.0, Playwright
+  1.62.1 (Chromium 151). This repository has no `ci/local.sh` or `ci/manifest.mjs`; `ci.yml` runs
+  `scripts/rebuild_all.R` and compares manifests. `scripts/verify_manifest.R` fails on this Mac on
+  package versions that differ from the manifest's (the library here, not this change), so CI's run
+  is the evidence for that stage.
+- **Driver implication:** NONE / NO DRIVER BYTE CHANGE.
+- **Next action:** green `Validate cascade build` on the draft pull request, then a person merges when no
+  refresh run is in progress.
+
 ## 2026-12-06 [Claude]: the pinned regeneration promoted, the two screenshots with the data-through line retaken (branch `drivers/2026-12-3`)
 
 2026-12-06 02:10 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `3214519`.
