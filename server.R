@@ -222,7 +222,7 @@ server <- function(input, output, session) {
           bs_icon("pin-map"), " change site")),
       # On phones the sentence is clamped to four lines; the toggle shows the rest.
       div(class="hero-verdict hero-line",
-        tags$span(class="hv-text", id="heroVerdictText", tags$b(st$fact), " ", counts_line(f, input$site)),
+        tags$span(class="hv-text", id="heroVerdictText", tags$b(climate_nbsp(st$fact)), " ", counts_line(f, input$site)),
         if (!compact) tags$button(type="button", class="hero-more", `aria-expanded`="false",
           `aria-controls`="heroVerdictText", "more")),
       p(class="prereg-caveat hero-prereg", "Not a fresh test: the expected drivers were written by people who had already seen earlier results from these sites."),
@@ -369,7 +369,7 @@ server <- function(input, output, session) {
   output$siteSummary <- renderUI({
     st <- setting(); lines <- summary_lines()
     div(class = "site-summary",
-      p(class = "ss-setting", st$fact, cpop("setting")),
+      p(class = "ss-setting", climate_nbsp(st$fact), cpop("setting")),
       p(class = "ss-lines", paste(lines, collapse = " ")))
   })
   output$measuresTable <- renderUI({
@@ -719,7 +719,7 @@ server <- function(input, output, session) {
     cards <- stats::setNames(lapply(seq_len(nrow(m)), function(i) {
       ry <- m$response_year[i]; rrow <- a[a$year == ry, , drop = FALSE]
       list(x = m$x[i], y = m$y[i], html = pin_card_html(sprintf("%d · %s", ry, input$site), list(
-        c(L$label, sprintf("%d: %s", m$year[i], pair_words(m[i, ], L$driver))),
+        c(L$label, climate_nbsp(sprintf("%d: %s", m$year[i], pair_words(m[i, ], L$driver)))),
         c(R$noun, sprintf("%d: %s", ry, fmt_val(m$y[i], R$signal))),
         c("Effort", support_text(R$signal, rrow) %||% "not recorded"),
         c("In this test", enters))))
@@ -727,7 +727,7 @@ server <- function(input, output, session) {
     if (!is.null(th)) cards <- c(cards, stats::setNames(lapply(seq_len(nrow(th)), function(i) {
       ry <- th$response_year[i]
       list(x = th$x[i], y = th$y[i], html = pin_card_html(sprintf("%d · %s", ry, input$site), list(
-        c(L$label, sprintf("%d: %s", th$year[i], pair_words(th[i, ], L$driver))),
+        c(L$label, climate_nbsp(sprintf("%d: %s", th$year[i], pair_words(th[i, ], L$driver)))),
         c(R$noun, sprintf("%d: %s", ry, fmt_val(th$y[i], R$signal))),
         c("Effort", if (is.finite(th$effort[i])) sprintf("%s %s", fmt_eff(th$effort[i]), th$effort_unit[i]) else "not recorded"),
         c("In this test", sprintf("Left out: the product app marks this year thin%s",
@@ -784,7 +784,7 @@ server <- function(input, output, session) {
         actionLink("clearScatter", bs_icon("x-lg"), class = "sd-clear",
                    title = "Close year detail", `aria-label` = "Close year detail")),
       div(class = "sd-pair",
-        span(class = "sd-driver", sprintf("%s, %d: %s", L$label, row$year, pair_words(row, L$driver))),
+        span(class = "sd-driver", climate_nbsp(sprintf("%s, %d: %s", L$label, row$year, pair_words(row, L$driver)))),
         span(class = "sd-resp", sprintf("%s, %d: %s", R$noun, yr, fmt_val(row$y, R$signal)))),
       if (is_thin) p(class = "sd-thin", sprintf("The product app marks %d thin%s, so it is drawn hollow and left out of the test.",
                                                yr, if (nzchar(thin_row$note[1])) sprintf(" (%s)", thin_row$note[1]) else "")),

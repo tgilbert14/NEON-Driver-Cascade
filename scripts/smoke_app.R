@@ -389,12 +389,26 @@ shiny::testServer(server, {
   # main driver has six or more year-pairs, and nothing says drives, causes or explains.
   result_states <- c("supported", "suggestive", "no_clear_link", "opposite")
   rows_read <- 0L; rows_with_number <- 0L; lines_bound <- 0L
+  facts_bound <- 0L; pins_read <- 0L; pins_bound <- 0L; details_bound <- 0L
+  # The One link pin cards, one per plotted year, from the scatter widget's render hook.
+  pin_htmls <- function() {
+    spec <- tryCatch(jsonlite::fromJSON(paste(as.character(output[["linkScatter"]]), collapse = "\n"),
+                                        simplifyVector = FALSE), error = function(e) NULL)
+    pins <- unlist(lapply(spec$jsHooks$render, function(h) lapply(h$data$cards, function(cd) cd$html)))
+    if (is.null(pins)) character() else pins
+  }
   for (s in ALL_SITES) {
     session$setInputs(site = s)
     session$flushReact()
     table_html <- html_of(output[["measuresTable"]])
     if (plain_stat(table_html))
       stop(sprintf("%s: the measures table draws an r, a p or a degree value with a plain space", s), call. = FALSE)
+    # The setting fact ("the coldest month averages 13 \u00b0C") in the hero and the This site summary.
+    hero_html <- html_of(output[["heroStats"]])
+    summary_html <- html_of(output[["siteSummary"]])
+    if (plain_stat(hero_html) || plain_stat(summary_html))
+      stop(sprintf("%s: the hero or the This site summary draws a degree value with a plain space", s), call. = FALSE)
+    facts_bound <- facts_bound + bound_stat(hero_html) + bound_stat(summary_html)
     first_screen <- paste(text_of(output[["siteSummary"]]), text_of(output[["heroStats"]]))
     if (shows_number(first_screen) || causal_word(first_screen) ||
         causal_word(gsub("<[^>]+>", " ", table_html)))
@@ -420,12 +434,35 @@ shiny::testServer(server, {
       if (causal_word(card))
         stop(sprintf("%s %s: the card says drives, causes or explains", s, resp), call. = FALSE)
       rows_read <- rows_read + 1L; rows_with_number <- rows_with_number + has
+      # Every pin card (the driver's words for the year and the test sentence), then the
+      # year detail under the scatter at a year whose driver words hold a degree value.
+      pins <- pin_htmls()
+      if (any(plain_stat(pins)))
+        stop(sprintf("%s %s: a pin card draws a statistic with a plain space", s, resp), call. = FALSE)
+      pins_read <- pins_read + length(pins); pins_bound <- pins_bound + sum(bound_stat(pins))
+      deg_years <- names(pins)[grepl("[0-9][ \u00a0]\u00b0C", pins)]
+      if (length(deg_years)) {
+        session$setInputs(scatterYearPick = deg_years[1L])
+        session$flushReact()
+        detail_html <- html_of(output[["scatterDetail"]])
+        if (plain_stat(detail_html) || !bound_stat(detail_html))
+          stop(sprintf("%s %s %s: the year detail draws a degree value with a plain space", s, resp, deg_years[1L]),
+               call. = FALSE)
+        details_bound <- details_bound + 1L
+        session$setInputs(scatterYearPick = "")
+        session$flushReact()
+      }
     }
   }
   cat(sprintf("[PASS] r and p appear only with six or more year-pairs: %d rows and cards read, %d with a number\n",
               rows_read, rows_with_number))
   cat(sprintf("[PASS] the measures table, the card and the season line bind every r, p and degree value with no-break spaces (%d cards and season lines hold one)\n",
               lines_bound))
+  if (!facts_bound || !pins_bound || !details_bound)
+    stop(sprintf("the hero, pin card and year detail checks read no statistic (%d setting facts, %d pin cards, %d year details)",
+                 facts_bound, pins_bound, details_bound), call. = FALSE)
+  cat(sprintf("[PASS] the hero, the This site summary, the pin cards and the year detail bind every r, p and degree value (%d setting facts, %d of %d pin cards, %d year details hold one)\n",
+              facts_bound, pins_bound, pins_read, details_bound))
 
   # Under six year-pairs the points are drawn and nothing else: the figure carries
   # no r, no fitted line and says six are needed.
