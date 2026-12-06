@@ -1,9 +1,10 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, build_cascade.R
-# Assembles the per-site yearly table from the seven sibling bundles, takes the
-# weather windows from the suite climate bundle (data/climate.rds, Daymet), and
-# tests the driver stated for each site's climate setting with the suite method
-# (R/climate.R). Reads existing .rds only; no neonUtilities and no download.
+# Assembles the per-site yearly table from the nine sibling products, takes the
+# weather windows from the suite climate bundles (data/climate.rds and, for the
+# aquatic sites, data/climate_aquatic.rds; Daymet), and tests the driver stated
+# for each site's climate setting with the suite method (R/climate.R). Reads
+# existing .rds only; no neonUtilities and no download.
 # Output: data/cascade.rds plus the generated codebook.
 # Run through scripts/rebuild_all.R only.
 # ===========================================================================
@@ -16,7 +17,7 @@ LOCAL_BUILD_INPUT_PATHS <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
   "R/site_metadata.R", "R/source_adapters.R", "R/climate.R",
-  "data/climate.rds", "data/driver_priors.csv")
+  "data/climate.rds", "data/climate_aquatic.rds", "data/driver_priors.csv")
 cascade_local_input_inventory <- function(paths) {
   if (any(!file.exists(paths)))
     stop(sprintf("local build input(s) missing: %s",
@@ -58,13 +59,24 @@ if (!identical(CLIM_PRIORS_MD5, CLIM$meta$priors_md5) ||
     !identical(unique(CLIM_PRIORS_FILE$version), CLIM$meta$priors_version) ||
     !identical(unique(CLIM$priors$version), CLIM$meta$priors_version))
   stop("data/driver_priors.csv does not match the table inside data/climate.rds", call. = FALSE)
+# The aquatic sites' weather and settings (the same suite release and table). Used
+# only for the aquatic context cards; never joined to a terrestrial site.
+CLIM_AQ <- climate_load("data/climate_aquatic.rds")
+if (is.null(CLIM_AQ) || !identical(CLIM_AQ$meta$schema, CASCADE_CLIMATE_SCHEMA) ||
+    !identical(CLIM_AQ$meta$priors_md5, CLIM_PRIORS_MD5) ||
+    !identical(CLIM_AQ$meta$priors_version, CLIM$meta$priors_version) ||
+    !identical(unique(CLIM_AQ$priors$version), CLIM$meta$priors_version))
+  stop("data/climate_aquatic.rds is missing, not the suite climate schema, or not built from data/driver_priors.csv",
+       call. = FALSE)
+if (length(intersect(CLIM_AQ$settings$site, CLIM$settings$site)))
+  stop("an aquatic site code is also a terrestrial site code; the two layers must not share a site", call. = FALSE)
 assert_local_build_inputs_unchanged()
 # Where the sibling repos live. Locally that's the VGS-R folder; in CI the refresh
 # workflow clones each sibling into a workspace and sets CASCADE_ROOT to it. The
 # dir names below must match the clone target dirs the workflow uses.
 ROOT <- Sys.getenv("CASCADE_ROOT", unset = "")
 if (!nzchar(ROOT))
-  stop("CASCADE_ROOT is required. Set it to the directory containing all seven sibling repositories before rebuilding.",
+  stop("CASCADE_ROOT is required. Set it to the directory containing all nine sibling repositories before rebuilding.",
        call. = FALSE)
 
 # The retrospective analysis begins in 2013. Its upper bound is resolved only
@@ -82,7 +94,9 @@ APP  <- list(
   bird   = file.path(ROOT, "NEON-Breeding-Birds"),
   phe    = file.path(ROOT, "NEON-Plant-Phenology"),
   mosq   = file.path(ROOT, "NEON-Mosquito-Pulse"),
-  beetle = file.path(ROOT, "NEON-Ground-Beetle-Tracker"))
+  beetle = file.path(ROOT, "NEON-Ground-Beetle-Tracker"),
+  water  = file.path(ROOT, "NEON-WaterChemistry-Analyte-Viewer-App"),
+  inv    = file.path(ROOT, "NEON-My-Little-Inverts"))
 EXPECTED_ORIGINS <- c(
   mammal = "github.com/tgilbert14/neon-small-mammal-tracker-app",
   plant = "github.com/tgilbert14/neon-plant-diversity",
@@ -90,7 +104,9 @@ EXPECTED_ORIGINS <- c(
   bird = "github.com/tgilbert14/neon-breeding-birds",
   phe = "github.com/tgilbert14/neon-plant-phenology-explorer",
   mosq = "github.com/tgilbert14/neon-mosquito-pulse",
-  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker")
+  beetle = "github.com/tgilbert14/neon-ground-beetle-tracker",
+  water = "github.com/tgilbert14/neon-waterchemistry-analyte-viewer-app",
+  inv = "github.com/tgilbert14/neon-my-little-inverts")
 
 # Every product is required.  A missing sibling used to turn into an all-NA rung
 # because rd() returned NULL; that is too dangerous for an auto-deployed synthesis.
@@ -101,23 +117,30 @@ if (length(missing_repos))
        call. = FALSE)
 
 # What each product reads from its sibling: the feed the app publishes
-# (data/annual_signals.rds, contract neon-annual-signals-v1) or, until a product
-# has one, its per-site bundles (data/sites). Small mammals also read the weather
-# overlays in data/env for the retired fruiting peak. A feed product's data/sites
-# files are not inputs: they are neither archived nor listed.
+# (data/annual_signals.rds, contract neon-annual-signals-v1), its per-site bundles
+# (data/sites) until a product has a feed, or both: vegetation reads its feed (tree
+# growth) and its site bundles (the stand context). Small mammals also read the
+# weather overlays in data/env for the retired fruiting peak. A feed-only product's
+# data/sites files are not inputs: they are neither archived nor listed.
 input_kind <- function(product)
-  if (product %in% names(CASCADE_FEED_PRODUCTS)) "feed" else "sites"
-input_roots <- function(product)
-  c(if (identical(input_kind(product), "feed")) CASCADE_FEED_FILE else "data/sites",
+  if (product %in% CASCADE_FEED_AND_SITES) "feed+sites" else
+    if (product %in% names(CASCADE_FEED_PRODUCTS)) "feed" else "sites"
+input_roots <- function(product) {
+  kind <- input_kind(product)
+  c(if (kind %in% c("feed", "feed+sites")) CASCADE_FEED_FILE,
+    if (kind %in% c("sites", "feed+sites")) "data/sites",
     if (identical(product, "mammal")) "data/env")
-# n_site_files counts the product's primary input files: its site bundles, or 1
-# for a feed.
+}
+# n_site_files counts the product's primary input files: its site bundles, plus 1
+# for a feed. A product missing any input it needs counts 0, which stops the build.
 site_file_count <- function(path, product) {
-  if (identical(input_kind(product), "feed"))
-    return(as.integer(file.exists(file.path(path, CASCADE_FEED_FILE))))
+  kind <- input_kind(product)
+  feed <- as.integer(file.exists(file.path(path, CASCADE_FEED_FILE)))
+  if (identical(kind, "feed")) return(feed)
   d <- file.path(path, "data", "sites")
-  if (!dir.exists(d)) return(0L)
-  length(list.files(d, pattern = "\\.rds$", full.names = FALSE))
+  n <- if (dir.exists(d)) length(list.files(d, pattern = "\\.rds$", full.names = FALSE)) else 0L
+  if (identical(kind, "sites")) return(as.integer(n))
+  if (!feed || !n) 0L else as.integer(n + 1L)
 }
 git_system2 <- function(git, args, ...) {
   # R for Windows may rewrite HOME to Documents, while Git for Windows normally
@@ -242,9 +265,12 @@ if (!dir.exists(env_dir) || !length(list.files(env_dir, pattern = "\\.rds$")))
 
 source_input_inventory <- function(product, path) {
   git <- Sys.which("git")
-  files <- if (identical(input_kind(product), "feed"))
-    file.path(path, CASCADE_FEED_FILE)[file.exists(file.path(path, CASCADE_FEED_FILE))] else
-    list.files(file.path(path, "data", "sites"), pattern = "\\.rds$", full.names = TRUE)
+  kind <- input_kind(product)
+  files <- c(
+    if (kind %in% c("feed", "feed+sites"))
+      file.path(path, CASCADE_FEED_FILE)[file.exists(file.path(path, CASCADE_FEED_FILE))],
+    if (kind %in% c("sites", "feed+sites"))
+      list.files(file.path(path, "data", "sites"), pattern = "\\.rds$", full.names = TRUE))
   if (identical(product, "mammal"))
     files <- c(files, list.files(file.path(path, "data", "env"), pattern = "\\.rds$", full.names = TRUE))
   files <- sort(unique(normalizePath(files, winslash = "/", mustWork = TRUE)))
@@ -313,15 +339,20 @@ rd <- function(p) {
   tryCatch(readRDS(p), error = function(e)
     stop(sprintf("failed to read required sibling bundle '%s': %s", p, conditionMessage(e)), call. = FALSE))
 }
-# The four feed products are read once, from the immutable snapshot and before any
-# value is used; a missing or malformed feed stops the build here.
+# The seven feeds are read once, from the immutable snapshot and before any value
+# is used; a missing or malformed feed stops the build here. The terrestrial feeds
+# join the analysis table; the two aquatic feeds (water chemistry, invertebrates)
+# are read at NEON's aquatic sites and only ever reach the aquatic context.
 FEEDS <- stats::setNames(lapply(names(CASCADE_FEED_PRODUCTS), function(p)
   cascade_feed_read(file.path(APP[[p]], CASCADE_FEED_FILE), p, label = p)),
   names(CASCADE_FEED_PRODUCTS))
+TERRESTRIAL_FEEDS <- FEEDS[setdiff(names(FEEDS), CASCADE_AQUATIC_PRODUCTS)]
+AQUATIC_FEEDS <- FEEDS[CASCADE_AQUATIC_PRODUCTS]
 sites_in <- function(app) {
-  if (app %in% names(FEEDS)) return(sort(unique(FEEDS[[app]]$site)))
+  from_feed <- if (app %in% names(FEEDS)) unique(FEEDS[[app]]$site) else character(0)
+  if (app %in% names(FEEDS) && !app %in% CASCADE_FEED_AND_SITES) return(sort(from_feed))
   d <- file.path(APP[[app]], "data/sites")
-  if (!dir.exists(d)) character(0) else sub("\\.rds$","",list.files(d, "\\.rds$"))
+  sort(unique(c(from_feed, if (dir.exists(d)) sub("\\.rds$","",list.files(d, "\\.rds$")))))
 }
 yr_of <- function(x) suppressWarnings(as.integer(format(as.Date(x), "%Y")))
 assert_unique_year <- function(df, label) {
@@ -869,8 +900,10 @@ DRIVER_SITE_SCOPE <- c(
   "TEAK", "BARR", "TOOL", "BONA", "DEJU", "HEAL")
 if (anyDuplicated(DRIVER_SITE_SCOPE) || !all(DRIVER_SITE_SCOPE %in% neon_sites$site))
   stop("DRIVER_SITE_SCOPE must be unique and every code must have a neon_sites row", call. = FALSE)
-# ---- assemble over the union of all seven required product site sets ----
-upstream_sites <- sort(unique(unlist(lapply(names(APP), sites_in), use.names = FALSE)))
+# ---- assemble over the union of the seven terrestrial product site sets ----
+# The aquatic products' sites are a different set of codes and never enter here.
+upstream_sites <- sort(unique(unlist(lapply(setdiff(names(APP), CASCADE_AQUATIC_PRODUCTS), sites_in),
+                                     use.names = FALSE)))
 out_of_scope <- setdiff(upstream_sites, DRIVER_SITE_SCOPE)
 if (length(out_of_scope))
   message(sprintf("site scope: excluding %d upstream site(s) outside the reviewed Driver scope: %s",
@@ -879,7 +912,14 @@ all_sites <- intersect(upstream_sites, DRIVER_SITE_SCOPE)
 cat("assembling", length(all_sites), "sites...\n")
 # The feeds' analysis table and long table, for the sites in scope. A thin site-year
 # is NA in the analysis table and kept, value filled, in annual_long.
-FEED_TABLES <- cascade_feed_assemble(FEEDS, all_sites, MIN_YEAR, LAST_COMPLETE_YEAR)
+FEED_TABLES <- cascade_feed_assemble(TERRESTRIAL_FEEDS, all_sites, MIN_YEAR, LAST_COMPLETE_YEAR)
+# The aquatic feeds, at the aquatic sites the climate layer holds, every year the
+# feed holds. Each card passes the layer the same years its app passes, so it
+# prints the app's own numbers: a year with no weather yet (water year 2026) forms
+# no pair, but the shuffles that give p run over the series as passed, so clipping
+# it here would move p in the third decimal.
+AQUATIC_SITES <- sort(as.character(CLIM_AQ$settings$site), method = "radix")
+AQUATIC_TABLES <- cascade_feed_assemble(AQUATIC_FEEDS, AQUATIC_SITES, 1990L, 2100L)
 ann_feeds <- function(site) {
   w <- FEED_TABLES$wide[FEED_TABLES$wide$site == site, , drop = FALSE]
   if (!nrow(w)) NULL else w
@@ -896,7 +936,7 @@ annual <- annual[!is.na(annual$year) & annual$year >= MIN_YEAR &
 annual <- annual %>% arrange(.data$site, .data$year)
 
 # ensure every signal column exists even if no site had it
-SIGCOLS <- c(names(DAYMET_COLS),"fruiting_pct","greenup_doy","plant_richness","plant_intro_pct","mammal_cpue","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness")
+SIGCOLS <- c(names(DAYMET_COLS),"fruiting_pct","greenup_doy","plant_richness","plant_intro_pct","mammal_cpue","bird_index","bird_richness","mosq_activity","mosq_richness","mosq_culex","beetle_activity","beetle_richness","veg_dbh_increment")
 FEED_WIDE_KEYS <- CASCADE_FEED_REGISTRY$key[CASCADE_FEED_REGISTRY$wide]
 FEED_EFFORT_COLS <- paste0(FEED_WIDE_KEYS, "_effort")
 stopifnot(all(FEED_WIDE_KEYS %in% SIGCOLS))
@@ -941,8 +981,9 @@ signals <- tibble::tribble(
   "mosq_richness", "Mosquito richness",            "consumer",   "species",    "more species",  FALSE,
   "mosq_culex",    "Culex share (WNV group)",      "consumer",   "% of catch", "more Culex",    FALSE,
   "beetle_activity","Ground-beetle activity",       "consumer",   "per 100 TN", "more active beetles", TRUE,
-  "beetle_richness","Ground-beetle richness",       "consumer",   "species",    "more species",  FALSE)
-# Where each number comes from. Weather is Daymet; the four feed products carry the
+  "beetle_richness","Ground-beetle richness",       "consumer",   "species",    "more species",  FALSE,
+  "veg_dbh_increment","Tree diameter growth",       "producer",   "cm per year","faster growth", TRUE)
+# Where each number comes from. Weather is Daymet; the five terrestrial feed products carry the
 # label, short unit and wording the registry holds beside the unit string their feed
 # states and the effort unit; green-up, fruiting and beetles are still computed in the
 # Atlas from the product bundles until those apps publish a feed.
@@ -1028,12 +1069,19 @@ cat("\nveg standing stock computed for", sum(is.finite(site_meta$veg_ba_ha)), "o
 # ---- Stated links: every site, every response in the suite table ----
 # climate_driver_test() (R/climate.R) on the yearly series the Atlas holds today.
 # Green-up uses the pre-season window ending in the month green-up usually falls
-# at the site (climate_with_onset(), median of the site's green-up index).
+# at the site (climate_with_onset(), median of the site's green-up index). The
+# plant responses pass the survey month the Plant Diversity feed states for the
+# site, as that app does, so the layer reads each rain season by when it ends
+# against the survey. The thin years each feed marks are drawn, never tested.
 cat("\ntesting the stated drivers at every site...\n")
+PLANT_SURVEY_MONTH <- attr(FEEDS$plant, "survey_month")
 built <- lapply(ALL_SITES, function(s) {
   a <- annual[annual$site == s, , drop = FALSE]
+  sm <- if (s %in% names(PLANT_SURVEY_MONTH)) PLANT_SURVEY_MONTH[[s]] else NA_integer_
   cascade_site_stated_links(CLIM, s, a, domain = site_meta$domain[site_meta$site == s],
-                            nperm = 2000L)
+                            nperm = 2000L,
+                            survey_months = list(plant_richness_m2 = sm, plant_intro_pct = sm),
+                            long_site = FEED_TABLES$long[FEED_TABLES$long$site == s, , drop = FALSE])
 })
 names(built) <- ALL_SITES
 suite_links <- do.call(rbind, lapply(built, `[[`, "links"))
@@ -1042,6 +1090,11 @@ cards <- do.call(rbind, lapply(built, `[[`, "cards"))
 rownames(cards) <- NULL
 link_pairs <- do.call(rbind, lapply(built, `[[`, "pairs"))
 rownames(link_pairs) <- NULL
+link_thin_pairs <- do.call(rbind, lapply(built, `[[`, "thin_pairs"))
+if (is.null(link_thin_pairs))
+  link_thin_pairs <- stats::setNames(data.frame(matrix(nrow = 0L, ncol = length(CASCADE_THIN_PAIR_COLS))),
+                                     CASCADE_THIN_PAIR_COLS)
+rownames(link_thin_pairs) <- NULL
 # The pre-season window green-up was tested against, kept in the annual table so
 # the chart and the export show the same numbers as the test.
 for (s in ALL_SITES) {
@@ -1065,7 +1118,54 @@ if (length(.lead_or_none) != length(ALL_SITES) * nrow(CASCADE_RESPONSES) || any(
   stop("suite_links must hold exactly one lead or none row for every site and response", call. = FALSE)
 if (anyDuplicated(suite_links[, c("site", "response", "role", "driver", "lag")]))
   stop("suite_links has a duplicated site, response, role, driver and lag key", call. = FALSE)
-rm(.lead_or_none, .settings_here, .setting_labels)
+# A response the table marks not testable carries no r, p, tier of evidence or vote,
+# and no year-pairs are stored for it.
+.untested <- suite_links$response %in% CASCADE_RESPONSES$response[
+  CASCADE_RESPONSES$response %in% CLIM$priors$response[CLIM$priors$testable %in% "no"]]
+if (any(.untested & (suite_links$tier %in% c("supported", "suggestive", "no_clear_link", "opposite", "too_few") |
+                     is.finite(suite_links$r) | is.finite(suite_links$p) | !is.na(suite_links$vote))) ||
+    any(link_pairs$response %in% unique(suite_links$response[.untested])))
+  stop("a response the suite table marks not testable was given a result", call. = FALSE)
+rm(.lead_or_none, .settings_here, .setting_labels, .untested)
+
+# ---- The aquatic context: the aquatic sites' own cards, never paired ----
+# Each card is the layer call its app makes on its own feed (water chemistry by
+# water year; invertebrates with each site's survey month), at the aquatic sites.
+# No aquatic number is joined to a terrestrial site or counted across sites.
+cat("\nreading the aquatic context at", length(AQUATIC_SITES), "aquatic sites...\n")
+aquatic <- cascade_aquatic_context(CLIM_AQ, AQUATIC_TABLES$long,
+                                   survey_month = attr(FEEDS$inv, "survey_month"), nperm = 2000L)
+aquatic_cards <- aquatic$cards
+rownames(aquatic_cards) <- NULL
+aquatic_links <- aquatic$links
+if (is.null(aquatic_links))
+  aquatic_links <- stats::setNames(data.frame(matrix(nrow = 0L, ncol = length(CASCADE_AQUATIC_LINK_COLS))),
+                                   CASCADE_AQUATIC_LINK_COLS)
+rownames(aquatic_links) <- NULL
+if (nrow(aquatic_cards) != length(AQUATIC_SITES) * nrow(CASCADE_AQUATIC_RESPONSES) ||
+    anyDuplicated(aquatic_cards[c("site", "response")]) ||
+    !all(aquatic_cards$site %in% AQUATIC_SITES) ||
+    length(intersect(aquatic_cards$site, ALL_SITES)))
+  stop("the aquatic context must hold one card per aquatic site and response, at aquatic sites only", call. = FALSE)
+if (any(!is.na(aquatic_links$r) & (is.na(aquatic_links$n) | aquatic_links$n < 6L)))
+  stop("an aquatic link carries r under six year-pairs", call. = FALSE)
+aquatic_long <- AQUATIC_TABLES$long
+rm(aquatic)
+# The survey month each feed states for a site, as passed to the layer: plants at
+# the terrestrial sites, aquatic invertebrates at the aquatic sites (NA where the
+# feed states none). Kept so the page and the tests read the month the cards used.
+.survey_month_table <- function(product, sm, sites) {
+  sm <- sm[names(sm) %in% sites]
+  data.frame(product = rep(product, length(sm)), site = names(sm),
+             survey_month = as.integer(unname(sm)), stringsAsFactors = FALSE)
+}
+survey_months <- rbind(.survey_month_table("plant", PLANT_SURVEY_MONTH, ALL_SITES),
+                       .survey_month_table("inv", attr(FEEDS$inv, "survey_month"), AQUATIC_SITES))
+survey_months <- survey_months[order(survey_months$product, survey_months$site, method = "radix"), , drop = FALSE]
+rownames(survey_months) <- NULL
+if (anyDuplicated(survey_months[c("product", "site")]) ||
+    any(!is.na(survey_months$survey_month) & !survey_months$survey_month %in% 1:12))
+  stop("a feed's survey months repeat a site or hold a value that is not a month", call. = FALSE)
 
 # Close the provenance time-of-check/time-of-use window before emitting outputs.
 assert_sources_unchanged()
@@ -1081,7 +1181,9 @@ feed_na <- function(product, what)
   paste(what, "NA when the", product_name(product), "feed marks the site-year thin or has no row for it.",
         attr(FEEDS[[product]], "thin_rule"))
 product_name <- function(product) switch(product, mammal = "Small Mammal", plant = "Plant Diversity",
-                                          bird = "Breeding Birds", mosq = "Mosquito Pulse")
+                                          bird = "Breeding Birds", mosq = "Mosquito Pulse",
+                                          veg = "Vegetation Structure", water = "Water Chemistry",
+                                          inv = "My Little Inverts")
 na_meaning <- c(
   precip          = "Daymet v4 R1 total for January to December at the site's 1 km grid cell. Context only; never a stated driver. NA only after the last Daymet year.",
   temp            = "Daymet v4 R1 mean daily temperature for January to December. Context only; never a stated driver. NA only after the last Daymet year.",
@@ -1106,7 +1208,8 @@ na_meaning <- c(
   mosq_richness   = feed_na("mosq", "Species per the site's fixed number of trap intervals (incidence rarefaction); compare years within a site only."),
   mosq_culex      = feed_na("mosq", "Culex share of the year's whole-trap catch; NA in a year with no catch."),
   beetle_activity = "NA when no catch-bearing pitfall event effort is available that year; source bundles omit zero-catch events, so the denominator is incomplete. Activity-density (per 100 recorded trap-nights), not abundance.",
-  beetle_richness = "Species-level carabids only (taxonRank species/subspecies/speciesGroup); genus/family IDs excluded. NA when no identified carabid catch that year.")
+  beetle_richness = "Species-level carabids only (taxonRank species/subspecies/speciesGroup); genus/family IDs excluded. NA when no identified carabid catch that year.",
+  veg_dbh_increment = feed_na("veg", "Yearly trunk diameter growth of live trees of 10 cm or more measured twice about a year apart, as the Vegetation Structure app publishes it. Context only: the suite table marks it not testable in this release, so it carries no r and no vote."))
 n_gate <- c(
   precip = "Daymet: every month present", temp = "Daymet: every month present",
   precip_winter = "Daymet: every month present", precip_monsoon = "Daymet: every month present",
@@ -1120,7 +1223,8 @@ n_gate <- c(
   mammal_cpue = "feed: a thin site-year is left out", bird_index = "feed: a thin site-year is left out",
   bird_richness = "feed: a thin site-year is left out", mosq_activity = "feed: a thin site-year is left out",
   mosq_richness = "feed: a thin site-year is left out", mosq_culex = "feed: a thin site-year is left out",
-  beetle_activity = "effort>0", beetle_richness = "1+ species/yr")
+  beetle_activity = "effort>0", beetle_richness = "1+ species/yr",
+  veg_dbh_increment = "feed: a thin site-year is left out; not tested in this release")
 signal_codebook <- data.frame(
   key       = signals$key,
   label     = signals$label,
@@ -1167,7 +1271,8 @@ cat("\ncodebook written: data/neon-cascade-codebook.csv (", nrow(codebook), "sig
 
 coverage_signals <- c(mammal = "mammal_cpue", plant = "plant_richness",
                       bird = "bird_index", phe = "greenup_doy",
-                      mosq = "mosq_activity", beetle = "beetle_activity")
+                      mosq = "mosq_activity", beetle = "beetle_activity",
+                      veg = "veg_dbh_increment")
 product_coverage <- do.call(rbind, lapply(names(coverage_signals), function(product) {
   key <- coverage_signals[[product]]
   data.frame(product = product, signal = key,
@@ -1186,14 +1291,24 @@ product_coverage <- rbind(product_coverage, data.frame(
   product = "veg", signal = "veg_ba_ha",
   n_nonmissing = sum(is.finite(site_meta$veg_ba_ha)),
   n_sites = sum(is.finite(site_meta$veg_ba_ha)), stringsAsFactors = FALSE))
+# The aquatic signals at the aquatic sites: years that are not thin and have a value.
+product_coverage <- rbind(product_coverage, do.call(rbind, lapply(CASCADE_AQUATIC_RESPONSES$response, function(key) {
+  r <- aquatic_long[aquatic_long$key == key & !aquatic_long$thin & is.finite(aquatic_long$value), , drop = FALSE]
+  data.frame(product = CASCADE_AQUATIC_RESPONSES$product[CASCADE_AQUATIC_RESPONSES$response == key],
+             signal = key, n_nonmissing = nrow(r), n_sites = length(unique(r$site)),
+             stringsAsFactors = FALSE)
+})))
 
 # Per-product release basis (audit F16): what each sibling bundle records about
 # its NEON release, DOI and schema, and the contributed collection window. Read
 # from the immutable snapshot (APP) over the in-scope sites only. The
 # provenance columns above stay first and unchanged for the source lock.
+# Vegetation keeps the release basis of its site bundles (the stand context); its
+# feed's release and data_through are in meta$feeds beside every other feed's.
 release_by_product <- do.call(rbind, lapply(names(APP), function(product)
   cbind(data.frame(product = product, stringsAsFactors = FALSE),
-        if (product %in% names(FEEDS)) cascade_feed_release(FEEDS[[product]]) else
+        if (product %in% names(FEEDS) && !product %in% CASCADE_FEED_AND_SITES)
+          cascade_feed_release(FEEDS[[product]]) else
           cascade_product_release(
             lapply(file.path(APP[[product]], "data", "sites", paste0(ALL_SITES, ".rds")), rd),
             MIN_YEAR, LAST_COMPLETE_YEAR))))
@@ -1204,20 +1319,26 @@ source_products_meta <- cbind(
 
 # What each feed states, and what the Atlas reads from it: one row per product and one
 # row per registered signal, so the bundle shows where every yearly number came from.
+# An aquatic feed's scope is the aquatic sites, every year it holds.
+feed_scope <- function(p) if (p %in% CASCADE_AQUATIC_PRODUCTS)
+  list(sites = AQUATIC_SITES, min_year = 1990L, last_year = 2100L) else
+  list(sites = ALL_SITES, min_year = MIN_YEAR, last_year = LAST_COMPLETE_YEAR)
 feed_products <- do.call(rbind, lapply(names(FEEDS), function(p) {
   x <- FEEDS[[p]]
   data.frame(product = p, dpid = attr(x, "product"), contract = attr(x, "contract"),
              release = attr(x, "release"), data_through = attr(x, "data_through"),
              thin_rule = attr(x, "thin_rule"), n_rows = nrow(x),
              n_sites = length(unique(x$site)),
-             n_sites_in_scope = length(intersect(unique(x$site), ALL_SITES)),
+             n_sites_in_scope = length(intersect(unique(x$site), feed_scope(p)$sites)),
+             site_set = if (p %in% CASCADE_AQUATIC_PRODUCTS) "aquatic" else "terrestrial",
              stringsAsFactors = FALSE)
 }))
 feed_signals <- do.call(rbind, lapply(seq_len(nrow(CASCADE_FEED_REGISTRY)), function(i) {
   reg <- CASCADE_FEED_REGISTRY[i, ]
   x <- FEEDS[[reg$product]]
-  rows <- x[x$signal == reg$feed_signal & x$site %in% ALL_SITES &
-              x$year >= MIN_YEAR & x$year <= LAST_COMPLETE_YEAR, , drop = FALSE]
+  sc <- feed_scope(reg$product)
+  rows <- x[x$signal == reg$feed_signal & x$site %in% sc$sites &
+              x$year >= sc$min_year & x$year <= sc$last_year, , drop = FALSE]
   data.frame(product = reg$product, feed_signal = reg$feed_signal, key = reg$key,
              response = reg$response, wide = reg$wide,
              description = unname(attr(x, "signals")[[reg$feed_signal]]),
@@ -1265,6 +1386,8 @@ meta <- list(
   climate_doi = CLIM$meta$doi,
   climate_years = as.integer(CLIM$meta$years),
   climate_md5 = unname(tools::md5sum("data/climate.rds")),
+  climate_aquatic_md5 = unname(tools::md5sum("data/climate_aquatic.rds")),
+  n_aquatic_sites = length(AQUATIC_SITES),
   greenup_index_version = GREENUP_INDEX_VERSION,
   greenup_index_note = GREENUP_INDEX_NOTE,
   trend_sensitivity_version = TREND_SENSITIVITY_VERSION,
@@ -1277,6 +1400,7 @@ meta <- list(
   feeds = feed_products,
   feed_signals = feed_signals,
   feed_contract = CASCADE_FEED_CONTRACT,
+  survey_months = survey_months,
   local_build_inputs = LOCAL_BUILD_INPUTS,
   build_toolchain = build_toolchain,
   product_coverage = product_coverage,
@@ -1299,6 +1423,13 @@ meta <- list(
     plant_richness = feed_caveat("plant"),
     bird_index = feed_caveat("bird"),
     mosq_activity = feed_caveat("mosq"),
+    veg_dbh_increment = paste(feed_caveat("veg"), "Shown as context: the suite table marks tree growth not testable in this release, so it carries no r, no tier of evidence and no vote."),
+    swc_spc = paste(feed_caveat("water"), "A water year runs October to September and is named by the year it ends in."),
+    swc_doc = paste(feed_caveat("water"), "A water year runs October to September and is named by the year it ends in."),
+    inv_density = feed_caveat("inv"),
+    inv_ept_share = feed_caveat("inv"),
+    aquatic_sites = paste("Water chemistry and aquatic invertebrates are measured at NEON's aquatic sites, whose codes differ from the terrestrial sites.",
+                          "They are shown as context at their own sites, read with the same suite test their apps use, and are never paired with a terrestrial site or counted across sites."),
     beetle_activity = "Beetle site bundles contain catch rows only. Trap-night denominator covers unique catch-bearing plot-dates and omits zero-catch events.",
     greenup_doy = paste("Composition-adjusted DOY-anchored onset index: earliest individual-year green-up records that are left-censored are excluded; this screen is not interval-censored modeling and can select contributors by visit timing/cadence. Resolved species need >=3 individuals in >=3 years; the largest connected species-year panel is within-species centered and equal-species weighted; annual output needs >=2 species and therefore >=6 contributors. Annual median/p90/max last-no to first-yes widths expose contributor timing uncertainty. It is not an observed pooled-median onset date.", GREENUP_INDEX_NOTE),
     greenup_doy_additive = paste("Estimator-choice sensitivity using unweighted OLS species_onset ~ scientificName + factor(year) on the same connected eligible species-year cells, standardized over the full retained species x year grid. It shares the primary index's left-censor screen and its visit-timing/cadence selection caveat. Missing species-years are additive extrapolations. Neither the additive nor median-centered standardization is uniquely true; their differences expose sensitivity to the unbalanced observation panel.", GREENUP_INDEX_NOTE),
@@ -1316,6 +1447,8 @@ cascade_bundle <- cascade_normalize_artifact_text(list(
   settings = CLIM$settings[CLIM$settings$site %in% ALL_SITES, , drop = FALSE],
   codebook = codebook, suite_links = suite_links, pooled = pooled,
   response_summary = response_summary, cards = cards, link_pairs = link_pairs,
+  link_thin_pairs = link_thin_pairs, aquatic_cards = aquatic_cards,
+  aquatic_links = aquatic_links, aquatic_long = aquatic_long,
   site_meta = site_meta, meta = meta))
 cascade_assert_artifact_text(cascade_bundle, "data/cascade.rds")
 saveRDS(cascade_bundle, "data/cascade.rds")

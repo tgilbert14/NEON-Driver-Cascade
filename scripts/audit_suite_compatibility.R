@@ -351,10 +351,13 @@ for (out_i in seq_along(audit_rows)) {
                    product), call. = FALSE)
     domain_join <- merge(with_domain, driver_domain_year, by = c("domain", "year"))
   }
+  # From the climate layer 2026-12-3 the Atlas reads all nine products; the two
+  # aquatic ones are context at their own sites and never vote.
   driver_name_map <- c(mammal = "mammal", phenology = "phe",
                        plant_diversity = "plant", vegetation = "veg",
                        ground_beetle = "beetle", mosquito = "mosq",
-                       birds = "bird")
+                       birds = "bird", water_chemistry = "water",
+                       inverts = "inv")
   driver_name <- if (product %in% names(driver_name_map))
     unname(driver_name_map[[product]]) else NULL
   pin_hit <- if (is.null(driver_name)) integer() else

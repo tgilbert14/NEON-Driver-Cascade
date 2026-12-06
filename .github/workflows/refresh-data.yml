@@ -103,8 +103,8 @@ jobs:
           while IFS= read -r origin; do
             origins+=("$origin")
           done < <(grep -oE '"github\.com/tgilbert14/[A-Za-z0-9._-]+"' scripts/workflow_guard.R | tr -d '"')
-          if [ "${#origins[@]}" -ne 7 ]; then
-            echo "::warning title=Sibling review branches not listed::expected 7 origins in scripts/workflow_guard.R SOURCE_LOCK, found ${#origins[@]}"
+          if [ "${#origins[@]}" -ne 9 ]; then
+            echo "::warning title=Sibling review branches not listed::expected 9 origins in scripts/workflow_guard.R SOURCE_LOCK, found ${#origins[@]}"
             exit 0
           fi
           waiting=()
@@ -199,9 +199,9 @@ jobs:
           Rscript --vanilla scripts/test_suite_synthesis.R
           Rscript --vanilla scripts/verify_manifest.R
           Rscript --vanilla scripts/workflow_guard.R approved-sources "$RUNNER_TEMP/approved-sources.tsv"
-          test "$(wc -l < "$RUNNER_TEMP/approved-sources.tsv")" -eq 7
+          test "$(wc -l < "$RUNNER_TEMP/approved-sources.tsv")" -eq 9
 
-      - name: Fetch current data from the seven fixed origins and detach
+      - name: Fetch current data from the nine fixed origins and detach
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/siblings"
@@ -220,7 +220,7 @@ jobs:
             git -C "$repo" diff --quiet --ignore-space-at-eol -- .
             git -C "$repo" diff --cached --quiet -- .
           done < "$RUNNER_TEMP/approved-sources.tsv"
-          test "$(find "$ws" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 7
+          test "$(find "$ws" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 9
           echo "CASCADE_ROOT=$ws" >> "$GITHUB_ENV"
 
       - name: Rebuild and validate the complete artifact family

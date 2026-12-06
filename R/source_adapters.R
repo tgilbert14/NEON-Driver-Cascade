@@ -1,7 +1,9 @@
-# Reviewed, build-only readers for the seven sibling products. Small mammals, plants,
-# birds and mosquitoes arrive as each app's own feed (below); phenology, ground beetles and
-# vegetation keep adapters until their apps publish one. The cascade treats sibling
-# repositories as data inputs only: it never sources or executes code from them.
+# Reviewed, build-only readers for the nine sibling products. Small mammals, plants,
+# birds, mosquitoes, tree growth, water chemistry and aquatic invertebrates arrive as each
+# app's own feed (below); phenology and ground beetles keep adapters until the Atlas
+# switches to their feeds, and the vegetation stand context still reads the per-site
+# bundles. The cascade treats sibling repositories as data inputs only: it never sources
+# or executes code from them.
 
 GREENUP <- c("Breaking leaf buds", "Initial growth", "Emerging needles",
              "Breaking needle buds")
@@ -13,8 +15,11 @@ GREENUP <- c("Breaking leaf buds", "Initial growth", "Emerging needles",
 # numbers each product app publishes in its own data/annual_signals.rds, read
 # at a recorded commit. The Atlas does not recompute a product's number. A feed
 # that is missing or fails this contract stops the build; there is no run-time
-# fallback to an older reader. Phenology, ground beetles and vegetation keep
-# their adapters below until their apps publish a feed.
+# fallback to an older reader. Vegetation's feed (tree growth) joins as context:
+# its response is not tested in this release. Water chemistry and aquatic
+# invertebrates are read at NEON's aquatic sites, whose codes differ from the
+# terrestrial ones; they are shown as context and are never paired with a
+# terrestrial site. Phenology and ground beetles keep their adapters below.
 # ---------------------------------------------------------------------------
 CASCADE_FEED_CONTRACT <- "neon-annual-signals-v1"
 CASCADE_FEED_FILE <- "data/annual_signals.rds"
@@ -22,55 +27,79 @@ CASCADE_FEED_COLUMNS <- c(
   site = "character", year = "integer", signal = "character", value = "numeric",
   unit = "character", effort = "numeric", effort_unit = "character",
   thin = "logical", note = "character")
-# Attributes the contract names. Plant Diversity adds survey_month (the usual
-# month of the survey bout the feed uses, named by site).
+# Attributes the contract names. Plant Diversity and My Little Inverts add
+# survey_month (the usual month of the survey bout the feed uses, named by site).
 CASCADE_FEED_ATTRS <- c("contract", "product", "release", "data_through",
                         "thin_rule", "signals")
-CASCADE_FEED_ATTRS_EXTRA <- list(plant = "survey_month")
+CASCADE_FEED_ATTRS_EXTRA <- list(plant = "survey_month", inv = "survey_month")
 CASCADE_FEED_PRODUCTS <- c(mammal = "DP1.10072.001", plant = "DP1.10058.001",
-                           bird = "DP1.10003.001", mosq = "DP1.10043.001")
+                           bird = "DP1.10003.001", mosq = "DP1.10043.001",
+                           veg = "DP1.10098.001", water = "DP1.20093.001",
+                           inv = "DP1.20120.001")
+# Vegetation reads its feed and, for the per-site stand context, its site bundles.
+CASCADE_FEED_AND_SITES <- "veg"
+# Products measured at NEON's aquatic sites. Their feeds never join the terrestrial
+# analysis table; the Atlas shows them as context at their own sites.
+CASCADE_AQUATIC_PRODUCTS <- c("water", "inv")
 # One row per feed signal the Atlas reads. key is the Atlas's own column name;
 # response is the row of CASCADE_RESPONSES it is tested as (blank when it is not
-# a response); wide is TRUE for a column of the analysis table (thin years are
-# NA there), FALSE for a signal kept only in annual_long; required stops the
-# build when the feed lacks it; unit_by_site is TRUE only where the unit itself
-# names a number fixed per site. label, layer, unit and higher_is are the
-# Atlas's short display text; the feed's own unit string is kept beside it.
+# a response; an aquatic response is a row of CASCADE_AQUATIC_RESPONSES); wide is
+# TRUE for a column of the analysis table (thin years are NA there), FALSE for a
+# signal kept only in annual_long or, for an aquatic product, in the aquatic part;
+# required stops the build when the feed lacks it; unit_by_site is TRUE only where
+# the unit itself names a number fixed per site. label, layer, unit and higher_is
+# are the Atlas's short display text; the feed's own unit string is kept beside it.
 CASCADE_FEED_REGISTRY <- data.frame(
   product = c("mammal", "mammal", "plant", "plant", "bird", "bird",
-              "mosq", "mosq", "mosq", "mosq"),
+              "mosq", "mosq", "mosq", "mosq", "veg", "water", "water", "inv", "inv"),
   feed_signal = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness_m2",
                   "plant_intro_pct", "bird_index", "bird_richness_rare",
                   "mosq_activity_night", "mosq_activity_pooled",
-                  "mosq_richness_rare", "mosq_culex_share"),
+                  "mosq_richness_rare", "mosq_culex_share", "veg_dbh_increment",
+                  "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   key = c("mammal_cpue", "mammal_cpue_pooled", "plant_richness",
           "plant_intro_pct", "bird_index", "bird_richness",
-          "mosq_activity", "mosq_activity_pooled", "mosq_richness", "mosq_culex"),
+          "mosq_activity", "mosq_activity_pooled", "mosq_richness", "mosq_culex",
+          "veg_dbh_increment", "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
   response = c("mammal_cpue", "", "plant_richness_m2", "plant_intro_pct",
-               "bird_index", "", "mosq_activity", "", "", ""),
-  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
-  ladder = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
-  required = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE),
+               "bird_index", "", "mosq_activity", "", "", "", "veg_dbh_increment",
+               "swc_spc", "swc_doc", "inv_density", "inv_ept_share"),
+  wide = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
+           FALSE, FALSE, FALSE, FALSE),
+  ladder = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE,
+             FALSE, FALSE, FALSE, FALSE),
+  required = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE,
+               TRUE, TRUE, TRUE, TRUE),
   unit_by_site = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE,
-                   FALSE, FALSE, TRUE, FALSE),
+                   FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE),
   label = c("Small-mammal catch index", "Small-mammal catch rate, pooled",
             "Plant species per 1 m² quadrat", "Introduced plant cover",
             "Bird detection index", "Bird richness (rarefied)",
             "Mosquito activity", "Mosquito activity, day and night",
-            "Mosquito richness (rarefied)", "Culex share (WNV group)"),
+            "Mosquito richness (rarefied)", "Culex share (WNV group)",
+            "Tree diameter growth", "Specific conductance (water year)",
+            "Dissolved organic carbon (water year)", "Invertebrate collection density",
+            "EPT share"),
   layer = c("consumer", "consumer", "producer", "producer", "consumer",
-            "consumer", "consumer", "consumer", "consumer", "consumer"),
+            "consumer", "consumer", "consumer", "consumer", "consumer", "producer",
+            "aquatic", "aquatic", "aquatic", "aquatic"),
   unit = c("CPUE anomaly", "per 100 TN", "species per m²", "% cover",
            "birds/count", "species (rarefied)", "per 24 trap-hr",
-           "per 24 trap-hr", "species (rarefied)", "% of catch"),
+           "per 24 trap-hr", "species (rarefied)", "% of catch", "cm per year",
+           "µS/cm", "mg/L", "log10 per m², from usual", "points, from usual"),
   higher_is = c("more rodents than usual for the sampled months", "more rodents",
                 "more diverse", "more invaded", "more birds", "more species",
-                "more mosquitoes", "more mosquitoes", "more species", "more Culex"),
+                "more mosquitoes", "more mosquitoes", "more species", "more Culex",
+                "faster growth", "more dissolved ions", "more organic carbon",
+                "denser than usual", "more mayflies, stoneflies and caddisflies"),
   stringsAsFactors = FALSE)
 if (anyDuplicated(CASCADE_FEED_REGISTRY$key) ||
     anyDuplicated(CASCADE_FEED_REGISTRY[c("product", "feed_signal")]) ||
-    !all(CASCADE_FEED_REGISTRY$product %in% names(CASCADE_FEED_PRODUCTS)))
-  stop("the feed registry repeats a key or names an unknown product", call. = FALSE)
+    !all(CASCADE_FEED_REGISTRY$product %in% names(CASCADE_FEED_PRODUCTS)) ||
+    !all(CASCADE_FEED_AND_SITES %in% names(CASCADE_FEED_PRODUCTS)) ||
+    !all(CASCADE_AQUATIC_PRODUCTS %in% names(CASCADE_FEED_PRODUCTS)) ||
+    any(CASCADE_FEED_REGISTRY$wide[CASCADE_FEED_REGISTRY$product %in% CASCADE_AQUATIC_PRODUCTS]))
+  stop("the feed registry repeats a key, names an unknown product, or widens an aquatic signal", call. = FALSE)
 
 # A feed's text is UTF-8 on disk. A reader running under another locale sees it
 # without an encoding mark, which breaks sorting; mark it, and let the validator

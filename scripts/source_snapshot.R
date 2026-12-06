@@ -16,14 +16,16 @@ CASCADE_SOURCE_SNAPSHOT_METHOD <- "git-archive-recorded-commit-v1"
 }
 
 .cascade_snapshot_products <- c(
-  "mammal", "plant", "veg", "bird", "phe", "mosq", "beetle")
+  "mammal", "plant", "veg", "bird", "phe", "mosq", "beetle", "water", "inv")
 
-# A product's input is either the one feed file its app publishes or its per-site
-# bundles. Small mammals also read the weather overlays in data/env.
+# A product's input is the one feed file its app publishes, its per-site bundles,
+# or both (vegetation: the tree-growth feed and the stand bundles). Small mammals
+# also read the weather overlays in data/env.
 .cascade_snapshot_feed_file <- "data/annual_signals.rds"
-.cascade_snapshot_kinds <- c("feed", "sites")
+.cascade_snapshot_kinds <- c("feed", "sites", "feed+sites")
 .cascade_snapshot_roots <- function(product, kind) {
-  c(if (identical(kind, "feed")) .cascade_snapshot_feed_file else "data/sites",
+  c(if (kind %in% c("feed", "feed+sites")) .cascade_snapshot_feed_file,
+    if (kind %in% c("sites", "feed+sites")) "data/sites",
     if (identical(product, "mammal")) "data/env")
 }
 # TRUE for a path that lies inside one of the product's archive roots.
@@ -262,7 +264,7 @@ CASCADE_SOURCE_SNAPSHOT_METHOD <- "git-archive-recorded-commit-v1"
 
 # Materialize and return an immutable sibling source tree.
 #
-# live_app is the named seven-product path list recorded by build_cascade.R.
+# live_app is the named nine-product path list recorded by build_cascade.R.
 # source_products must contain product/repo/commit/clean/n_site_files.
 # source_inputs must contain product/relative_path/md5 and exactly one byte-size
 # column named bytes, byte_size, or size_bytes.
@@ -298,7 +300,7 @@ cascade_materialize_source_snapshot <- function(
       !setequal(as.character(source_products$product),
                 .cascade_snapshot_products)) {
     .cascade_snapshot_fail(
-      "source_products must contain exactly the seven unique required products")
+      "source_products must contain exactly the nine unique required products")
   }
   source_products <- source_products[
     match(.cascade_snapshot_products, as.character(source_products$product)),
@@ -309,7 +311,7 @@ cascade_materialize_source_snapshot <- function(
       anyNA(names(live_app)) || anyDuplicated(names(live_app)) ||
       !setequal(names(live_app), .cascade_snapshot_products)) {
     .cascade_snapshot_fail(
-      "live_app must name exactly the seven unique required products")
+      "live_app must name exactly the nine unique required products")
   }
   live_app <- live_app[.cascade_snapshot_products]
 
@@ -367,13 +369,15 @@ cascade_materialize_source_snapshot <- function(
   }
 
   kind_of <- kinds[match(input_product, as.character(source_products$product))]
-  direct_site <- kind_of == "sites" & grepl("^data/sites/[^/]+[.]rds$", input_path)
-  direct_feed <- kind_of == "feed" & input_path == .cascade_snapshot_feed_file
+  direct_site <- kind_of %in% c("sites", "feed+sites") &
+    grepl("^data/sites/[^/]+[.]rds$", input_path)
+  direct_feed <- kind_of %in% c("feed", "feed+sites") &
+    input_path == .cascade_snapshot_feed_file
   direct_env <- grepl("^data/env/[^/]+[.]rds$", input_path)
   if (any(!direct_site & !direct_feed & !(input_product == "mammal" & direct_env)) ||
       !any(input_product == "mammal" & direct_env)) {
     .cascade_snapshot_fail(
-      "source input inventory must contain only each product's direct inputs (its feed file or site RDS files) plus mammal env RDS files")
+      "source input inventory must contain only each product's direct inputs (its feed file, its site RDS files, or both) plus mammal env RDS files")
   }
   for (i in seq_along(.cascade_snapshot_products)) {
     product <- .cascade_snapshot_products[i]
@@ -381,6 +385,14 @@ cascade_materialize_source_snapshot <- function(
     if (primary_count != as.numeric(source_products$n_site_files[i]))
       .cascade_snapshot_fail(
         "%s input-file inventory count does not match source_products", product)
+    # A product that reads a feed must list it, and one that reads site bundles
+    # must list at least one, whatever the total.
+    if ((kinds[i] %in% c("feed", "feed+sites") &&
+         sum(input_product == product & direct_feed) != 1L) ||
+        (kinds[i] %in% c("sites", "feed+sites") &&
+         !any(input_product == product & direct_site)))
+      .cascade_snapshot_fail(
+        "%s input-file inventory lacks its feed or its site bundles", product)
   }
   if (.Platform$OS.type == "windows" &&
       anyDuplicated(tolower(paste(input_product, input_path, sep = "|"))))
