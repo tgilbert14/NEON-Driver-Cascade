@@ -9,15 +9,20 @@ ARTIFACT_FILES <- c(
   "data/cascade_meta.rds",
   "data/neon-cascade-codebook.csv")
 SOURCE_LOCK <- data.frame(
-  product = c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle"),
+  product = c("mammal", "plant", "veg", "bird", "phe", "mosq", "beetle",
+              "water", "inv"),
   directory = c("App-NEON-Small-Mammal-Tracker", "NEON-Plant-Diversity",
                 "NEON-Veg-Structure", "NEON-Breeding-Birds",
                 "NEON-Plant-Phenology", "NEON-Mosquito-Pulse",
-                "NEON-Ground-Beetle-Tracker"),
+                "NEON-Ground-Beetle-Tracker",
+                "NEON-WaterChemistry-Analyte-Viewer-App",
+                "NEON-My-Little-Inverts"),
   repo = c("App-NEON-Small-Mammal-Tracker", "NEON-Plant-Diversity",
            "NEON-Veg-Structure", "NEON-Breeding-Birds",
            "NEON-Plant-Phenology", "NEON-Mosquito-Pulse",
-           "NEON-Ground-Beetle-Tracker"),
+           "NEON-Ground-Beetle-Tracker",
+           "NEON-WaterChemistry-Analyte-Viewer-App",
+           "NEON-My-Little-Inverts"),
   origin = c(
     "github.com/tgilbert14/neon-small-mammal-tracker-app",
     "github.com/tgilbert14/neon-plant-diversity",
@@ -25,7 +30,9 @@ SOURCE_LOCK <- data.frame(
     "github.com/tgilbert14/neon-breeding-birds",
     "github.com/tgilbert14/neon-plant-phenology-explorer",
     "github.com/tgilbert14/neon-mosquito-pulse",
-    "github.com/tgilbert14/neon-ground-beetle-tracker"),
+    "github.com/tgilbert14/neon-ground-beetle-tracker",
+    "github.com/tgilbert14/neon-waterchemistry-analyte-viewer-app",
+    "github.com/tgilbert14/neon-my-little-inverts"),
   stringsAsFactors = FALSE)
 
 `%||%` <- function(x, y) if (is.null(x) || !length(x)) y else x
@@ -100,7 +107,7 @@ write_source_lock <- function(bundle_path, output_path) {
       !identical(as.character(products$origin), SOURCE_LOCK$origin) ||
       !all(products$clean %in% TRUE) ||
       any(!grepl("^[0-9a-f]{40}$", products$commit)))
-    workflow_fail("committed cascade source provenance does not match the seven approved origins")
+    workflow_fail("committed cascade source provenance does not match the nine approved origins")
   lock <- data.frame(product = SOURCE_LOCK$product,
                      directory = SOURCE_LOCK$directory,
                      origin = SOURCE_LOCK$origin,

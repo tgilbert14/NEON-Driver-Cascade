@@ -196,6 +196,17 @@ ui <- bslib::page_fillable(
             ),
             div(class = "sb-scroll", role = "region", tabindex = "0",
                 `aria-label` = "Site by measure table", uiOutput("scoreboard"))
+          ),
+          # The aquatic products at NEON's aquatic sites: context only, never
+          # paired with a land site and never counted across sites.
+          card(
+            card_head("droplet-half", "Aquatic sites, shown as context"),
+            p(class = "aq-intro", "Water chemistry and aquatic invertebrates are measured at NEON's aquatic sites. Their site codes differ from the land sites above, so these cards are never paired with a land site and never counted across sites. Each card is the one the product app shows: the climate setting, the driver stated for it, and what the app's own test reads."),
+            div(class = "select-panel aq-pick",
+              selectInput("aqSite", label = tagList(bs_icon("water"), " Aquatic site"),
+                choices = aquatic_site_choices(), selected = AQUATIC_DEFAULT_SITE,
+                selectize = FALSE, width = "100%")),
+            uiOutput("aquaticPanel")
           )
         ),
 
@@ -226,7 +237,7 @@ ui <- bslib::page_fillable(
       tags$a(href = "mailto:desertdatalabs@gmail.com?subject=NEON%20Response%20Atlas", "desertdatalabs@gmail.com")
     ),
     suite_footer_row(),
-    p(class = "ddl-foot-src", sprintf("Built from NEON DP1.10072.001 (small mammals), DP1.10003.001 (birds), DP1.10058.001 (plants), DP1.10098.001 (veg structure), DP1.10055.001 (phenology), DP1.10043.001 (mosquitoes) and DP1.10022.001 (ground beetles), with weather from %s (doi:%s). Not affiliated with NEON, Battelle, or the NSF.",
+    p(class = "ddl-foot-src", sprintf("Built from NEON DP1.10072.001 (small mammals), DP1.10003.001 (birds), DP1.10058.001 (plants), DP1.10098.001 (veg structure), DP1.10055.001 (phenology), DP1.10043.001 (mosquitoes), DP1.10022.001 (ground beetles), DP1.20093.001 (water chemistry) and DP1.20120.001 (aquatic invertebrates), with weather from %s (doi:%s). Not affiliated with NEON, Battelle, or the NSF.",
       WEATHER_SOURCE$name, sub("^https?://(dx\\.)?doi\\.org/", "", WEATHER_SOURCE$url)))
   )
 )

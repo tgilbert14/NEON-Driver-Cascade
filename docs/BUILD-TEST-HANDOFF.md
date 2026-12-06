@@ -1,10 +1,471 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-06 [Claude]: the pinned regeneration promoted, the two screenshots with the data-through line retaken (branch `drivers/2026-12-3`)
+
+2026-12-06 02:10 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `3214519`.
+Draft pull request #89, still a draft; nothing merged. The lead dispatched the regeneration; this
+session dispatched no workflow. The overrides file and its approval columns, PR #86 and the ledger
+were not touched.
+
+- **Changed.**
+  - `b10b7a3` promotes, by explicit path, the five files of artifact
+    `cascade-regenerated-pinned-3214519869b421482debbe25de4137d7665babb2` (run `47630012608`,
+    `siblings: pinned`, code `3214519`; zip digest `sha256:c3fe06ec…176329c0`, equal to the API's).
+    `shasum -a 256 -c artifact-receipt.tsv` reads OK for all five, in the download and again in the
+    worktree. The codebook bytes do not change, so git records four files.
+  - `77c7176` retakes `assets/readme-hero.jpg` and `assets/walkthrough-01-pick-a-site.jpg`.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `data/cascade.rds` | 210910 | `690d66b2b421b193d488bb1efe02ff66ede24cda4925255e50dd9357211c01d1` |
+| `data/search_index.rds` | 6210 | `df379a72e12fbc6d176d703c975872fd518114ab97bca1bd7a3b2dcfff5eaa00` |
+| `data/cascade_meta.rds` | 1768 | `84655640447bc9867cfa80c4b1169a1f700c81a712c8b6efa92f4f341a652b92` |
+| `data/neon-cascade-codebook.csv` | 17668 | `d6ce6a40a00a617d7450eff78c0a13b1ca6604f7ee5123185aa27d4b9ab82b78` (unchanged) |
+| `manifest.json` | 228559 | `f8eb8cb1a10733b65eb1af2c4e2942154cb6674b738f498cc550d42f7e1891ee` |
+
+- **Compared before promoting, against the family at `312c1e3`.** All 16 data parts of the bundle
+  are identical, bit for bit. Cells 368 (0/22/85/0/14/2/5/14/226), tally 107 (27/8 moderate or
+  strong, 80/14 low, 16 records of ten or more), the tally sentences, green-up 22 of 24 with p_sign x
+  2^24 = 301, the aquatic cards (136 at 34 sites, 38 with a number) and `built_when` (2026-12-06
+  07:39:34 UTC) are unchanged. In `meta` 32 of 37 keys are identical; the five that moved are the
+  expected ones: `source_products` (water's `release`, from "RELEASE-2026, and PROVISIONAL from
+  2025-01-06" to "RELEASE-2026", and its `provisional_from`, from NA to "2025-01-06"; no other cell),
+  `data_caveats` (the two water caveats and `release_basis`), `build_script_md5`,
+  `source_adapters_md5` and `local_build_inputs` (those two files, each equal to the file at
+  `3214519`). The search index differs only in `source_bundle_md5`; `cascade_meta.rds` only in its
+  lineage attributes. The manifest keeps the same 73 packages (no `neonUtilities`, no `terra`), the
+  same 12 files and the same other keys; only the checksums of `global.R`, `server.R` and the three
+  data files moved, and all 12 match the tree. Against the Mac scratch build of `3214519`, `meta` is
+  identical and every data part is equal to 1e-12 (13 of 16 bit for bit).
+- **Pins.** The nine `current_driver_pin` values in `docs/driver-v2-compatibility.csv` equal the
+  promoted `meta$source_products$commit` (full SHAs) and the commits the run's fetch step checked out;
+  all nine stay `byte_stale`.
+- **The regeneration run.** `rebuild_all.R` passed all nine stages, with the new smoke lines for
+  SRER, SYCA, the 34 aquatic sites, About and the SRER report. The coverage gate passed with every
+  signal unchanged; the mosquito effort report compared 598 site-years and moved 0.
+- **What the promoted build reads** (a `git archive` of `b10b7a3` on port 7417, Playwright Chromium at
+  1440 and 375 px, no console error, no sideways scroll):
+  - SRER, This site: "Data through Dec 2023 to Dec 2024, depending on the product (NEON
+    RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and
+    ground beetles)."
+  - SYCA, aquatic card: "Data through Nov 2026 for water chemistry (NEON RELEASE-2026, with
+    provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON RELEASE-2026)."
+  - About lists the nine products with the same parts, and the SRER report PDF names the seven land
+    products only.
+- **Screenshots.** The README script rendered from a `git archive` of `312c1e3` matches all nine
+  committed images byte for byte, so rendering here is deterministic. Rendered from `b10b7a3`, seven
+  are still byte-identical and two differ, both by the This site line: the hero and the site panel.
+  Only those two are committed (313,688 and 183,650 bytes). Their alt text still describes them.
+- **Test process.** In the worktree on this Mac with the promoted family (`CASCADE_ROOT` empty):
+  `ci.yml`'s parse-and-boot command, `test_helpers.R` (all contracts pass, the sibling recomputations
+  skip), `test_suite_synthesis.R` and the source lock (9 lines) pass. CI run `47631111904` on
+  `77c7176`, every job PASS: `rebuild-contracts` (every step, including "Require committed
+  scientific artifacts to reproduce exactly" and "Require the deploy manifest to reproduce
+  semantically"), Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1 synthetic, Seal-2
+  acquire legacy and Seal-2 legacy parity. The red run `47629905338` on `3214519` had failed only
+  where expected: the boot integrity check (checksum mismatch for `global.R` and `server.R`).
+- **Evidence invalidated.** The previous entry's residual risk that CI stays red until promotion.
+- **Residual risk.** As in the previous entry: the SRER smoke literal pins the reviewed dates, the
+  reader stops the build on a release form it does not know, and a 375 px phone may break the land
+  line after "RELEASE-".
+- **Next action.** The lead reviews PR #89 and marks it ready; a person merges it, and the merge to
+  `master` is the deploy. `post-deploy.yml` then checks the live built time and asset md5s.
+
+## 2026-12-06 [Claude]: the data-through lines name each site's own products, the feed's release split in two (branch `drivers/2026-12-3`)
+
+2026-12-06 01:55 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `312c1e3`.
+Draft pull request #89, still a draft; nothing merged, no workflow dispatched. The overrides file and
+its approval columns, PR #86 and the ledger were not touched. No artifact is committed: the four data
+files and the manifest stay at the family promoted in `1eea2b3` until the lead's pinned regeneration.
+
+- **Why.** The lead: a wrong sentence in the hero does not ship. At every land site the This site
+  line read "Data through Dec 2023 to Nov 2026, depending on the product (NEON RELEASE-2026,
+  RELEASE-2026, and PROVISIONAL from 2025-01-06 for the products that state one; release not
+  recorded for the others)" (entry below): it spanned the two aquatic products and printed the
+  Water Chemistry feed's release string whole.
+- **Changed.**
+  - `R/source_adapters.R`: `cascade_release_parts()` splits a feed's release into the tag and the
+    date its provisional data begin, by exact form only (`RELEASE-YYYY`, or `RELEASE-YYYY, and
+    PROVISIONAL from YYYY-MM` with an optional day). `cascade_feed_release(x, label)` writes the two
+    parts to `release` and `provisional_from` and stops the build on any other form, naming the feed
+    and its string. `meta$feeds` keeps each feed's own string, as before.
+  - `scripts/build_cascade.R`: the two water caveats read "release RELEASE-2026, with provisional
+    data from 2025-01-06"; `release_basis` now describes the feed rows as well as the site-bundle
+    rows.
+  - `global.R`: `AQUATIC_PRODUCTS` and `LAND_PRODUCTS` (from `CASCADE_AQUATIC_RESPONSES`);
+    `release_words()`, `provisional_words()`, `release_text()` and `data_through_sentence()` (a land
+    line gives the span and each release once; the aquatic line names each product with its own
+    date and release). `provisional_from` is kept as the source states it (a feed names the day).
+    `release_label()` is gone.
+  - `server.R`: This site covers the seven land products; the aquatic card has its own line, for the
+    products with a year on file at the chosen site, under the site line; the PDF site report's
+    Releases and Data lines name the seven land products; About's Source data products entries read
+    "data through Nov 2026 (NEON RELEASE-2026, with provisional data from 2025-01-06)".
+  - Tests. `test_helpers.R`: the parser on its two forms and twelve refused ones, the stop on an
+    unknown form; on the bundle, a feed product's release is one tag and no release names
+    provisional data (this fails on the committed family, which is the point); sibling-backed, each
+    feed product's release, provisional date and data-through date equal its feed's, split with base
+    string functions. `smoke_app.R`: eight hand-written sentences; SRER's line reads "Dec 2023 to
+    Dec 2024" with no compound release, no aquatic product and each tag once; SYCA's line names both
+    aquatic products with the bundle's parts; every aquatic site has exactly one line; About lists
+    nine release lines; the SRER report names the seven land products only.
+  - README Release paragraph and METHODS provenance paragraph.
+- **What the pages read** (scratch build on this Mac at the nine pinned siblings, served on port
+  7417, Playwright Chromium at 1440 and 375 px, no console error, no sideways scroll):
+  - SRER, This site: "Data through Dec 2023 to Dec 2024, depending on the product (NEON
+    RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and
+    ground beetles)."
+  - SYCA (and ARIK), aquatic card: "Data through Nov 2026 for water chemistry (NEON RELEASE-2026,
+    with provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON
+    RELEASE-2026)." All 34 aquatic sites have both products on file.
+  - SRER report PDF: "Releases: small mammals data through Nov 2024 (NEON RELEASE-2026); plant
+    diversity data through 2024 (NEON RELEASE-2026); vegetation structure data through Dec 2024
+    (NEON RELEASE-2026, doi:10.48443/pypa-qf12); breeding birds data through Jul 2024 (NEON
+    RELEASE-2026); plant phenology data through Dec 2024 (release not recorded in the site bundles
+    the Atlas reads); mosquitoes data through Dec 2024 (NEON RELEASE-2026); ground beetles data
+    through Dec 2023 (release not recorded in the site bundles the Atlas reads)." The Data line
+    names the same seven DPIDs.
+- **Every provenance or release line checked**, on SRER and on SYCA, against the nine sources (the
+  seven feeds the Atlas reads, the phenology and beetle site bundles, and for reference the
+  phenology and beetle feeds the Atlas does not read yet, which state RELEASE-2026 through
+  2024-12-31 and 2023-12-20):
+  - This site line: was wrong (above), fixed.
+  - Aquatic card: had no line; added.
+  - About, Source data products: water printed the compound string; fixed, all nine read as above.
+  - About, Snapshot and provenance: commits and checksums only; correct.
+  - Site report PDF: Releases listed all nine with the compound string, Data all nine DPIDs, on a
+    land site's report; fixed to the seven land products.
+  - Site report CSV and the other CSV exports (annual, links, pairs, all sites, count across sites,
+    stated drivers, codebook, QC flag and QC report): the provenance header carries the snapshot,
+    the build stamp, the weather sentence and the nine source commits, no release text; correct
+    (the commits are the bundle's source lock, not a claim about the site).
+  - Codebook CSV header and the footer: all nine DPIDs, app-wide; correct.
+  - Tooltips and popovers: none carries a release or data-through date.
+  - `meta$data_caveats` (not displayed): the two water caveats carried the compound string; fixed.
+    `release_basis` described only the bundle rows; fixed.
+  - `meta$feeds`: the feeds' own strings, kept on purpose and tested against the files.
+  - The search index and the cover page: no release text.
+- **Data values unchanged.** The scratch family at the pinned siblings against the promoted family at
+  `312c1e3`: 368 cells (0/22/85/0/14/2/5/14/226), tally 107 (27/8 moderate or strong, 80/14 low, 16
+  records of ten or more), the tally sentences, green-up 22 of 24 with p_sign x 2^24 = 301, every
+  data part equal to 1e-12, largest difference in r, p, p_adj, lo, hi and r_detrended 0, codebook
+  bytes equal, `built_when` equal. In `meta`, 32 of 37 keys are equal; the five that differ are
+  `source_products` (water's `release` and `provisional_from` only), `data_caveats` (the two water
+  caveats and `release_basis`), `build_script_md5`, `source_adapters_md5` and `local_build_inputs`
+  (those two files). The search index differs only in `source_bundle_md5`; `cascade_meta.rds` only
+  in its lineage attributes.
+- **Test process** (this Mac, R 4.5.2, scratch stage at the pinned siblings): every command of
+  `ci.yml`'s first step passes in the stage except `verify_manifest.R` (local package versions
+  only, as before); sibling-backed `test_helpers.R`, `test_boot_integrity.R` and `smoke_app.R` pass;
+  the coverage gate against `master`'s family passes. The new bundle check fails on the committed
+  family and passes on the new one; the new code reading the committed family prints "PROVISIONAL"
+  on the aquatic line, which the smoke check refuses.
+- **Found and fixed in my own test.** The first SYCA check matched nothing: htmltools puts a tag's
+  children on new lines, so a regex over the rendered HTML needs `(?s)`, and the per-site check
+  that only refused more than one line passed on zero. Both now assert the exact count.
+- **Residual risk.**
+  - The head's CI is red until the pinned family is promoted: boot integrity (the runtime files
+    changed) and the new bundle check in `test_helpers.R` against the committed family.
+  - The SRER smoke check pins the reviewed dates. When a refresh moves a land product's
+    data-through date, the smoke stage fails until the expectation is updated by commit, as the
+    WOOD 452-row check does.
+  - `cascade_feed_release()` stops the build on a release form it does not know; a sibling that
+    rewords its release attribute stops the refresh until the reader learns the form.
+  - On a 375 px phone the land line may break after "RELEASE-" (the browser breaks at the hyphen).
+- **Next action.** The lead dispatches `regenerate-artifacts.yml` with `siblings: pinned` on this
+  branch's head. Then promote the five files by explicit path after the receipt check, confirm the
+  data values against the family at `312c1e3`, and retake only the screenshots that show the
+  changed lines. PR #89 stays a draft until the lead says otherwise.
+
+## 2026-12-06 [Claude]: the regenerated family promoted, the nine pins recorded, the README screenshots retaken (branch `drivers/2026-12-3`)
+
+2026-12-06 01:15 MST, a bounded build worker for the lead, on `drivers/2026-12-3` from `ba11221`.
+Draft pull request #89, still a draft; nothing merged. The lead dispatched the regeneration; this
+session dispatched no workflow. The overrides file and its approval columns and PR #86 were not
+touched.
+
+- **Changed.**
+  - `1eea2b3` promotes, by explicit path, the five files of artifact
+    `cascade-regenerated-current-ba112211cd4a1614f4c41e967be8430b3a91b6c0` (run `47624651134`,
+    `siblings: current`, R 4.5.2 on the runner; zip digest `sha256:7e16c7fd…ae274243`, equal to the
+    API's). `shasum -a 256 -c artifact-receipt.tsv` reads OK for all five, in the download and again in
+    the worktree. The manifest keeps 73 packages at the same versions (no `neonUtilities`, no `terra`);
+    only the checksums of the four data files and the five runtime files this branch changed move, and
+    all twelve match the tree.
+  - `93242b9` sets the nine `current_driver_pin` values in `docs/driver-v2-compatibility.csv` to the
+    promoted `meta$source_products$commit`, which equals what the run's fetch step used, and all nine
+    `pin_state` to `byte_stale` (water and inverts from `not_ingested`). A column-wise diff shows 9 pin
+    cells and 2 state cells changed and nothing else.
+  - The README screenshots are retaken from the promoted family and their alt text says what each now
+    shows.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `data/cascade.rds` | 210742 | `248b895d12d2212e767045ed203db5a6d727aaf44022ba747f10d16961fa3137` |
+| `data/search_index.rds` | 6213 | `3f27a03dd16bd533eeaf04224138950fadd8ff2b60a653e57666e9e6a0589a57` |
+| `data/cascade_meta.rds` | 1768 | `4902794df978bd2952c6dea61c9a69bd0553a06e0cb16fbf064fa5486a0fc067` |
+| `data/neon-cascade-codebook.csv` | 17668 | `d6ce6a40a00a617d7450eff78c0a13b1ca6604f7ee5123185aa27d4b9ab82b78` |
+| `manifest.json` | 228559 | `b7eb50eb8ed4741b5d9b00cb3e1efa82f606efb340024afdd26ca6bdf29c0ca9` |
+
+- **Sibling commits the run read** (fetch step, equal to the bundle and now to the ledger): mammal
+  `2f0087cb2fc6636c0bc4e60d7a0ad1a4fd9bd308`, plant `b505b804b2612e21ae095e03653f0ace7da9ca6c`, veg
+  `ef0c11b71cc598833093f03d7b1efd3016fb52d4`, bird `cf78113cd3d749bd7f3425519769bd4e4227cbc6`, phe
+  `75ab1ee3e84c2bc95a28f7e076295229e4061a5b`, mosq `649f209fd5a0cff72d33b8bdd90955e0c2e94de2`, beetle
+  `7bacf9de31fa233b8ea44e735a365fec465a4a80`, water `2d470dd7617936bedb27407c9cb773e80588aab3`, inv
+  `6a9903202017f89868ea723987fc2e83ea45b4ce`. Seven moved since the scratch build (ready-signal and
+  contrast fixes); plant and beetle did not.
+- **Compared before promoting** (the scratch build at `ba11221` on this Mac with the earlier sibling
+  heads, against the run's bundle): every number the lead named agrees. Cells 368: supported 0,
+  suggestive 22, no clear link 85, opposite 0, too few 14, not ready 2, not measured 5, not tested 14,
+  none 226. Tally 107 leads; moderate or strong 27 with 8 suggestive; low 80 with 14 suggestive; 16
+  records of ten or more year-pairs, none of them moderate or strong. The three sentences beside the
+  tally are identical. Green-up 22 of 24, p_sign x 2^24 = 301, family 1, holds. Every data part of the
+  bundle is equal to 1e-12 and the largest difference in r, p, p_adj, lo, hi and r_detrended is 0;
+  the 188 source-input md5s, the feeds and the feed signals are identical. What differs is provenance
+  only: `built_when`, the seven moved commits and their epochs, `last_complete_year_source_epoch`
+  (the year stays 2025), and in `search_index.rds` its `source_bundle_md5` and `built`. The run's
+  coverage gate passed with every signal unchanged and every override row read unused or STALE,
+  bypassing nothing; the mosquito effort-basis delta in "Report what moved" read 598 site-years
+  compared and 0 moved (the hash and file lists of that step go to the run summary).
+- **Test process.**
+  - In the worktree on this Mac (R 4.5.2, Node 24.20.0, `CASCADE_ROOT` empty), every command of
+    `ci.yml`'s first step: parse and boot, `node --check`, `check_cover.sh`,
+    `test_trusted_publish.py`, `workflow_guard.R self-test`, `test_helpers.R` (all contracts pass, the
+    sibling recomputations skip), `climate_ci_check`, `test_suite_synthesis.R` (ledger, pins, stated
+    links), `test_manifest_compare.R`, `test_coverage_regression.R` and the source lock (9 lines, equal
+    to the pins): all pass. `verify_manifest.R` exits 1 on this Mac only for local package versions
+    (bslib 0.12.0, curl 8.0.0, data.table 1.18.6.1, plotly 4.12.1 and stringi 1.8.9 against the
+    manifest's 0.11.0, 7.1.0, 1.18.4, 4.12.0 and 1.8.7), as on `master`.
+  - CI run `47625994473` on `93242b9`, every job PASS: `rebuild-contracts` (every step, including
+    "Require committed scientific artifacts to reproduce exactly" and "Require the deploy manifest to
+    reproduce semantically"), Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1
+    synthetic, Seal-2 acquire legacy and Seal-2 legacy parity.
+  - Screenshots: Playwright 1.62.1 Chromium, 1440 x 900 at device scale 2 and 375 x 812 for the phone,
+    light theme, reduced motion, the app served on port 7417 from a `git archive` of `93242b9` whose
+    five files pass the receipt. No console or page error, no 0-width widget, no sideways scroll. Nine
+    JPEGs, each under 400,000 bytes, same names and framing as before.
+- **Found, not fixed (open with the lead).** The This site data-through line spans all nine products
+  at every site and prints each stated release beside the others. The Water Chemistry feed states its
+  release as one string, "RELEASE-2026, and PROVISIONAL from 2025-01-06", with data through
+  2026-11-17, so at SRER it reads "Data through Dec 2023 to Nov 2026, depending on the product (NEON
+  RELEASE-2026, RELEASE-2026, and PROVISIONAL from 2025-01-06 for the products that state one; release
+  not recorded for the others)." It is in the hero and walkthrough-01 screenshots. Any fix touches
+  `R/source_adapters.R` (`cascade_feed_release()`) or `server.R` (`output$dataThrough`), so it needs
+  one more regeneration.
+- **Learned.**
+  - A feed's release attribute is free text. When a new feed is read, check every page line built from
+    feed attributes against that feed's own values, not only the numbers it carries.
+  - A Playwright shot taken after a click keeps the pointer where the click was. Scrolling moves new
+    content under it, so a hover style (a picker row, the plotly modebar, a card's expand button)
+    lands in the image. Move the pointer off the page before each shot.
+- **Evidence invalidated.** The 2026-12-05 entry's note that `test_suite_synthesis.R` fails at the head
+  until the pins are recorded, and that the branch's `ci.yml` stays red until promotion: both now pass.
+- **Artifacts.** Promoted with the five hashes above, from the CI run, never from this Mac.
+- **Failure and cleanup.** None failed. The scratch app on port 7417 was stopped; the stage and the
+  download stay in the session scratch, outside the worktree.
+- **Residual risk.** The data-through line above. The tally sentences are below the first screen of
+  All sites, so no README screenshot shows them. The "Canonical Driver artifact state" section below
+  still describes the July family and was not rewritten here.
+- **Next action.** The lead reviews PR #89 and marks it ready; a person merges it, and the merge to
+  `master` is the deploy. `post-deploy.yml` then requires the live About tab to show the pushed
+  bundle's `built_when` and the served `www/` assets to match the pushed files by md5. The lead decides whether the data-through line is fixed before the merge (one more
+  regeneration and promotion) or after.
+
+## 2026-12-05 [Claude]: the climate layer 2026-12-3, all nine product apps, the plant holds lifted (branch `drivers/2026-12-3`)
+
+On `master` `8fe971c` (phases A and B merged as PR #88), written 2026-12-05 23:30 MST by a bounded
+build worker for the lead. Classes: scientific-contract, Driver-impacting, suite-platform. Draft pull
+request; **not releasable until the family is regenerated on the CI runner and promoted** (Next
+action). No artifact was committed from this Mac, no workflow was dispatched, and the overrides file,
+its approval columns, PR #86 and the pins and `pin_state` in `docs/driver-v2-compatibility.csv` were
+not touched.
+
+- **Why.** Every product app now carries the suite's climate layer 2026-12-3 (eight merged on their
+  watched branches on 2026-12-05; Breeding Birds still serves 2026-12-1 and its feed does not
+  change). The owner asked for drivers in every app so the Atlas can account for them.
+- **Changed: the layer.** `R/climate.R` (md5 `bb8fc3a7c76767fb7a75c3b961291e2b`),
+  `data/driver_priors.csv` (`1d82047d27a7f57f1f1b57ea79518138`) and `scripts/test_climate.R`
+  (`bd4ad47a67f5c7929a2a35ffaadb25cd`) are the release bytes. `data/climate.rds` is kept
+  (`7996ccc3…`). `data/climate_aquatic.rds` (`6b836831…`) and `data/aquatic_settings.csv`
+  (`4b65e621…`) are new build inputs, not deployed (`.rscignore`), snapshotted by `rebuild_all.R`
+  and recorded in `meta$local_build_inputs`. `ci.yml` runs `climate_ci_check()` over both kinds and
+  the twelve responses after `test_helpers.R`, which runs `test_climate.R`.
+- **Changed: the feeds.** Registry rows for tree growth (`veg_dbh_increment`, Vegetation Structure),
+  `swc_spc` and `swc_doc` (Water Chemistry) and `inv_density` and `inv_ept_share` (My Little
+  Inverts); an aquatic signal is never a column of the land analysis table. `CASCADE_FEED_ATTRS_EXTRA`
+  reads `survey_month` from the plant and inverts feeds. Vegetation reads its feed and its stand
+  bundles (`CASCADE_FEED_AND_SITES`, snapshot kind `feed+sites`). `SOURCE_LOCK` has nine rows and
+  the workflows count nine. `regenerate-artifacts.yml` with `current` now takes its sibling list
+  from `workflow_guard.R approved-sources`, as `refresh-data.yml` does, because `source-lock` refuses
+  a committed family that records seven products; `pinned` is unchanged.
+- **Changed: the bundle.** Schema `2026-12-daymet-stated-links-feeds-v10`; priors version 2026-12-3.
+  New parts `link_thin_pairs` (78 thin year-pairs), `aquatic_long` (1,249 rows), `aquatic_cards` (136)
+  and `aquatic_links`; `suite_links` gains `p_adj_also_counts` and `cards` gains `note_line`;
+  `meta$survey_months`, `meta$climate_aquatic_md5` and `meta$n_aquatic_sites`.
+- **Changed: the method.** The site's survey month chooses the plant season and settles rule (d);
+  `CASCADE_RESPONSE_HOLDS` is removed and the test checks it is gone. At a late survey the season that
+  ended before it is counted in the lead's corrected p and dropped from `suite_links` and the pairs
+  (never listed, never tiered). The layer caps a low-confidence lead at suggestive. Tree growth is
+  `not_tested`: stated driver and years, no r, no vote, outside every count.
+- **Changed: pages.** An eighth measure, tree growth, with its own empty state (glyph ○, its colour,
+  "Five different kinds of empty cell" in the legend); thin years hollow on the scatter with their own
+  pin cards and in the year picker; the Hurricane Maria line on the card, in the measures table and in
+  the grid tooltip; "Each site on its own" with the tally and the three sentences beside it in the
+  network panel and in the suite-table download header; the aquatic card on All sites (picker, setting line, pixel
+  caveat, four cards, "by water year" or "by year"); About rewritten for nine products; footer DPIDs.
+  No chart reads `session$clientData$output_<id>_width` raw, so the steadied `chart_width()` pattern
+  was not needed.
+- **Measured** (scratch build on this Mac: arm64, R 4.5.2, 2026-12-06 06:21 UTC; siblings at their
+  watched-branch heads, rechecked with `git ls-remote` just before: mammal `8ae6355`, plant `b505b80`,
+  veg `9d025b8`, bird `a80ffff`, phe `c57ad2a`, mosq `d0a9b40`, beetle `7bacf9d`, water `a6429c7`,
+  inv `835aa77`). Results over the site-by-measure cells, `master`'s family against this build:
+
+| Result | Before (322) | After (368) | Why |
+| --- | --- | --- | --- |
+| Supported | 2 | 0 | CPER mosquitoes (+0.75 over 10) and STER small mammals (+0.84 over 10) are low confidence: capped |
+| Suggestive | 18 | 22 | the two capped leads; SRER plant species (monsoon lead, +0.78 over 8, p = 0.019, 0.036 corrected) and JORN plant species (winter lead, +0.74 over 9, p = 0.028), no longer held |
+| No clear link | 84 | 85 | JORN introduced cover (r = -0.01), no longer held |
+| Too few years | 14 | 14 | |
+| Not ready | 6 | 2 | four monsoon-desert plant holds lifted; two beetle rows stay |
+| Not measured | 5 | 5 | |
+| Not tested | 0 | 14 | tree growth where a driver is stated |
+| None stated | 193 | 226 | tree growth at 32 sites; SRER introduced cover (waits for a spring survey) |
+
+  - Second rows 15 to 13: the two held monsoon rows on SRER and JORN plant species are gone.
+  - Count across sites: green-up 22 of 24 (p = 301/2^24, holds) does not move. Named by site: plant
+    species at JORN (new, suggestive) and introduced cover at MOAB and ONAQ (unchanged); the named
+    small-mammal and mosquito links at JORN and SRER dissolve because version 2026-12-3 states them
+    with low confidence. Low confidence: small mammals 10 of 12 to 12 of 14, plant species 6 of 10 to
+    9 of 13, mosquito rain 24 of 32 to 26 of 34, introduced cover at JORN 0 of 1 (held before). The
+    pooled `not_ready` plant row (MOAB, ONAQ) is gone. Table edits that moved classes: SRER and JORN
+    small mammals and mosquitoes, MOAB and ONAQ plant species, moderate to low.
+  - Tally: 107 leads with six or more year-pairs, 0 supported, 22 suggestive, 85 no clear link, 0
+    opposite. All 16 leads with ten or more year-pairs are low confidence, so the supported
+    expectation has no base (k10 = 0); the two sentences beside the tally are under "Lead's
+    decisions" below.
+  - Aquatic: 136 cards at 34 sites, 38 with a number; suggestive / no clear / too few / none:
+    conductance 3/18/1/12, DOC 1/8/1/24, collection density 1/3/1/29, EPT share 0/4/1/29. A rebuild
+    with the layer call each app makes matches every card (0 mismatches).
+  - Tree growth: 136 site-years at 26 sites, 68 more thin.
+  - Coverage gate dry run (`check_coverage_regression.R`, `master`'s family as baseline): PASS, every
+    signal unchanged; data identity changed for plant (the survey month) and veg (the feed).
+  - Compatibility audit (`audit_suite_compatibility.R`, each of the nine products against the
+    scratch family, repos named by slug): exit 0 for all nine. Every pin is now read from the bundle
+    (water and inverts read `UNMEASURED` before `driver_name_map` named them), and none equals the
+    October audited data commit, so every row stays `byte_stale` in substance. Inverts' consumed-tree
+    check reads TRUE only because the audit still compares `data/sites`, which the Atlas no longer
+    reads for inverts (the audit's `consumed_paths` predate the feeds).
+  - The kept winter row at SRER plant species: its own read is in the climate layer's notes
+    (section 0.10), and by the lead's decision it is counted in the lead's corrected p and never
+    listed or tiered. This build matches: no `suite_links` row, no pairs, `p_adj_also_counts` =
+    `precip_winter` on the lead, and the card prints only the lead and the corrected p.
+- **Pages, measured** (Playwright 1.62.1 Chromium at 1440 and 390 px, the scratch app on port 7417; 28
+  screenshots in `shots/drivers-v3/atlas/` of the polish workspace): no console or page error, no
+  0-width widget, no sideways page scroll at either width; the every-site grid fits its eight columns
+  at 375 px. The lines read at each stop are in the session report.
+- **Test process** (`final_check.sh` in the session scratch; every `ci.yml` first-step command in the
+  scratch stage with `CASCADE_ROOT` empty, then the sibling-backed contracts): parse and boot,
+  `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+  `test_helpers.R` (205 pass, 1 skip without siblings), `climate_ci_check`, `test_suite_synthesis.R`
+  (with the nine pins written into the stage's ledger copy only), `test_manifest_compare.R`,
+  `test_coverage_regression.R`, the source lock (9 lines), `test_climate.R` (110 pass, 4 skip in an
+  app copy), the gate dry run; with siblings `test_helpers.R` (270 pass, 1 skip),
+  `test_boot_integrity.R` and `smoke_app.R` (598 annual rows, 381 stated links at 46 sites, 95 table
+  rows): all rc 0. `verify_manifest.R` rc 1 on this Mac (local package versions, as on `master`).
+  `rebuild_all.R` in a copy of the worktree: stages 1 to 4 pass, stage 5 stops at "RemotePkgPlatform
+  is invalid or untrusted: R6", as before on this Mac.
+- **Learned.**
+  - A head that adds an approved sibling cannot be rebuilt `pinned`: the source lock reads the
+    committed family's seven products. `current` from the approved origins is the way through, and
+    the branch's `ci.yml` stays red at the source-lock count until the family is promoted.
+  - A feed attribute added to lift a hold at two sites settles rule (d) at every site: the survey
+    month turned the same-year plant-species rule true at JORN, MOAB, ONAQ, SOAP and TEAK and made
+    JORN a new link named by site. Diff the eligibility columns over all sites, not only the held ones.
+  - Under version 2026-12-3 the supported tier is empty by construction for this snapshot: every lead
+    with ten or more year-pairs is low confidence. A tally of "0 supported" reads as "no weather
+    signal" unless the page says why, so the second sentence beside the tally says it, counted from
+    the bundle, and changes when the bundle stops bearing it out.
+  - A card line written for the count across sites ("not counted in any tested verdict") was wrong on
+    the per-site card once a per-site tally existed. When a new count is added, reread every sentence
+    that says what a row is or is not counted in.
+  - A Playwright element screenshot taller than the viewport drew the off-screen skip link over the
+    aquatic picker; the live viewport did not. Read the live rect before filing an overlap.
+- **Evidence invalidated.** Phase B's tier counts, named links and low-confidence counts (entry
+  below) are superseded by the tables above; the README screenshots still show the 2026-12-1 state
+  (SRER plant species "not ready") and must be retaken from the promoted family.
+- **Artifacts.** None committed. The five-file family on this branch is `master`'s; the manifest
+  checksums of `global.R`, `server.R`, `ui.R`, `www/cascade.css` and `R/cascade_helpers.R` are stale
+  until CI regenerates them, so the boot integrity check and `ci.yml` fail at this head by design.
+  Observed on PR #89 (run 47618004929, head `209a1ed`): `rebuild-contracts` failed at its first step
+  on "Runtime deploy integrity check failed: checksum mismatch for global.R, ui.R, server.R,
+  R/cascade_helpers.R, www/cascade.css."; `phenology-v2-seal2-legacy-parity` was skipped (it needs
+  `rebuild-contracts`); Discharge F0 synthetic, F0 Inverts authority, F1 offline, Seal-1 synthetic
+  and Seal-2 acquire legacy passed. The Inverts authority job reads a fixed Inverts commit through
+  its own sparse surface, so the nine-row `SOURCE_LOCK` does not reach it.
+- **Lead's decisions (2026-12-05, on PR #89).** Accepted as built: rule (d) by each site's survey
+  month at every site; `regenerate-artifacts.yml` `current` reading `workflow_guard.R
+  approved-sources`; the kept winter row counted only in the lead's corrected p; the Maria line on
+  land cards only; aquatic years unclipped; `meta$survey_months` in the bundle; the card line for a
+  low-confidence lead without a result (below). Later, not in this
+  pull request: the phenology and beetle feed switch with the stale beetle "waits for" text; tree
+  growth and the aquatic signals in the coverage gate with its results-changed section (phase C);
+  aquatic site names; the README screenshots (after promotion). Changed now, on this branch:
+  - The low-confidence card line said "Stated with low confidence, so it is not counted in any
+    tested verdict.", which the tally contradicts. A card with a result now reads "Stated with low
+    confidence: it is tested at this site and counted in the All sites tally, but it can never read
+    supported."; one without a result (too few years, not ready, not measured) reads "Stated with
+    low confidence, so it can never read supported." The network block is now "Stated with low
+    confidence, not tested across sites" ("A count of sites only, with no sign test across sites.
+    Each site's own test still counts in the tally below."); the About gloss for supported names the
+    confidence condition; the About bullet, the pooled download header, README and METHODS agree.
+  - The chance line is two sentences, both counted by `cascade_tier_tally()`: "By chance alone, with
+    no link at any site, about 3 of these 107 would read suggestive and about 3 opposite." and "None
+    can read supported: that needs ten or more year-pairs and an expectation stated with moderate or
+    strong confidence, and all 16 of these with ten or more year-pairs were stated with low
+    confidence." The second becomes a count of the leads that qualify, with the chance count for
+    them, once any record of ten or more is stated with moderate or strong confidence, and "None can
+    read supported yet" when no record is that long. Hand fixtures test every branch and the
+    rounding; a recount from the grid tests the bundle's sentence; the smoke test reads both on the
+    page and in the suite-table download header, and fails on "tested verdict" anywhere on the page.
+  - Between those two, the lead asked for the tally split by stated confidence, each group beside
+    what chance alone gives it with the same 2.5% and rounding: "Of the 27 stated with moderate or
+    strong confidence, 8 read suggestive, where fewer than one would by chance; of the 80 stated with
+    low confidence, 14 do, where about 2 would." The lead's example read "about 1" for the first
+    group; 0.025 x 27 = 0.675, which the first sentence's rule prints as "fewer than one", and the
+    rule was kept. A group with no lead drops its half (a low group alone reads "Of the 40 stated
+    with low confidence, 3 read suggestive, where about 1 would by chance."). Hand fixtures cover the
+    snapshot's shape, each group alone, singular verbs and the empty tally; a recount from the grid
+    tests the bundle's sentence; the smoke test reads the three sentences in order on the page.
+- **Failure and cleanup.** The scratch app on port 7417 was stopped. Scratch builds ran outside the
+  worktree; nothing was promoted.
+- **Residual risk.**
+  - Rule (d) now uses each site's survey month for both plant measures at every site; at SRER the
+    monsoon window ends after the August survey, so SRER plant species counts at low confidence even
+    though its window does not end first (low-confidence counts never applied rule (d)).
+  - The coverage gate does not watch tree growth or the aquatic signals, and its "results changed"
+    section still prints nothing (phase C).
+  - Ground beetles and phenology still read their site bundles though both apps now publish feeds;
+    the beetle card still says it waits for the Ground Beetle explorer's yearly number.
+  - The bundle holds no aquatic site names, so the aquatic picker labels by code and water body.
+  - Breeding Birds serves layer 2026-12-1; its feed is unchanged, so no Atlas number depends on it.
+  - `scripts/test_suite_synthesis.R` expects nine `byte_stale` rows and the nine new pins, so it fails
+    at this head until the lead records them, and it encodes that judgement: if another `pin_state`
+    is recorded, its expected counts change with it.
+- **Next action.** Once the seven app pull requests now in flight (ready-signal fixes, no feed
+  change) have merged, so the pins are taken once, the lead dispatches `regenerate-artifacts.yml` on
+  `drivers/2026-12-3` with `siblings: current`; then the receipt is checked, the five files of
+  `cascade-regenerated-current-<sha>` are promoted by a reviewed commit on the branch (explicit
+  paths), the nine pins are recorded in `docs/driver-v2-compatibility.csv` (`current_driver_pin` as
+  full SHAs from the promoted `meta$source_products`; all nine `pin_state` `byte_stale`, water and
+  inverts from `not_ingested`), CI runs, the README screenshots are retaken, and a person merges;
+  the merge to `master` is the deploy. The regenerated family will carry the sibling heads current
+  at dispatch, not the commits measured above, and its own report says what moved.
 
 ## 2026-12-05 [Claude]: Atlas rework, phase B: the yearly numbers of four products come from the apps' own feeds (branch `effort/2026-12`)
 

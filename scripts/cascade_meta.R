@@ -67,7 +67,8 @@ SOURCE_LOCAL_BUILD_INPUT_PATHS <- c(
   "scripts/build_cascade.R", "scripts/generation_guard.R",
   "scripts/source_snapshot.R", "R/cascade_helpers.R",
   "R/site_metadata.R", "R/source_adapters.R",
-  "R/climate.R", "data/climate.rds", "data/driver_priors.csv")
+  "R/climate.R", "data/climate.rds", "data/climate_aquatic.rds",
+  "data/driver_priors.csv")
 source_local_build_inputs <- cascade$meta$local_build_inputs
 if (!is.data.frame(source_local_build_inputs) ||
     !identical(names(source_local_build_inputs), c("relative_path", "md5")) ||

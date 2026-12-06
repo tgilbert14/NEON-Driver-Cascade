@@ -93,8 +93,8 @@ main <- function() {
     optional_top <- c("global.R", "ui.R", "server.R", ".gitattributes",
                       ".Rprofile", "renv.lock")
     top <- optional_top[file.exists(file.path(ROOT, optional_top))]
-    # The two climate build inputs are part of the snapshot: they are read by the
-    # build and must not change while it runs.
+    # The climate layer's data files are part of the snapshot: they are read by
+    # the build and the climate tests and must not change while it runs.
     top <- c(top, CLIMATE_INPUTS)
     paths <- sort(unique(gsub("\\\\", "/", c(nested, top))), method = "radix")
     absolute <- file.path(ROOT, paths)
@@ -132,10 +132,11 @@ main <- function() {
     invisible(TRUE)
   }
 
-  CLIMATE_INPUTS <- c("data/climate.rds", "data/driver_priors.csv")
+  CLIMATE_INPUTS <- c("data/climate.rds", "data/climate_aquatic.rds",
+                      "data/aquatic_settings.csv", "data/driver_priors.csv")
   if (any(!file.exists(file.path(ROOT, CLIMATE_INPUTS))))
-    stop("the climate build inputs data/climate.rds and data/driver_priors.csv are required",
-         call. = FALSE)
+    stop(sprintf("the climate build inputs are required: %s",
+                 paste(CLIMATE_INPUTS, collapse = ", ")), call. = FALSE)
   code_paths <- code_surface()
   code_snapshot <- stats::setNames(
     lapply(file.path(ROOT, code_paths), read_raw_file), code_paths)
@@ -216,7 +217,7 @@ main <- function() {
   }
 
   for (path in names(code_snapshot)) write_snapshot_file(path, code_snapshot[[path]])
-  # The staged data directory holds only the two climate inputs before stage 1;
+  # The staged data directory holds only the climate inputs before stage 1;
   # every artifact in it is generated here.
   staged_data <- sort(list.files(file.path(stage_root, "data"), all.files = TRUE, no.. = TRUE))
   if (!identical(staged_data, sort(basename(CLIMATE_INPUTS))))
@@ -239,7 +240,7 @@ main <- function() {
     invisible(TRUE)
   }
 
-  # Stage 1 publishes this exact marker only after all seven recorded Git trees
+  # Stage 1 publishes this exact marker only after all nine recorded Git trees
   # have been safely extracted and byte-verified. Later raw-source oracles must
   # read that same immutable tree, never the live worktrees checked before build.
   activate_source_snapshot <- function() {
@@ -265,7 +266,8 @@ main <- function() {
       "App-NEON-Small-Mammal-Tracker", "NEON-Plant-Diversity",
       "NEON-Veg-Structure", "NEON-Breeding-Birds",
       "NEON-Plant-Phenology", "NEON-Mosquito-Pulse",
-      "NEON-Ground-Beetle-Tracker")
+      "NEON-Ground-Beetle-Tracker", "NEON-WaterChemistry-Analyte-Viewer-App",
+      "NEON-My-Little-Inverts")
     repo_paths <- file.path(snapshot_root, repos)
     repo_info <- file.info(repo_paths)
     repo_links <- Sys.readlink(repo_paths)

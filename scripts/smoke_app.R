@@ -128,7 +128,9 @@ runtime_text_probe <- list(
   signals = SIGNALS$label,
   units = SIGNALS$unit,
   measures = CASCADE_RESPONSES$measure,
-  cards = c(CARDS$setting_line, CARDS$driver_line, CARDS$caveat_line, CARDS$confidence_line),
+  cards = c(CARDS$setting_line, CARDS$driver_line, CARDS$caveat_line, CARDS$confidence_line, CARDS$note_line),
+  aquatic = c(AQUATIC_CARDS$setting_line, AQUATIC_CARDS$driver_line, AQUATIC_CARDS$caveat_line,
+              AQUATIC_CARDS$note_line, AQUATIC_CARDS$pixel_caveat, names(aquatic_site_choices())),
   bio = site_bio("BLAN"),
   site_choices = names(unlist(cascade_site_choices())),
   qc = unlist(lapply(ALL_SITES, function(site) vapply(
@@ -179,6 +181,47 @@ if (length(footer_links) != 10L ||
        call. = FALSE)
 cat("[PASS] footer suite row renders ten registry links\n")
 
+# Data-through wording, on hand-written rows with the sentences written out: a land
+# line gives the span and each release once; the aquatic line names each product
+# with its own date and release, and the provisional date apart from the release.
+dt_fx <- data.frame(
+  product = c("mammal", "phe", "beetle", "water", "inv", "veg", "plant", "mosq"),
+  label = c("Small mammals", "Plant phenology", "Ground beetles", "Water chemistry",
+            "Aquatic invertebrates", "Vegetation structure", "Plant diversity", "Mosquitoes"),
+  dpid = NA_character_,
+  release = c("RELEASE-2026", "unrecorded", "unrecorded", "RELEASE-2026", "RELEASE-2026",
+              "RELEASE-2026; unrecorded", "RELEASE-2026", "RELEASE-2026"),
+  data_through = c("2024-11", "2024-12", "2023-12", "2026-11", "2024-11", "2024-12", "2024", "2025-03"),
+  provisional_from = c(NA, NA, NA, "2025-01-06", NA, NA, NA, "2025-01"),
+  doi = c(NA, NA, NA, NA, NA, "10.48443/pypa-qf12", NA, NA),
+  stringsAsFactors = FALSE)
+dt_want <- list(
+  land = "Data through Dec 2023 to Dec 2024, depending on the product (NEON RELEASE-2026; release not recorded in the site bundles the Atlas reads for plant phenology and ground beetles).",
+  aquatic = "Data through Nov 2026 for water chemistry (NEON RELEASE-2026, with provisional data from 2025-01-06) and Nov 2024 for aquatic invertebrates (NEON RELEASE-2026).",
+  aquatic_one = "Data through Nov 2024 for aquatic invertebrates (NEON RELEASE-2026).",
+  one = "Data through Nov 2024 (NEON RELEASE-2026).",
+  tie = "Data through Dec 2024 (NEON RELEASE-2026).",
+  mixed = "Data through Nov 2024 to Mar 2025, depending on the product (NEON RELEASE-2026; release not recorded in some site bundles the Atlas reads for vegetation structure; provisional data from Jan 2025 for mosquitoes).",
+  water = "NEON RELEASE-2026, with provisional data from 2025-01-06",
+  veg = "data through Dec 2024 (NEON RELEASE-2026 where a site bundle records one, doi:10.48443/pypa-qf12)")
+dt_tie <- dt_fx[c(7, 6), ]          # a bare year first, then a month that ends the same
+dt_tie$release <- "RELEASE-2026"
+dt_got <- list(
+  land = data_through_sentence(dt_fx[1:3, ]),
+  aquatic = data_through_sentence(dt_fx[4:5, ], by_product = TRUE),
+  aquatic_one = data_through_sentence(dt_fx[5, ], by_product = TRUE),
+  one = data_through_sentence(dt_fx[1, ]),
+  tie = data_through_sentence(dt_tie),
+  mixed = data_through_sentence(dt_fx[c(1, 6, 8), ]),
+  water = release_words(dt_fx[4, ]),
+  veg = release_text(dt_fx[6, ]))
+dt_bad <- names(dt_want)[!vapply(names(dt_want), function(k) identical(dt_got[[k]], dt_want[[k]]), logical(1))]
+if (length(dt_bad))
+  stop(sprintf("data-through wording drifted: %s", paste(sprintf("%s reads \"%s\"", dt_bad,
+       vapply(dt_bad, function(k) paste(dt_got[[k]], collapse = " | "), character(1))), collapse = "; ")),
+       call. = FALSE)
+cat(sprintf("[PASS] data-through wording: %d hand-written sentences\n", length(dt_want)))
+
 wood_meta <- SITE_META[SITE_META[["site"]] == "WOOD", , drop = FALSE]
 if (nrow(wood_meta) != 1L ||
     !identical(as.character(wood_meta[["veg_design_status"]][1]),
@@ -205,7 +248,7 @@ shiny::testServer(server, {
   representative <- c(
     "heroStats", "siteBio", "siteSummary", "signalTable", "measuresTable",
     "ladderPlot", "ladderLines", "linkCard", "linkScatterHeader", "linkScatter",
-    "linkContext", "linkNotes", "networkPanel", "scoreboard", "qcFlags",
+    "linkContext", "linkNotes", "networkPanel", "scoreboard", "aquaticPanel", "qcFlags",
     "aboutPanel")
   runtime_warnings <- character()
   materialized <- withCallingHandlers(
@@ -313,22 +356,28 @@ shiny::testServer(server, {
          call. = FALSE)
   cat("[PASS] HARV small mammals state that no weather driver is expected, in the row and on the card\n")
 
-  # Santa Rita plants: the monsoon-desert plant rows are held as not ready, with the reason
-  # (the feed does not yet say which month its one survey bout falls in) in the row and on the
-  # card, and no number printed. The same row at a grassland site is tested and not held.
+  # Monsoon-desert plants follow each site's survey month, which the Plant Diversity
+  # feed now states (the hold is lifted). Santa Rita surveys in August: species per m2
+  # leads with the same year's summer monsoon rain, the card says so, and the winter
+  # rain stays only in the lead's corrected p, never listed as a result. The Jornada
+  # surveys in April: the winter rain before it leads. No plant row is held anywhere.
   go("SRER", "plant_richness_m2")
-  plant_row <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
   plant_card <- text_of(output[["linkCard"]])
-  if (!grepl("survey month", plant_row, fixed = TRUE) || !grepl("survey month", plant_card, fixed = TRUE) ||
-      shows_number(plant_row) || shows_number(plant_card) ||
-      !identical(lead_of("SRER", "plant_richness_m2")$tier, "not_ready"))
-    stop("SRER plant species are not held as not ready with the survey-month reason", call. = FALSE)
-  go("KONZ", "plant_richness_m2")
-  konz_plants <- measure_row(html_of(output[["measuresTable"]]), "plant_richness_m2")
-  if (grepl("survey month", konz_plants, fixed = TRUE) ||
-      identical(lead_of("KONZ", "plant_richness_m2")$tier, "not_ready"))
-    stop("KONZ plant species are held as not ready, but only the monsoon desert is held", call. = FALSE)
-  cat("[PASS] SRER plant species are held as not ready with the survey-month reason; KONZ plants are not held\n")
+  srer_plant <- SUITE_LINKS[SUITE_LINKS$site == "SRER" & SUITE_LINKS$response == "plant_richness_m2", , drop = FALSE]
+  if (!identical(lead_of("SRER", "plant_richness_m2")$driver, "precip_monsoon") ||
+      !grepl("usually in August", plant_card, fixed = TRUE) ||
+      any(srer_plant$driver == "precip_winter") ||
+      !identical(lead_of("SRER", "plant_richness_m2")$p_adj_also_counts, "precip_winter") ||
+      grepl("October to March", text_of(output[["linkDrivers"]]), fixed = TRUE))
+    stop("SRER plant species do not follow the August survey, or list the kept winter row as a result", call. = FALSE)
+  go("JORN", "plant_richness_m2")
+  jorn_card <- text_of(output[["linkCard"]])
+  if (!identical(lead_of("JORN", "plant_richness_m2")$driver, "precip_winter") ||
+      !grepl("usually in April", jorn_card, fixed = TRUE))
+    stop("JORN plant species do not follow the April survey", call. = FALSE)
+  if (any(SUITE_LINKS$response %in% c("plant_richness_m2", "plant_intro_pct") & SUITE_LINKS$tier == "not_ready"))
+    stop("a plant row is still held as not ready", call. = FALSE)
+  cat("[PASS] SRER plants follow the August survey (monsoon leads, the winter row only in the corrected p); JORN the April survey; no plant row is held\n")
 
   # Every site and measure: a correlation or a p is on the page only where the
   # main driver has six or more year-pairs, and nothing says drives, causes or explains.
@@ -380,23 +429,26 @@ shiny::testServer(server, {
               few$site[1L], few$response[1L], few$n[1L]))
 
   # The network view. Only a tested link prints a p, with its family size. Rows
-  # stated with low confidence are counted and carry no p anywhere on the page.
+  # stated with low confidence are counted across sites with no sign test and
+  # carry no p anywhere on the page; each site's own test still counts in the
+  # per-site tally, and the block says so rather than that they enter no verdict.
   net_html <- html_of(output[["networkPanel"]])
   net_parts <- strsplit(net_html, '<div class="net-block">', fixed = TRUE)[[1]]
   net_head <- gsub("<[^>]+>", " ", net_parts[1L])
   net_blocks <- gsub("<[^>]+>", " ", net_parts[-1L])
-  low_block <- net_blocks[grepl("Stated with low confidence, not tested", net_blocks, fixed = TRUE)]
+  low_head <- "Stated with low confidence, not tested across sites"
+  low_block <- net_blocks[grepl(low_head, net_blocks, fixed = TRUE)]
   n_low <- sum(POOLED$class == "low_confidence")
   n_tested <- sum(POOLED$display == "tested")
   if (any(shows_number(net_blocks)) ||
       length(low_block) != as.integer(n_low > 0L) ||
-      (n_low > 0L && lengths(regmatches(net_parts[-1L][grepl("Stated with low confidence, not tested",
-                                                           net_blocks, fixed = TRUE)],
-                                        gregexpr("<li>", net_parts[-1L][grepl("Stated with low confidence, not tested",
-                                                                               net_blocks, fixed = TRUE)],
+      (n_low > 0L && lengths(regmatches(net_parts[-1L][grepl(low_head, net_blocks, fixed = TRUE)],
+                                        gregexpr("<li>", net_parts[-1L][grepl(low_head, net_blocks, fixed = TRUE)],
                                                  fixed = TRUE))) != n_low) ||
-      (n_low > 0L && !grepl("These rows enter no tested verdict", low_block, fixed = TRUE)))
-    stop("the network view prints a p for a link that is not tested, or drops a low-confidence row",
+      (n_low > 0L && (!grepl("A count of sites only, with no sign test across sites.", low_block, fixed = TRUE) ||
+                        !grepl("own test still counts in the tally below.", low_block, fixed = TRUE))) ||
+      grepl("tested verdict", gsub("<[^>]+>", " ", net_html), fixed = TRUE))
+    stop("the network view prints a p for a link that is not tested, drops a low-confidence row, or says a low-confidence row enters no verdict",
          call. = FALSE)
   if (n_tested > 0L &&
       (!shows_number(net_head) ||
@@ -409,7 +461,20 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] network view: %d tested with a p and the family size; %d low-confidence rows counted, no p\n",
               n_tested, n_low))
 
-  # The all-sites grid: four kinds of empty cell, and a cell's tooltip carries r
+  # Beside the network's per-site tally, three sentences in this order: how many
+  # would come out that way by chance, the same split by stated confidence, and
+  # how many could read supported or why none can.
+  tally_block <- net_blocks[grepl("Each site on its own", net_blocks, fixed = TRUE)]
+  if (length(tally_block) != 1L || !grepl(TIER_TALLY$tally, tally_block, fixed = TRUE) ||
+      !nzchar(TIER_TALLY$chance) || !nzchar(TIER_TALLY$split_line) || !nzchar(TIER_TALLY$supported_line) ||
+      !grepl("By chance alone", tally_block, fixed = TRUE) ||
+      !grepl(paste(TIER_TALLY$chance, TIER_TALLY$split_line, TIER_TALLY$supported_line), tally_block, fixed = TRUE))
+    stop("the network view lost the per-site tally or one of the three sentences beside it, or their order", call. = FALSE)
+  cat(sprintf("[PASS] network view: the tally (%d leads, %d suggestive) prints its three sentences beside it: %s %s %s\n",
+              TIER_TALLY$leads, TIER_TALLY$suggestive, TIER_TALLY$chance, TIER_TALLY$split_line,
+              TIER_TALLY$supported_line))
+
+  # The all-sites grid: five kinds of empty cell, and a cell's tooltip carries r
   # only where six or more year-pairs exist.
   board <- html_of(output[["scoreboard"]])
   board_cells <- regmatches(board, gregexpr('<td class="sb-cell[^>]*>', board))[[1]]
@@ -418,11 +483,132 @@ shiny::testServer(server, {
       !identical(sort(unname(table(board_states)[result_states[result_states %in% board_states]])),
                  sort(unname(table(SITE_GRID$state)[result_states[result_states %in% board_states]]))) ||
       any(shows_number(board_cells) != (board_states %in% result_states)) ||
-      !grepl("Four different kinds of empty cell", board, fixed = TRUE) ||
+      !grepl("Five different kinds of empty cell", board, fixed = TRUE) ||
       !grepl("never sorted or coloured by it", board, fixed = TRUE) || causal_word(gsub("<[^>]+>", " ", board)))
     stop("the all-sites grid shows r in a cell without six year-pairs, or lost its legend", call. = FALSE)
   cat(sprintf("[PASS] all-sites grid: %d cells, r in the tooltip of %d\n", length(board_cells),
               sum(board_states %in% result_states)))
+
+  # Puerto Rico: wherever a GUAN or LAJA link with a 2017 weather year is shown, one
+  # line says the weather record there does not hold Hurricane Maria: on the card,
+  # under the site's table and in the grid cell's tooltip.
+  pr <- CARDS[grepl(CASCADE_MARIA_LINE, CARDS$note_line, fixed = TRUE), c("site", "response"), drop = FALSE]
+  if (!nrow(pr) || !all(pr$site %in% c("GUAN", "LAJA")))
+    stop("no Puerto Rico card carries the Hurricane Maria line, or a card elsewhere does", call. = FALSE)
+  for (i in seq_len(nrow(pr))) {
+    go(pr$site[i], pr$response[i])
+    pr_cell <- board_cells[grepl(sprintf('data-shiny-value="%s|%s"', pr$site[i], pr$response[i]), board_cells, fixed = TRUE)]
+    if (!grepl(CASCADE_MARIA_LINE, text_of(output[["linkCard"]]), fixed = TRUE) ||
+        lengths(regmatches(text_of(output[["measuresTable"]]),
+                           gregexpr(CASCADE_MARIA_LINE, text_of(output[["measuresTable"]]), fixed = TRUE))) != 1L ||
+        length(pr_cell) != 1L || !grepl(CASCADE_MARIA_LINE, pr_cell, fixed = TRUE))
+      stop(sprintf("%s %s: the card, the table or the grid cell omits the Hurricane Maria line", pr$site[i], pr$response[i]),
+           call. = FALSE)
+  }
+  cat(sprintf("[PASS] Hurricane Maria line on the card, under the table and in the grid cell: %s\n",
+              paste(pr$site, pr$response, collapse = ", ")))
+
+  # The aquatic context: the desert stream opens it, and every aquatic site renders
+  # one card per aquatic measure, water chemistry by water year, a number only with
+  # six or more years, never a land site and never a count across sites.
+  aq_open <- html_of(output[["aquaticPanel"]])
+  if (!grepl(sprintf("%s · ", AQUATIC_DEFAULT_SITE), aq_open, fixed = TRUE) || !identical(AQUATIC_DEFAULT_SITE, "SYCA"))
+    stop("the aquatic context does not open at Sycamore Creek (SYCA)", call. = FALSE)
+  aq_read <- 0L; aq_number <- 0L; aq_lines <- 0L
+  for (s in AQUATIC_SITE_TABLE$site) {
+    session$setInputs(aqSite = s)
+    session$flushReact()
+    h <- html_of(output[["aquaticPanel"]])
+    parts <- strsplit(h, '<div class="aq-card aq-', fixed = TRUE)[[1]][-1L]
+    cd <- AQUATIC_CARDS[AQUATIC_CARDS$site == s, , drop = FALSE]
+    tiers <- sub('^([a-z_]+)".*$', "\\1", parts)
+    if (length(parts) != nrow(cd) || !setequal(tiers, as.character(cd$tier)) ||
+        causal_word(gsub("<[^>]+>", " ", h)) || length(intersect(regmatches(h, gregexpr("\\b[A-Z]{4}\\b", h))[[1]], setdiff(ALL_SITES, s))))
+      stop(sprintf("aquatic site %s: wrong cards, a causal word or a land site on the panel", s), call. = FALSE)
+    for (j in seq_along(parts)) {
+      txt <- gsub("\\s+", " ", gsub("<[^>]+>", " ", parts[j]))
+      has <- tiers[j] %in% result_states
+      if (!identical(shows_number(txt), has))
+        stop(sprintf("aquatic site %s (%s): the card %s", s, tiers[j],
+                     if (has) "omits its result" else "prints a correlation or p without six years"), call. = FALSE)
+      aq_read <- aq_read + 1L; aq_number <- aq_number + has
+    }
+    if (sum(grepl("by water year", parts, fixed = TRUE)) != sum(cd$response %in% c("swc_spc", "swc_doc")))
+      stop(sprintf("aquatic site %s: a water chemistry card is not labelled by water year", s), call. = FALSE)
+    aq_dt <- regmatches(h, gregexpr('(?s)<p class="data-through">.*?</p>', h, perl = TRUE))[[1]]
+    if (length(aq_dt) != as.integer(any(is.finite(cd$first_year))) || grepl("PROVISIONAL", h, fixed = TRUE) ||
+        (length(aq_dt) && grepl("small mammals|plant|birds|mosquitoes|beetles|vegetation", aq_dt, ignore.case = TRUE)))
+      stop(sprintf(paste0("aquatic site %s: %d data-through lines (one when a measure has a year on file), ",
+                          "the feed's compound release, or a land product on the line"), s, length(aq_dt)),
+           call. = FALSE)
+    aq_lines <- aq_lines + length(aq_dt)
+  }
+  cat(sprintf("[PASS] aquatic context: %d cards at %d sites, %d with a number, water chemistry by water year; %d data-through lines\n",
+              aq_read, nrow(AQUATIC_SITE_TABLE), aq_number, aq_lines))
+
+  # Data-through lines. Santa Rita's line covers the seven products measured at land
+  # sites and, at the reviewed sibling pins, reads Dec 2023 to Dec 2024: no aquatic
+  # product, no feed's compound release, provisional data only when a land product
+  # records a date, and each release tag once. Sycamore Creek's aquatic card names
+  # each product on file there with its feed's date and release, and the date its
+  # provisional data begin as its own part.
+  sp_now <- CASCADE$meta$source_products
+  land_sp <- sp_now[!sp_now$product %in% c("water", "inv"), , drop = FALSE]
+  go("SRER", "mammal_cpue")
+  srer_through <- trimws(text_of(output[["dataThrough"]]))
+  land_tags <- unique(unlist(regmatches(land_sp$release, gregexpr("RELEASE-[0-9]{4}", land_sp$release))))
+  tag_count <- vapply(land_tags, function(t)
+    lengths(regmatches(srer_through, gregexpr(t, srer_through, fixed = TRUE))), integer(1))
+  if (nrow(land_sp) != 7L ||
+      !grepl("Data through Dec 2023 to Dec 2024, depending on the product (", srer_through, fixed = TRUE) ||
+      grepl("PROVISIONAL", srer_through, fixed = TRUE) ||
+      grepl("provisional", srer_through, fixed = TRUE) != any(!is.na(land_sp$provisional_from)) ||
+      grepl("water chemistry|aquatic invertebrates", srer_through, ignore.case = TRUE) ||
+      !length(land_tags) || any(tag_count != 1L))
+    stop(sprintf(paste0("SRER's data-through line reads \"%s\". It must cover the seven land products only, read ",
+                        "Dec 2023 to Dec 2024 at the reviewed sibling pins (when a land product's data-through date ",
+                        "moves, update this expectation by commit), carry no compound release and state each release once"),
+                 srer_through), call. = FALSE)
+  session$setInputs(aqSite = "SYCA")
+  session$flushReact()
+  syca_html <- html_of(output[["aquaticPanel"]])
+  syca_line <- regmatches(syca_html, gregexpr('(?s)<p class="data-through">.*?</p>', syca_html, perl = TRUE))[[1]]
+  syca_text <- trimws(gsub("\\s+", " ", gsub("<[^>]+>", " ", paste(syca_line, collapse = " "))))
+  syca_cards <- AQUATIC_CARDS[AQUATIC_CARDS$site == "SYCA", , drop = FALSE]
+  syca_products <- unique(CASCADE_AQUATIC_RESPONSES$product[
+    CASCADE_AQUATIC_RESPONSES$response %in% syca_cards$response[is.finite(syca_cards$first_year)]])
+  aq_word <- c(water = "water chemistry", inv = "aquatic invertebrates")
+  syca_want <- vapply(syca_products, function(p) {
+    r <- sp_now[sp_now$product == p, , drop = FALSE]
+    sprintf("for %s (NEON %s%s)", aq_word[[p]], r$release,
+            if (is.na(r$provisional_from)) "" else sprintf(", with provisional data from %s", r$provisional_from))
+  }, character(1))
+  if (length(syca_line) != 1L || !"water" %in% syca_products ||
+      !all(vapply(syca_want, grepl, logical(1), x = syca_text, fixed = TRUE)) ||
+      grepl("PROVISIONAL", syca_text, fixed = TRUE))
+    stop(sprintf("SYCA's aquatic data-through line reads \"%s\"; it must name %s", syca_text,
+                 paste(syca_want, collapse = " and ")), call. = FALSE)
+  cat(sprintf("[PASS] data-through lines: SRER \"%s\" | SYCA \"%s\"\n", srer_through, syca_text))
+
+  # The release lines on About and in the site report read the same parts: About
+  # lists all nine products, none with the compound release; the PDF report of a land
+  # site names the seven land products only.
+  about_rel <- regmatches(about_html, gregexpr('(?s)<span class="src-release">.*?</span>', about_html, perl = TRUE))[[1]]
+  about_rel_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", about_rel))
+  water_sp <- sp_now[sp_now$product == "water", , drop = FALSE]
+  water_about <- sprintf("(NEON %s%s)", water_sp$release,
+                         if (is.na(water_sp$provisional_from)) "" else
+                           sprintf(", with provisional data from %s", water_sp$provisional_from))
+  pdf_text <- unlist(lapply(report_pdf_blocks("SRER"), function(b) if (is.list(b)) b$text))
+  pdf_rel <- pdf_text[grepl("^(Releases|Data): ", pdf_text)]
+  if (length(about_rel) != 9L || any(grepl("PROVISIONAL", about_rel_text, fixed = TRUE)) ||
+      !any(grepl(water_about, about_rel_text, fixed = TRUE)) ||
+      length(pdf_rel) != 2L || any(grepl("PROVISIONAL", pdf_rel, fixed = TRUE)) ||
+      any(grepl("water chemistry|aquatic invertebrates|DP1[.]20093|DP1[.]20120", pdf_rel, ignore.case = TRUE)) ||
+      lengths(regmatches(pdf_rel[1], gregexpr("data through ", pdf_rel[1], fixed = TRUE))) != 7L)
+    stop("About or the SRER site report prints a release line with the compound release or an aquatic product on a land site",
+         call. = FALSE)
+  cat("[PASS] About lists nine release lines; the SRER report names the seven land products only\n")
 
   # About: the retired number is named once, and the pre-season window is described.
   about_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", about_html))
@@ -431,9 +617,15 @@ shiny::testServer(server, {
     "The pre-season window ends in the month green-up usually falls at the site",
     "computed in the Atlas",
     "It cannot show that weather sets any of these numbers.",
-    "Rows stated with low confidence are shown as counts and are not tested.")
+    "Rows stated with low confidence are shown as counts, with no sign test across sites.",
+    "own test still counts in the All sites tally.",
+    "Only an expected main driver stated with moderate or strong confidence can reach it",
+    "A lead stated with low confidence can never read supported, though with six or more year-pairs it is tested and counted in the All sites tally like any other.",
+    "Tree growth is shown as context and not tested in this release.",
+    "the weather record at the Puerto Rico sites does not hold Hurricane Maria in September 2017",
+    "is a water-year number (October to September, named by the year it ends in)")
   about_missing <- about_required[!vapply(about_required, grepl, logical(1), x = about_text, fixed = TRUE)]
-  if (length(about_missing) || causal_word(about_text) ||
+  if (length(about_missing) || causal_word(about_text) || grepl("tested verdict", about_text, fixed = TRUE) ||
       lengths(regmatches(about_text, gregexpr("15 of 18", about_text, fixed = TRUE))) != 1L)
     stop(sprintf("About tab omitted or repeated required sentence(s): %s",
                  paste(about_missing, collapse = " | ")), call. = FALSE)
@@ -465,6 +657,9 @@ shiny::testServer(server, {
   if (!all(c("p_sign", "p_holm", "family_size", "p_exploratory", "went_without_2020",
              "voting_without_2020", "went_without_2020_2021") %in% names(pooled_export$table)) ||
       !any(grepl("EXPLORATORY ONLY", pooled_export$lines, fixed = TRUE)) ||
+      any(grepl("tested verdict", pooled_export$lines, fixed = TRUE)) ||
+      !any(exports$dlSuite$lines == sprintf("# %s", TIER_TALLY$tally)) ||
+      !any(exports$dlSuite$lines == sprintf("# %s", cascade_tally_chance_text(TIER_TALLY))) ||
       !all(c("site", "response", "role", "driver", "lag", "tier", "n", "r", "p", "p_adj", "lo", "hi",
              "r_detrended", "years") %in% names(exports$dlSuite$table)) ||
       any(c("from", "to", "biome", "biome_class") %in%
@@ -472,7 +667,7 @@ shiny::testServer(server, {
       (nrow(tested_export) > 0L && anyNA(tested_export$went_without_2020)) ||
       !all(vapply(exports[c("dlLinks", "dlSuite", "dlPooled", "dlPairs")], function(e)
         any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
-    stop("an export lost its stated-link columns, its exploratory label or its within-site note",
+    stop("an export lost its stated-link columns, its exploratory label, its tally sentences or its within-site note",
          call. = FALSE)
   report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
   if (!any(grepl("^# Climate setting: ", report_lines)) ||
