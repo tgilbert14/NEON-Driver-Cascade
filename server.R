@@ -497,8 +497,12 @@ server <- function(input, output, session) {
     })
     # One pin card per plotted point: the year, the value and its support, how
     # many of this site's stated links use that year of the signal, and the note
-    # the product app gives that year (the same line as the year detail).
+    # the product app gives that year (the same line as the year detail). Only
+    # years with a value: a thin year is blank here and gets its own card below,
+    # which must be the only card under its key, since the widget's JSON renames
+    # a second card under one key ("<key>.1") and the page never shows it.
     zs <- do.call(rbind, dl[present])
+    zs <- zs[is.finite(zs$raw), , drop = FALSE]
     lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
     lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
     cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
