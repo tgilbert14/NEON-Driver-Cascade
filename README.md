@@ -107,8 +107,8 @@ of site results, how many chance alone would give.
 ![The every-site table ordered by climate setting: cold desert and cold, snow-bound sites against eight measures, tree growth among them, with cells reading no clear link, suggestive, too few years or none stated](assets/highlight-every-site-grid.jpg)
 
 **Data checks you can open.** Flags for excluded green-up records, years far from a site's usual,
-stated drivers whose yearly number is not ready and other values worth a second look, each with its
-rows, a per-flag CSV and a full QC report.
+stated drivers with under six year-pairs and other values worth a second look, each with its rows, a
+per-flag CSV and a full QC report.
 
 **Exports with provenance.** Every CSV export carries the bundle's build stamp and the nine source
 commits in its header, so a number can be traced to the sibling data it came from.
