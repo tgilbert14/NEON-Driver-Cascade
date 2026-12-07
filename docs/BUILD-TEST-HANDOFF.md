@@ -18,8 +18,8 @@ the runner once the Ground Beetle fix for DSNY 2013 and OSBS 2013 is on that app
 for a second Ground Beetle PR (a note for NEON's 2023 plot cut). Updated about 16:50 MST: that PR
 merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 47714264505 on
 `4e34364`), and the runner's family is promoted as `2b9dabc` (the promotion block below). Updated
-about 17:40 MST: three additions the lead asked for before the `pinned` run (the block after the
-promotion), and one finding left for the lead.
+17:18 MST: three additions the lead asked for before the `pinned` run (the block after the
+promotion), and findings left for the lead.
 
 - **Commits.**
   - `cb40afe`: `scripts/check_coverage_regression.R`'s result section reads the Atlas's own tables. A
@@ -304,8 +304,8 @@ promotion), and one finding left for the lead.
     BOOT SMOKE PASSED: 598 annual rows, 381 stated links at 46 sites, 95 driver-table rows.") pass.
     `verify_manifest.R` refuses on this Mac ("runtime package version drift: bslib=0.12.0 (manifest
     0.11.0)", and four more), a property of this Mac's library; CI runs it on the snapshot.
-- **Three additions before the `pinned` run (the lead's message after the promotion, about 17:00
-  MST; commits `7872a24`, `8175a36`, `55fa348`).**
+- **Three additions before the `pinned` run (the lead's message after the promotion; commits
+  `7872a24`, `8175a36`, `55fa348`, pushed with this record at 17:18 MST).**
   - **`7872a24`: the year detail check takes two noted tested years for each product,** the first in
     site order and the newest, and prints each line it reads, so the runner's log shows the notes:
     Ground Beetles JORN 2018 "3 traps per plot from 2018" and SRER 2023 "6 plots per site from 2023";
@@ -396,7 +396,10 @@ promotion), and one finding left for the lead.
   so CI is expected green on the promoted head; its result is in the PR and the next record here. CI
   on `cef1755` (run 47717382265): success, all 7 jobs. From `55fa348` on, `server.R` and
   `www/cascade.css` differ from the manifest's checksums, so CI is red again at "Validate committed
-  snapshot" until the `pinned` run's `manifest.json` is promoted.
+  snapshot" until the `pinned` run's `manifest.json` is promoted. CI on `2776a4e` (run 47721489648):
+  `rebuild-contracts` red there ("Runtime deploy integrity check failed: checksum mismatch for
+  server.R, www/cascade.css."), the five other jobs green and the legacy parity job skipped, as on
+  the red runs before the promotion.
 - **Driver implication:** the beetle activity series now comes from the Ground Beetle app, and its two
   stated links move from not ready to no clear link. `vote_eligible` stays FALSE in the ledger.
 - **Residual risk:** the merged fix matches the simulation in every number, but the zero test, the
