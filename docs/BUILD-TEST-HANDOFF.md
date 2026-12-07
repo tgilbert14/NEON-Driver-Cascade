@@ -457,6 +457,14 @@ promotion), and findings left for the lead.
   `manifest.json` by explicit path, bring CI green and record both results here. A data file that
   differs in any value stops the promotion for the lead. The thin-card fix the lead took landed
   before that run (`6875cc0`), so the run is dispatched on the head that carries it.
+- **The `pinned` run (2026-12-06, done).** The lead dispatched run 47724036830 on `80e0738`: success.
+  It fetched the nine siblings at the commits the bundle records, printed `COVERAGE GATE: PASS` (every
+  product unchanged, no pairing or pooled result moved) and the runner's smoke read the same timeline
+  counts as here (1060 of 4566 cards, 282 thin years drawn). Artifact
+  `cascade-regenerated-pinned-80e07386…`: zip SHA-256 equal to the API digest, receipt OK for all
+  five files. The four data files reproduced byte for byte; `manifest.json` differed only in the
+  checksums of `server.R` and `www/cascade.css` and is promoted by explicit path as `e183b0a` (the
+  receipt reads OK in this tree, and a clean stage boots with it). CI on the head is in the PR.
 - **Next action (before the promotion, done):** wait for the lead's message naming the second Ground
   Beetle PR's merge commit; the lead then runs `gh workflow run regenerate-artifacts.yml --repo
   tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=current`. Then: receipt check,
