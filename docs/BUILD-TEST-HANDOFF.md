@@ -342,27 +342,43 @@ promotion), and findings left for the lead.
     words ("app: 2" and "plot-bouts" fall on two lines); every number stays whole. By keyboard: from the
     element before an open card, Tab reaches the card (role group, "Pinned card: 2023 · RMNP. Escape
     closes it.") and Tab again its close button; Escape closes it.
-  - **Found, not changed (the lead decides):**
-    1. A thin year's timeline card never reaches the page (the bullet above that lists the "Why thin"
-       row as printed assumed it did). The plotted cards are built for every year of a series, so a
-       thin year, blank in `annual`, gets a card with no value and then its thin card under the same
-       key; the widget's JSON renames the second `<key>.1`, and the browser opens the first: "Value: no
-       value; Against its average year: no value; Effort: not recorded; Year enters: No stated link
-       uses this year", no "Why thin" row, and a leader line with no anchor (two console errors,
-       `<line>` attribute `y1` and `<circle>` attribute `cy` "NaN"; the card sits outside its chart
-       box). Seen at ABBY 2016 ground beetles at all three widths; since `acdb839` (2026-12-05), so on
-       master too. The One link scatter is not affected: its tested and thin years never share a key.
-       Tried in a scratch stage only: one line after `zs` is built, `zs <- zs[is.finite(zs$raw), ,
-       drop = FALSE]`, gives the hollow point its thin card ("Why thin: 1,050 trap-nights, under half
-       this site's median year (2,590)"), inside its box, with no console error at the three widths;
-       the check tightened to require the "Why thin" row passes there (1,060 noted and 282 thin cards,
-       "APP BOOT SMOKE PASSED") and fails on this head ("ABBY plant_richness 2016: the card for a year
-       the app marks thin does not show its Why thin row with the note once").
-    2. No keyboard path opens a timeline card: nothing inside the chart takes focus, and the year
-       picker that pins cards serves One link only. The year detail on One link carries the same note
-       for a tested year.
-    3. Escape on a timeline card sends focus to the One link year picker, which is hidden on This site,
-       so focus falls to the page body.
+  - **Found after the additions: a thin year's timeline card never reached the page** (the bullet
+    above that lists the "Why thin" row as printed assumed it did). The plotted cards were built for
+    every year of a series, so a thin year, blank in `annual`, got a card with no value and then its
+    thin card under the same key; the widget's JSON renamed the second `<key>.1`, and the browser
+    opened the first: "Value: no value; Against its average year: no value; Effort: not recorded; Year
+    enters: No stated link uses this year", no "Why thin" row, and a leader line with no anchor (two
+    console errors, `<line>` attribute `y1` and `<circle>` attribute `cy` "NaN"; the card sat outside
+    its chart box). Seen at ABBY 2016 ground beetles at 1440, 375 and 320 px. The defect was on master,
+    since `acdb839` (2026-12-05). The One link scatter is not affected: its tested and thin years
+    never share a key.
+  - **`6875cc0` (the lead took the fix):** `output$ladderPlot` builds the plotted cards only for years
+    with a value (`zs <- zs[is.finite(zs$raw), , drop = FALSE]`), so each key holds one card. The
+    smoke check now fails on a renamed key, on a card with no value and on a thin-year card without
+    its "Why thin" row, and counts the thin-year cards against the thin years drawn (a value on a
+    series with three or more values, not all equal). On the fixed stage: "every timeline card at 46
+    sites sits under its own key with a value ... (1060 of 4566 cards); each of the 282 thin years
+    drawn has its own card with its Why thin row and no feed note line", 42 PASS lines, "APP BOOT
+    SMOKE PASSED". On `cad91a3`'s `server.R` it fails: "MOAB: the timeline holds card keys the browser
+    never looks up (plant_richness|2021.1, plant_intro_pct|2021.1, mosq_activity|2020.1): two cards
+    shared a key".
+    - **The three counts the lead asked for,** from every card at the 46 sites dumped from both
+      builds: no key carries a renamed suffix after the fix (282 did before). Thin-year cards with a
+      "Why thin" row: 282, equal to the thin years drawn. The 293 reported before counted the thin
+      years whose key held a no-value card: those 282, 5 thin years with no value and 6 thin years on
+      a series with no spread (introduced cover 0 in every year at BARR, HEAL and TOOL); the last 11
+      are not drawn, so no card is built for them now. Plotted cards: 4,284 before and after, the same keys and identical text; the 282
+      thin cards are identical in text to the renamed ones before. Totals: 6,587 before (4,284
+      plotted, 2,021 with no value, 282 thin under renamed keys), 4,566 after (4,284 plotted, 282
+      thin).
+    - **In Chromium on the fixed stage** (a click at 1440 px, a tap at 375 and 320 px): ABBY 2016
+      ground beetles and BART 2020 mosquitoes open their own thin cards inside the chart box, with the
+      value (30.7 beetles caught per 100 trap-nights; 5.7 per 24 trap-hours) and the "Why thin" row
+      ("1,050 trap-nights, under half this site's median year (2,590)"; "thin: 3 weeks sampled and
+      15.3 units of night effort, ..."); ABBY 2016 plant species does at 1440 px (6.5 species per 1 m²
+      quadrat, "5 plots surveyed, below this site's floor of 16.5 plots; bout 1."), and at 375 and
+      320 px the tap lands on the tree-growth thin point beside it, whose own thin card opens
+      correctly. No console error at any width; RMNP 2023 ground beetles still prints its note.
   - **Local checks on a stage of `55fa348`** (`CASCADE_ROOT` empty, manifest checksums rewritten in
     the stage only): setter priority ("setters ok: 14 observers in 10 R files"), parse and boot, `node
     --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
@@ -372,6 +388,9 @@ promotion), and findings left for the lead.
     lines, "APP BOOT SMOKE PASSED: 598 annual rows, 381 stated links at 46 sites, 95 driver-table
     rows.", about three minutes) pass, and `git diff --check` is clean. `verify_manifest.R` refuses on
     this Mac (package version drift, as before); CI runs it.
+  - **Local checks on a stage of `6875cc0`** (the same setup): the same commands pass, the source lock
+    is 9 lines, `smoke_app.R` prints 42 PASS lines and "APP BOOT SMOKE PASSED", and `verify_manifest.R`
+    refuses on this Mac on package version drift, as before.
 - **Local checks on `4c5c06e`** (`CASCADE_ROOT` empty), all PASS: `ci/setter-priority.R` ("setters ok:
   14 observers in 10 R files; each one that sets a value outputs read beside its trigger runs before
   them"), `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
@@ -399,7 +418,8 @@ promotion), and findings left for the lead.
   snapshot" until the `pinned` run's `manifest.json` is promoted. CI on `2776a4e` (run 47721489648):
   `rebuild-contracts` red there ("Runtime deploy integrity check failed: checksum mismatch for
   server.R, www/cascade.css."), the five other jobs green and the legacy parity job skipped, as on
-  the red runs before the promotion.
+  the red runs before the promotion. Run 47721761846 on `cad91a3`: the same. `6875cc0` changes
+  `server.R` again, so the head that carries it is red at the same step until the promotion.
 - **Driver implication:** the beetle activity series now comes from the Ground Beetle app, and its two
   stated links move from not ready to no clear link. `vote_eligible` stays FALSE in the ledger.
 - **Residual risk:** the merged fix matches the simulation in every number, but the zero test, the
@@ -418,9 +438,16 @@ promotion), and findings left for the lead.
   (the check's case choice); README line 110 still names a not-ready flag kind; the 2023 note shows in
   no pin card and no export; the hold stays on every other annual beetle series that includes 2023.
   After the three additions: the log shows SRER 2023 from the `pinned` run on, README line 110 names
-  no not-ready kind, and the note shows in the timeline pin card too; still open are the exports, the
-  hold on the other annual beetle series, a thin year's timeline card that never reaches the page and
-  the missing keyboard path to a timeline card (the findings above, for the lead).
+  no not-ready kind, and the note shows in the timeline pin card too; a thin year's timeline card
+  reaches the page since `6875cc0`; still open are the exports, the hold on the other annual beetle
+  series and the two timeline keyboard items below.
+- **Open items (not in this pull request):**
+  - Keyboard path into the timeline: no keyboard path opens a timeline card; inside the chart 0
+    elements take focus at 1440, 375 and 320 px, cards open only by click or tap, and an open card is
+    reached by Tab and closed by Escape.
+  - Where Escape sends focus: closing a timeline card with Escape moves focus to the One link year
+    picker (`#scatterYearPick`), hidden on This site, so it lands on the page body (measured at 1440,
+    375 and 320 px; the close button takes the same path in `removePin()`).
 - **Next action (after the promotion):** CI on the promoted head (done: success) and the three
   additions (done, `55fa348`); then the lead dispatches `gh workflow run regenerate-artifacts.yml
   --repo tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=pinned`. Its four data
@@ -428,8 +455,8 @@ promotion), and findings left for the lead.
   `data/neon-cascade-codebook.csv`) must equal the committed ones byte for byte, and only
   `manifest.json` may differ (the checksums of `server.R` and `www/cascade.css`). Promote
   `manifest.json` by explicit path, bring CI green and record both results here. A data file that
-  differs in any value stops the promotion for the lead. If the lead takes the thin-card fix, it lands
-  before that run.
+  differs in any value stops the promotion for the lead. The thin-card fix the lead took landed
+  before that run (`6875cc0`), so the run is dispatched on the head that carries it.
 - **Next action (before the promotion, done):** wait for the lead's message naming the second Ground
   Beetle PR's merge commit; the lead then runs `gh workflow run regenerate-artifacts.yml --repo
   tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=current`. Then: receipt check,
