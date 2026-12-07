@@ -17,7 +17,9 @@ the runner once the Ground Beetle fix for DSNY 2013 and OSBS 2013 is on that app
 15:30 MST: that fix merged as Ground Beetle `5a85175` (PR #41), and the lead holds the regeneration
 for a second Ground Beetle PR (a note for NEON's 2023 plot cut). Updated about 16:50 MST: that PR
 merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 47714264505 on
-`4e34364`), and the runner's family is promoted as `2b9dabc` (the promotion block below).
+`4e34364`), and the runner's family is promoted as `2b9dabc` (the promotion block below). Updated
+about 17:40 MST: three additions the lead asked for before the `pinned` run (the block after the
+promotion), and one finding left for the lead.
 
 - **Commits.**
   - `cb40afe`: `scripts/check_coverage_regression.R`'s result section reads the Atlas's own tables. A
@@ -55,6 +57,9 @@ merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 4
   - `2b9dabc`: the runner's five files from run 47714264505 and the ledger's two moved pins (parent
     `4e34364`). `7dc8aac`: the six README screenshots the family moved and two alt texts. `f35e6bb`:
     METHODS from the promoted family. Then this record and the learning loop.
+  - `7872a24`, `8175a36`, `55fa348` (the lead's message after the promotion): the note check's cases,
+    README line 110 and the timeline pin card's note (below). Then this record, the learning loop and
+    LESSONS.
 - **Lead's decisions (2026-12-06, on the PR):** the ledger counts stay and only `next_action` moves;
   DEPLOY is fine; the promotion list stands; the About sentence is fixed here (above); no zero test
   beyond beetles. NEON's 2023 cut is resolved at promotion: rerun JORN and SRER with 2023 left out,
@@ -299,6 +304,74 @@ merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 4
     BOOT SMOKE PASSED: 598 annual rows, 381 stated links at 46 sites, 95 driver-table rows.") pass.
     `verify_manifest.R` refuses on this Mac ("runtime package version drift: bslib=0.12.0 (manifest
     0.11.0)", and four more), a property of this Mac's library; CI runs it on the snapshot.
+- **Three additions before the `pinned` run (the lead's message after the promotion, about 17:00
+  MST; commits `7872a24`, `8175a36`, `55fa348`).**
+  - **`7872a24`: the year detail check takes two noted tested years for each product,** the first in
+    site order and the newest, and prints each line it reads, so the runner's log shows the notes:
+    Ground Beetles JORN 2018 "3 traps per plot from 2018" and SRER 2023 "6 plots per site from 2023";
+    Small Mammals CLBJ 2023 and SJER 2024 ("6 grids from 2024"); Mosquito Pulse BARR 2019 and YELL
+    2024; Plant Diversity CLBJ 2016 and TEAK 2024. With the added cases only and `8c9ed4f`'s `server.R`
+    (this family, manifest checksums rewritten in a scratch stage) it fails: "SRER beetle_activity
+    2023: the year detail does not print the feed's note once as "Note from the Ground Beetles app: 6
+    plots per site from 2023"".
+  - **`8175a36`: README line 110.** `lead_not_ready` stays in `cascade_qc()` for a future hold and fires
+    at no site in this family (every measure ready, no `not_ready` tier); `lead_too_few` fires at 9
+    sites. The line now names "stated drivers with under six year-pairs" in place of the not-ready
+    kind, true with or without a hold. About's data-check intro and its popover name no not-ready kind,
+    and METHODS lists no flag kinds (its "Holds" line keeps the state for a future hold): unchanged.
+  - **`55fa348`: the timeline pin card prints the year's feed note.** `output$ladderPlot` passes
+    `feed_note_line()`, the year detail's helper, through `climate_nbsp()` as the card's foot for a year
+    the feed does not mark thin; `www/cascade.css` styles `.cascade-pin .pin-foot` (12.5 px, `#c4d0e2`
+    on the card's navy). A thin year's card is unchanged. The check in `scripts/smoke_app.R` reads every
+    timeline card at the 46 sites from the widget's JSON by the key the browser looks up: 1,060 of
+    6,587 cards print the note once, in the year detail's words, and none of the 293 cards for a year
+    the app marks thin prints a note line. It first prints the longest note of each product: ground
+    beetles MOAB 2023 ("4 plot-bouts with traps open more than 21 days left out; 6 plots per site from
+    2023; 2023 plots: 1.31x the old rate", 115 characters), small mammals CPER 2023, mosquitoes BART
+    2021, introduced plant cover CPER 2013 and tree growth JERC 2016 (148 characters). On `cef1755`'s
+    `server.R` it fails: "MOAB beetle_activity 2023: the timeline card does not print the feed's note
+    once as "Note from the Ground Beetles app: 4 plot-bouts with traps open more than 21 days left out;
+    6 plots per site from 2023; 2023 plots: 1.31x the old rate"". `server.R` and `www/cascade.css` are
+    deploy files, so the manifest's checksums move with them; no data file changes.
+  - **In Chromium** (Playwright, the staged app, no NEON token, neonscience.org refused), by a click at
+    1440 px and a tap at 375 and 320 px on the drawn point: RMNP, ORNL and MOAB 2023 ground beetles and
+    JERC 2016 tree growth print the note under the card's rows (RMNP four lines at each width; JERC
+    five, five and six); the card stays inside the viewport and its chart box (290 px wide, 248 px at
+    320 px), with no card overflow, no sideways scroll, no number split by a line break (9 to 11 read
+    per card) and no console error; an RMNP bird year prints none. At 320 px the note wraps between
+    words ("app: 2" and "plot-bouts" fall on two lines); every number stays whole. By keyboard: from the
+    element before an open card, Tab reaches the card (role group, "Pinned card: 2023 · RMNP. Escape
+    closes it.") and Tab again its close button; Escape closes it.
+  - **Found, not changed (the lead decides):**
+    1. A thin year's timeline card never reaches the page (the bullet above that lists the "Why thin"
+       row as printed assumed it did). The plotted cards are built for every year of a series, so a
+       thin year, blank in `annual`, gets a card with no value and then its thin card under the same
+       key; the widget's JSON renames the second `<key>.1`, and the browser opens the first: "Value: no
+       value; Against its average year: no value; Effort: not recorded; Year enters: No stated link
+       uses this year", no "Why thin" row, and a leader line with no anchor (two console errors,
+       `<line>` attribute `y1` and `<circle>` attribute `cy` "NaN"; the card sits outside its chart
+       box). Seen at ABBY 2016 ground beetles at all three widths; since `acdb839` (2026-12-05), so on
+       master too. The One link scatter is not affected: its tested and thin years never share a key.
+       Tried in a scratch stage only: one line after `zs` is built, `zs <- zs[is.finite(zs$raw), ,
+       drop = FALSE]`, gives the hollow point its thin card ("Why thin: 1,050 trap-nights, under half
+       this site's median year (2,590)"), inside its box, with no console error at the three widths;
+       the check tightened to require the "Why thin" row passes there (1,060 noted and 282 thin cards,
+       "APP BOOT SMOKE PASSED") and fails on this head ("ABBY plant_richness 2016: the card for a year
+       the app marks thin does not show its Why thin row with the note once").
+    2. No keyboard path opens a timeline card: nothing inside the chart takes focus, and the year
+       picker that pins cards serves One link only. The year detail on One link carries the same note
+       for a tested year.
+    3. Escape on a timeline card sends focus to the One link year picker, which is hidden on This site,
+       so focus falls to the page body.
+  - **Local checks on a stage of `55fa348`** (`CASCADE_ROOT` empty, manifest checksums rewritten in
+    the stage only): setter priority ("setters ok: 14 observers in 10 R files"), parse and boot, `node
+    --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
+    `test_helpers.R` ("ALL CASCADE CONTRACT TESTS PASSED"), `climate_ci_check`,
+    `test_suite_synthesis.R`, `test_manifest_compare.R`, `test_coverage_regression.R`,
+    `test_boot_integrity.R`, the source lock (9 lines, equal to the run's) and `smoke_app.R` (42 PASS
+    lines, "APP BOOT SMOKE PASSED: 598 annual rows, 381 stated links at 46 sites, 95 driver-table
+    rows.", about three minutes) pass, and `git diff --check` is clean. `verify_manifest.R` refuses on
+    this Mac (package version drift, as before); CI runs it.
 - **Local checks on `4c5c06e`** (`CASCADE_ROOT` empty), all PASS: `ci/setter-priority.R` ("setters ok:
   14 observers in 10 R files; each one that sets a value outputs read beside its trigger runs before
   them"), `node --check`, `check_cover.sh`, `test_trusted_publish.py`, `workflow_guard.R self-test`,
@@ -320,7 +393,10 @@ merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 4
   no 0-width widget, no sideways scroll, and About says nothing about beetles being not ready.
 - **CI expected:** red at "Validate committed snapshot" in `rebuild-contracts` (the boot refusal above)
   until the regenerated family is promoted. From `2b9dabc` on, the committed family matches the code,
-  so CI is expected green on the promoted head; its result is in the PR and the next record here.
+  so CI is expected green on the promoted head; its result is in the PR and the next record here. CI
+  on `cef1755` (run 47717382265): success, all 7 jobs. From `55fa348` on, `server.R` and
+  `www/cascade.css` differ from the manifest's checksums, so CI is red again at "Validate committed
+  snapshot" until the `pinned` run's `manifest.json` is promoted.
 - **Driver implication:** the beetle activity series now comes from the Ground Beetle app, and its two
   stated links move from not ready to no clear link. `vote_eligible` stays FALSE in the ledger.
 - **Residual risk:** the merged fix matches the simulation in every number, but the zero test, the
@@ -335,12 +411,22 @@ merged as Ground Beetle `dbd07ce` (PR #42), the lead dispatched `current` (run 4
   beetles not ready at SRER) and change with them. CI stays red at "Validate committed snapshot"
   until the promotion. At promotion (above): the compare showed nothing outside beetles, their tallies
   and provenance moving; no tier moves without 2023; the 2023 note reaches the year detail at JORN and
-  SRER. Left open: the runner's smoke log carries the 2018 beetle note, not a 2023 one (the check's
-  case choice); README line 110 still names a not-ready flag kind; the 2023 note shows in no pin card
-  and no export; the hold stays on every other annual beetle series that includes 2023.
-- **Next action (after the promotion):** CI on the promoted head, then the lead dispatches `gh workflow
-  run regenerate-artifacts.yml --repo tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f
-  siblings=pinned`; it should reproduce the committed family byte for byte. Record both results here.
+  SRER. Left open at promotion: the runner's smoke log carries the 2018 beetle note, not a 2023 one
+  (the check's case choice); README line 110 still names a not-ready flag kind; the 2023 note shows in
+  no pin card and no export; the hold stays on every other annual beetle series that includes 2023.
+  After the three additions: the log shows SRER 2023 from the `pinned` run on, README line 110 names
+  no not-ready kind, and the note shows in the timeline pin card too; still open are the exports, the
+  hold on the other annual beetle series, a thin year's timeline card that never reaches the page and
+  the missing keyboard path to a timeline card (the findings above, for the lead).
+- **Next action (after the promotion):** CI on the promoted head (done: success) and the three
+  additions (done, `55fa348`); then the lead dispatches `gh workflow run regenerate-artifacts.yml
+  --repo tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=pinned`. Its four data
+  files (`data/cascade.rds`, `data/search_index.rds`, `data/cascade_meta.rds`,
+  `data/neon-cascade-codebook.csv`) must equal the committed ones byte for byte, and only
+  `manifest.json` may differ (the checksums of `server.R` and `www/cascade.css`). Promote
+  `manifest.json` by explicit path, bring CI green and record both results here. A data file that
+  differs in any value stops the promotion for the lead. If the lead takes the thin-card fix, it lands
+  before that run.
 - **Next action (before the promotion, done):** wait for the lead's message naming the second Ground
   Beetle PR's merge commit; the lead then runs `gh workflow run regenerate-artifacts.yml --repo
   tgilbert14/NEON-Driver-Cascade --ref feed/ground-beetle -f siblings=current`. Then: receipt check,
