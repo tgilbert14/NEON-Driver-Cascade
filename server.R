@@ -65,7 +65,8 @@ server <- function(input, output, session) {
   }
   # The note a product app's feed gives a year it does not mark thin, as one line
   # led by the app's suite name; NULL when there is none. Read from the feed rows
-  # the bundle keeps (annual_long), so it needs no rebuild.
+  # the bundle keeps (annual_long), so it needs no rebuild. Printed in two places:
+  # the year detail on One link and the year's pin card on the timeline.
   feed_note_line <- function(site, key, year) {
     if (is.null(ANNUAL_LONG) || length(key) != 1L || is.na(key)) return(NULL)
     r <- ANNUAL_LONG[ANNUAL_LONG$site == site & ANNUAL_LONG$key == key & ANNUAL_LONG$year == year &
@@ -494,8 +495,9 @@ server <- function(input, output, session) {
            yref = paste0(if (i == 1) "y" else paste0("y", i), " domain"), y = 1, yanchor = "bottom",
            showarrow = FALSE)
     })
-    # One pin card per plotted point: the year, the value and its support, and
-    # how many of this site's stated links use that year of the signal.
+    # One pin card per plotted point: the year, the value and its support, how
+    # many of this site's stated links use that year of the signal, and the note
+    # the product app gives that year (the same line as the year detail).
     zs <- do.call(rbind, dl[present])
     lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
     lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
@@ -509,7 +511,8 @@ server <- function(input, output, session) {
         c("Value", fmt_val(zs$raw[i], k)),
         c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
         c("Effort", support_text(k, row) %||% "not recorded"),
-        c("Year enters", in_links))))
+        c("Year enters", in_links)),
+        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
     }), paste(zs$key, zs$year, sep = "|"))
     # one card per thin point too: the value the app computed, the effort behind it and why
     # the app marks it thin; a thin year is never part of a stated link

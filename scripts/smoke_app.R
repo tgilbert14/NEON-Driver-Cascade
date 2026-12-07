@@ -544,6 +544,83 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] the year detail prints a tested year's feed note once, led by the app's name (%d cases above); a thin year's note stays in its thin line (%s %s %d); a year without a note prints none (%s %s %d)\n",
               nrow(note_cases), tn$site, tn$response, tn$response_year, bare$site, bare$response, bare$response_year))
 
+  # The timeline pin cards, by the key the browser looks up ("<signal>|<year>"; where
+  # two cards share a key, the widget's JSON renames the second "<key>.1", so the first
+  # is the one shown). A year the feed does not mark thin prints the note the feed gives
+  # it once, in the card's foot, in the year detail's words; a card for a year the app
+  # marks thin prints no feed note line, and where it shows its "Why thin" row, that row
+  # holds the note once; a year without a note prints none. First the longest note of
+  # each product on a drawn series (three or more years with a value; for ground beetles
+  # a 2023 note joined to the app's other notes), then every card at every site.
+  ladder_cards <- function(site) {
+    session$setInputs(site = site)
+    session$flushReact()
+    spec <- tryCatch(jsonlite::fromJSON(paste(as.character(output[["ladderPlot"]]), collapse = "\n"),
+                                        simplifyVector = FALSE), error = function(e) NULL)
+    cards <- list()
+    for (h in spec$jsHooks$render) {
+      cc <- h$data$cards
+      for (j in seq_along(cc)) cards[[names(cc)[j]]] <- cc[[j]]$html
+    }
+    cards
+  }
+  ladder_feed <- ANNUAL_LONG[ANNUAL_LONG$key %in% LADDER_KEYS, , drop = FALSE]
+  ladder_feed$card <- paste(ladder_feed$key, ladder_feed$year, sep = "|")
+  ladder_feed$want <- ""
+  has_note <- !ladder_feed$thin & nzchar(trimws(ladder_feed$note))
+  ladder_feed$want[has_note] <- flat(sprintf("Note from the %s app: %s",
+    SUITE_APPS$name[match(ladder_feed$product[has_note], SUITE_APPS$key)], ladder_feed$note[has_note]))
+  card_kind <- function(site, card, html) {
+    r <- ladder_feed[ladder_feed$site == site & ladder_feed$card == card, , drop = FALSE]
+    txt <- flat(unescape(text_of(html)))
+    where <- sprintf("%s %s", site, sub("|", " ", card, fixed = TRUE))
+    if (nrow(r) == 1L && nzchar(r$want)) {
+      if (times_in(r$want, txt) != 1L || times_in("class='pin-foot'", html) != 1L ||
+          grepl("Why thin", txt, fixed = TRUE))
+        stop(sprintf("%s: the timeline card does not print the feed's note once as \"%s\"", where, r$want),
+             call. = FALSE)
+      return("noted")
+    }
+    if (grepl("pin-foot", html, fixed = TRUE) || grepl("Note from the", txt, fixed = TRUE))
+      stop(sprintf("%s: the timeline card prints a feed note line for a year %s", where,
+                   if (nrow(r) == 1L && r$thin) "the app marks thin" else "without a note"), call. = FALSE)
+    if (nrow(r) == 1L && r$thin) {
+      if (grepl("Why thin", txt, fixed = TRUE) && nzchar(trimws(r$note)) && times_in(flat(r$note), txt) != 1L)
+        stop(sprintf("%s: the thin year's card does not print its note once, in its Why thin row", where),
+             call. = FALSE)
+      return("thin")
+    }
+    "none"
+  }
+  drawn_series <- function(site, key) key %in% names(ANNUAL) && sum(is.finite(ANNUAL[[key]][ANNUAL$site == site])) >= 3L
+  longest <- ladder_feed[nzchar(ladder_feed$want) & is.finite(ladder_feed$value), , drop = FALSE]
+  longest <- longest[vapply(seq_len(nrow(longest)), function(i) drawn_series(longest$site[i], longest$key[i]),
+                            logical(1)), , drop = FALSE]
+  longest <- longest[order(longest$product, -nchar(longest$note), longest$site, longest$key, longest$year,
+                           method = "radix"), , drop = FALSE]
+  longest <- longest[!duplicated(longest$product), , drop = FALSE]
+  if (!nrow(longest))
+    stop("no drawn timeline year carries a feed note, so the timeline card's note line is untested", call. = FALSE)
+  for (i in seq_len(nrow(longest))) {
+    lc <- longest[i, ]
+    html <- ladder_cards(lc$site)[[lc$card]]
+    if (is.null(html))
+      stop(sprintf("%s %s %d: the timeline draws no card for a noted year", lc$site, lc$key, lc$year), call. = FALSE)
+    card_kind(lc$site, lc$card, html)
+    cat(sprintf("[PASS] the timeline card at %s %s %d prints \"%s\" once\n", lc$site, lc$key, lc$year, lc$want))
+  }
+  kinds <- character()
+  for (s in ALL_SITES) {
+    cards <- ladder_cards(s)
+    kinds <- c(kinds, vapply(names(cards), function(cd) card_kind(s, cd, cards[[cd]]), character(1)))
+  }
+  if (!sum(kinds == "noted") || !sum(kinds == "thin"))
+    stop(sprintf("the timeline cards read %d noted cards and %d cards for thin years, so the note lines are untested",
+                 sum(kinds == "noted"), sum(kinds == "thin")), call. = FALSE)
+  go(tn$site, tn$response)
+  cat(sprintf("[PASS] every timeline card at %d sites prints a year's feed note once, in the year detail's words (%d of %d cards); no card for a year the app marks thin prints a feed note line (%d cards)\n",
+              length(ALL_SITES), sum(kinds == "noted"), length(kinds), sum(kinds == "thin")))
+
   # The network view. Only a tested link prints a p, with its family size. Rows
   # stated with low confidence are counted across sites with no sign test and
   # carry no p anywhere on the page; each site's own test still counts in the
