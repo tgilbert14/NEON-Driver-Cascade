@@ -5,12 +5,12 @@ This app follows the NEON-suite standard: **Posit Connect Cloud, git-backed depl
 automation never pushes `master`). See `docs/neonize-playbook.md` §6.
 
 It is a **derived** app: its deployable artifact family is assembled from **nine** sibling
-apps' committed data (no direct NEON pull). Small mammals, plants, tree growth, birds, mosquitoes, water
-chemistry and aquatic invertebrates arrive as each app's own yearly numbers, in the
+apps' committed data (no direct NEON pull). Small mammals, plants, tree growth, birds, mosquitoes, ground
+beetles, water chemistry and aquatic invertebrates arrive as each app's own yearly numbers, in the
 `data/annual_signals.rds` that app commits (contract `neon-annual-signals-v1`; `cascade_feed_read()` in
 `R/source_adapters.R` checks it, and the Atlas computes none of those numbers). The two aquatic feeds are
-shown as context at the aquatic sites and never join the land sites' analysis table. Green-up, ground
-beetles and the vegetation stand context are still read from each app's `data/sites/*.rds` (Vegetation
+shown as context at the aquatic sites and never join the land sites' analysis table. Green-up and the
+vegetation stand context are still read from each app's `data/sites/*.rds` (Vegetation
 Structure supplies both its feed and its site bundles). The only supported rebuild entry point is
 `scripts/rebuild_all.R`. A repo-local single-writer lock rejects concurrent rebuilds. It snapshots the build/deploy code into an isolated generation, builds the
 response, search, and companion-meta artifacts, runs raw-source and artifact contracts, writes and

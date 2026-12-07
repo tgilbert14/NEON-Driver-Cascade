@@ -481,6 +481,160 @@ shiny::testServer(server, {
   cat(sprintf("[PASS] under six year-pairs the figure shows points only (%s %s, %d so far)\n",
               few$site[1L], few$response[1L], few$n[1L]))
 
+  # A tested year whose feed row carries a note: the year detail prints that note once,
+  # as the feed gives it, after "Note from the <app> app:" with the app's suite name.
+  # Two cases for each feed product whose tested years carry a note, from the feed rows
+  # (annual_long) and the lead's year-pairs: the first in site order and the newest
+  # year (for ground beetles, JORN 2018 and the 2023 plot cut at SRER). Each case prints
+  # the line it read, so the log shows the notes. A thin year keeps its note in the
+  # sd-thin line only, and a tested year without a note prints no note line.
+  unescape <- function(x) gsub("&amp;", "&", gsub("&lt;", "<", gsub("&gt;", ">", gsub("&#39;", "'",
+    gsub("&quot;", "\"", x, fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE)
+  flat <- function(x) gsub("\\s+", " ", gsub(" ", " ", x))
+  times_in <- function(needle, hay) lengths(regmatches(hay, gregexpr(needle, hay, fixed = TRUE)))
+  detail_at <- function(site, response, year) {
+    go(site, response)
+    session$setInputs(scatterYearPick = as.character(year))
+    session$flushReact()
+    d <- list(html = html_of(output[["scatterDetail"]]), text = flat(unescape(text_of(output[["scatterDetail"]]))))
+    session$setInputs(scatterYearPick = "")
+    session$flushReact()
+    d
+  }
+  lead_years <- LINK_PAIRS[LINK_PAIRS$role == "lead", c("site", "response", "response_year"), drop = FALSE]
+  lead_years$key <- CASCADE_RESPONSES$signal[match(lead_years$response, CASCADE_RESPONSES$response)]
+  lead_years <- merge(lead_years, ANNUAL_LONG[, c("site", "key", "year", "product", "thin", "note")],
+                      by.x = c("site", "key", "response_year"), by.y = c("site", "key", "year"))
+  lead_years <- lead_years[order(lead_years$product, lead_years$site, lead_years$response,
+                                 lead_years$response_year, method = "radix"), , drop = FALSE]
+  noted <- lead_years[!lead_years$thin & nzchar(trimws(lead_years$note)), , drop = FALSE]
+  newest <- noted[order(noted$product, noted$response_year, noted$site, noted$response,
+                        method = "radix"), , drop = FALSE]
+  note_cases <- unique(rbind(noted[!duplicated(noted$product), , drop = FALSE],
+                             newest[!duplicated(newest$product, fromLast = TRUE), , drop = FALSE]))
+  note_cases <- note_cases[order(note_cases$product, note_cases$response_year, note_cases$site,
+                                 method = "radix"), , drop = FALSE]
+  if (!nrow(note_cases))
+    stop("no tested year carries a feed note, so the year detail's note line is untested", call. = FALSE)
+  for (i in seq_len(nrow(note_cases))) {
+    nc <- note_cases[i, ]
+    want <- flat(sprintf("Note from the %s app: %s", SUITE_APPS$name[SUITE_APPS$key == nc$product][1], nc$note))
+    d <- detail_at(nc$site, nc$response, nc$response_year)
+    if (times_in(want, d$text) != 1L || times_in('class="sd-note"', d$html) != 1L ||
+        grepl('class="sd-thin"', d$html, fixed = TRUE))
+      stop(sprintf("%s %s %d: the year detail does not print the feed's note once as \"%s\"",
+                   nc$site, nc$response, nc$response_year, want), call. = FALSE)
+    cat(sprintf("[PASS] the year detail at %s %s %d prints \"%s\" once\n",
+                nc$site, nc$response, nc$response_year, want))
+  }
+  bare <- lead_years[!lead_years$thin & !nzchar(trimws(lead_years$note)), , drop = FALSE][1L, ]
+  d <- detail_at(bare$site, bare$response, bare$response_year)
+  if (!nzchar(d$text) || grepl("sd-note", d$html, fixed = TRUE) || grepl("Note from the", d$text, fixed = TRUE))
+    stop(sprintf("%s %s %d: a year without a feed note prints a note line, or no detail",
+                 bare$site, bare$response, bare$response_year), call. = FALSE)
+  thin_noted <- LINK_THIN_PAIRS[LINK_THIN_PAIRS$role == "lead" & nzchar(trimws(LINK_THIN_PAIRS$note)), , drop = FALSE]
+  if (!nrow(thin_noted))
+    stop("no thin year with a note is drawn beside a lead, so the note's single print is untested", call. = FALSE)
+  tn <- thin_noted[1L, ]
+  d <- detail_at(tn$site, tn$response, tn$response_year)
+  if (!grepl('class="sd-thin"', d$html, fixed = TRUE) || grepl("sd-note", d$html, fixed = TRUE) ||
+      times_in(flat(tn$note), d$text) != 1L)
+    stop(sprintf("%s %s %d: a thin year's note is not printed once, in its thin line",
+                 tn$site, tn$response, tn$response_year), call. = FALSE)
+  cat(sprintf("[PASS] the year detail prints a tested year's feed note once, led by the app's name (%d cases above); a thin year's note stays in its thin line (%s %s %d); a year without a note prints none (%s %s %d)\n",
+              nrow(note_cases), tn$site, tn$response, tn$response_year, bare$site, bare$response, bare$response_year))
+
+  # The timeline pin cards, by the key the browser looks up ("<signal>|<year>"). Each key
+  # holds one card: where two cards share a key, the widget's JSON renames the second
+  # "<key>.1" and the page never shows it, so no key may carry that suffix, and every card
+  # shows a value (a year with no value draws no point). A year the feed does not mark
+  # thin prints the note the feed gives it once, in the card's foot, in the year detail's
+  # words. A thin year the timeline draws has its own card, with its value and its "Why
+  # thin" row holding the note once, and no feed note line; those cards equal the thin
+  # years drawn (a value, on a drawn series). A year without a note prints none. First
+  # the longest note of each product on a drawn series (for ground beetles a 2023 note
+  # joined to the app's other notes), then every card at every site.
+  ladder_cards <- function(site) {
+    session$setInputs(site = site)
+    session$flushReact()
+    spec <- tryCatch(jsonlite::fromJSON(paste(as.character(output[["ladderPlot"]]), collapse = "\n"),
+                                        simplifyVector = FALSE), error = function(e) NULL)
+    cards <- list()
+    for (h in spec$jsHooks$render) {
+      cc <- h$data$cards
+      odd <- names(cc)[!grepl("^[A-Za-z0-9_]+\\|[0-9]{4}$", names(cc))]
+      if (length(odd))
+        stop(sprintf("%s: the timeline holds card keys the browser never looks up (%s): two cards shared a key",
+                     site, paste(head(odd, 3), collapse = ", ")), call. = FALSE)
+      for (j in seq_along(cc)) cards[[names(cc)[j]]] <- cc[[j]]$html
+    }
+    cards
+  }
+  ladder_feed <- ANNUAL_LONG[ANNUAL_LONG$key %in% LADDER_KEYS, , drop = FALSE]
+  ladder_feed$card <- paste(ladder_feed$key, ladder_feed$year, sep = "|")
+  ladder_feed$want <- ""
+  has_note <- !ladder_feed$thin & nzchar(trimws(ladder_feed$note))
+  ladder_feed$want[has_note] <- flat(sprintf("Note from the %s app: %s",
+    SUITE_APPS$name[match(ladder_feed$product[has_note], SUITE_APPS$key)], ladder_feed$note[has_note]))
+  card_kind <- function(site, card, html) {
+    r <- ladder_feed[ladder_feed$site == site & ladder_feed$card == card, , drop = FALSE]
+    txt <- flat(unescape(text_of(html)))
+    where <- sprintf("%s %s", site, sub("|", " ", card, fixed = TRUE))
+    if (grepl("<dt>Value</dt><dd>no value</dd>", html, fixed = TRUE))
+      stop(sprintf("%s: a timeline card for a year with no value, which draws no point", where), call. = FALSE)
+    if (nrow(r) == 1L && nzchar(r$want)) {
+      if (times_in(r$want, txt) != 1L || times_in("class='pin-foot'", html) != 1L ||
+          grepl("Why thin", txt, fixed = TRUE))
+        stop(sprintf("%s: the timeline card does not print the feed's note once as \"%s\"", where, r$want),
+             call. = FALSE)
+      return("noted")
+    }
+    if (grepl("pin-foot", html, fixed = TRUE) || grepl("Note from the", txt, fixed = TRUE))
+      stop(sprintf("%s: the timeline card prints a feed note line for a year %s", where,
+                   if (nrow(r) == 1L && r$thin) "the app marks thin" else "without a note"), call. = FALSE)
+    if (nrow(r) == 1L && r$thin) {
+      if (!grepl("Why thin", txt, fixed = TRUE) ||
+          (nzchar(trimws(r$note)) && times_in(flat(r$note), txt) != 1L))
+        stop(sprintf("%s: the card for a year the app marks thin does not show its Why thin row with the note once",
+                     where), call. = FALSE)
+      return("thin")
+    }
+    "none"
+  }
+  # A series the timeline draws: three or more years with a value, not all equal (zscore()
+  # leaves a series with no spread blank, and its thin years with it).
+  drawn_series <- function(site, key) {
+    v <- if (key %in% names(ANNUAL)) ANNUAL[[key]][ANNUAL$site == site] else numeric()
+    sum(is.finite(v)) >= 3L && isTRUE(stats::sd(v, na.rm = TRUE) > 0)
+  }
+  on_drawn <- function(d) d[vapply(seq_len(nrow(d)), function(i) drawn_series(d$site[i], d$key[i]), logical(1)), , drop = FALSE]
+  longest <- on_drawn(ladder_feed[nzchar(ladder_feed$want) & is.finite(ladder_feed$value), , drop = FALSE])
+  longest <- longest[order(longest$product, -nchar(longest$note), longest$site, longest$key, longest$year,
+                           method = "radix"), , drop = FALSE]
+  longest <- longest[!duplicated(longest$product), , drop = FALSE]
+  if (!nrow(longest))
+    stop("no drawn timeline year carries a feed note, so the timeline card's note line is untested", call. = FALSE)
+  for (i in seq_len(nrow(longest))) {
+    lc <- longest[i, ]
+    html <- ladder_cards(lc$site)[[lc$card]]
+    if (is.null(html))
+      stop(sprintf("%s %s %d: the timeline draws no card for a noted year", lc$site, lc$key, lc$year), call. = FALSE)
+    card_kind(lc$site, lc$card, html)
+    cat(sprintf("[PASS] the timeline card at %s %s %d prints \"%s\" once\n", lc$site, lc$key, lc$year, lc$want))
+  }
+  kinds <- character()
+  for (s in ALL_SITES) {
+    cards <- ladder_cards(s)
+    kinds <- c(kinds, vapply(names(cards), function(cd) card_kind(s, cd, cards[[cd]]), character(1)))
+  }
+  thin_drawn <- on_drawn(ladder_feed[ladder_feed$thin & is.finite(ladder_feed$value), , drop = FALSE])
+  if (!sum(kinds == "noted") || !nrow(thin_drawn) || sum(kinds == "thin") != nrow(thin_drawn))
+    stop(sprintf("the timeline cards read %d noted cards and %d thin-year cards, against %d thin years drawn",
+                 sum(kinds == "noted"), sum(kinds == "thin"), nrow(thin_drawn)), call. = FALSE)
+  go(tn$site, tn$response)
+  cat(sprintf("[PASS] every timeline card at %d sites sits under its own key with a value and prints a year's feed note once, in the year detail's words (%d of %d cards); each of the %d thin years drawn has its own card with its Why thin row and no feed note line\n",
+              length(ALL_SITES), sum(kinds == "noted"), length(kinds), sum(kinds == "thin")))
+
   # The network view. Only a tested link prints a p, with its family size. Rows
   # stated with low confidence are counted across sites with no sign test and
   # carry no p anywhere on the page; each site's own test still counts in the
@@ -689,6 +843,31 @@ shiny::testServer(server, {
     stop(sprintf("About tab omitted or repeated required sentence(s): %s",
                  paste(about_missing, collapse = " | ")), call. = FALSE)
   cat("[PASS] About names the retired 15 of 18 once and describes the pre-season window\n")
+
+  # The About tab names no hold the family does not contain. Each clause there that
+  # says something is held as not ready must name only measures the family's cards
+  # hold as not ready; a clause that names no measure needs at least one such card.
+  held_now <- unique(CARDS$response[CARDS$tier %in% "not_ready"])
+  hold_measures <- list(
+    "\\bplants?\\b" = c("plant_richness_m2", "plant_intro_pct"), "\\bbeetles?\\b" = "beetle_activity",
+    "\\bmammals?\\b" = "mammal_cpue", "\\bmosquito(es)?\\b" = "mosq_activity", "\\bbirds?\\b" = "bird_index",
+    "\\bgreen-up\\b" = "greenup_doy", "\\btrees?\\b" = "veg_dbh_increment")
+  about_tab_text <- gsub("\\s+", " ", gsub("<[^>]+>", " ", paste(
+    c(materialized$qcFlags$html, about_html, output[["codebook"]]$html), collapse = "\n")))
+  hold_clauses <- unlist(strsplit(unlist(strsplit(about_tab_text, "(?<=[.!?])\\s+", perl = TRUE)),
+                                  "[,;:]\\s+"))
+  hold_clauses <- hold_clauses[grepl("held as not ready", hold_clauses, fixed = TRUE)]
+  hold_false <- hold_clauses[vapply(hold_clauses, function(clause) {
+    named <- Filter(function(rx) grepl(rx, clause, ignore.case = TRUE, perl = TRUE), names(hold_measures))
+    if (!length(named)) return(!length(held_now))
+    !all(vapply(named, function(rx) any(hold_measures[[rx]] %in% held_now), logical(1)))
+  }, logical(1))]
+  if (length(hold_false))
+    stop(sprintf("About names a hold the family does not contain (cards held as not ready: %s): %s",
+                 if (length(held_now)) paste(held_now, collapse = ", ") else "none",
+                 paste(hold_false, collapse = " | ")), call. = FALSE)
+  cat(sprintf("[PASS] About names no hold the family does not contain: %d clause(s) name a hold; cards held as not ready: %s\n",
+              length(hold_clauses), if (length(held_now)) paste(held_now, collapse = ", ") else "none"))
 
   # Exports: every CSV handler writes a table that reads back with the rows of
   # the table it exports, so no handler still reads the old pairing shape.

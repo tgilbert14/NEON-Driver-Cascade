@@ -1042,6 +1042,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 .cascade-pin .pin-dl { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); gap: 3px 10px; margin: 0; }
 .cascade-pin .pin-dl dt { font-weight: 600; color: #b9c8dc; }
 .cascade-pin .pin-dl dd { margin: 0; overflow-wrap: anywhere; }
+.cascade-pin .pin-foot { margin: 6px 0 0; color: #c4d0e2; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .cascade-pin-close { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border: 0; background: none;
   color: #c4d0e2; font-size: 20px; line-height: 1; cursor: pointer; border-radius: 10px; }
 .cascade-pin-close:hover { color: #fff; }
@@ -1286,7 +1287,7 @@ svg.cascade-pin-lines { position: absolute; inset: 0; width: 100%; height: 100%;
 .ec-clim-note { font-size: 13px; color: var(--ink); line-height: 1.45; margin: 6px 0 4px; padding: 6px 10px;
   border-radius: 8px; background: rgba(67,184,232,.08); border-left: 3px solid var(--sky, #43b8e8); }
 [data-bs-theme="dark"] .ec-clim-note { background: rgba(67,184,232,.12); }
-.sd-thin { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; line-height: 1.45; }
+.sd-thin, .sd-note { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; line-height: 1.45; }
 .net-tally-line { font-size: 13.5px; line-height: 1.5; color: var(--ink); margin: 0 0 4px; }
 .net-chance-line { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0; }
 .aq-intro { font-size: 13.5px; line-height: 1.5; color: var(--ink); margin: 0 0 8px; }

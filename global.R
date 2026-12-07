@@ -1,8 +1,8 @@
 # ===========================================================================
 # NEON Cross-Product Response Atlas, global.R
 # Each site's yearly numbers from nine sibling apps (small mammals, plants, birds,
-# mosquitoes and tree growth as each app's own committed feed; phenology, beetles
-# and the vegetation stand from their bundles; water chemistry and aquatic
+# mosquitoes, ground beetles and tree growth as each app's own committed feed;
+# phenology and the vegetation stand from their bundles; water chemistry and aquatic
 # invertebrates as context at the aquatic sites) beside the weather its climate
 # setting says should matter. The drivers are stated in the suite table before any
 # test; this app holds no driver list of its own and chooses nothing by its
@@ -182,7 +182,7 @@ if (!identical(CASCADE$meta$source_snapshot_method %||% "<unstamped>",
   inv = "github.com/tgilbert14/neon-my-little-inverts")
 # What each product reads: its feed, its site bundles, or both (vegetation).
 .expected_input_kind <- c(mammal = "feed", plant = "feed", veg = "feed+sites", bird = "feed",
-                          phe = "sites", mosq = "feed", beetle = "sites", water = "feed", inv = "feed")
+                          phe = "sites", mosq = "feed", beetle = "feed", water = "feed", inv = "feed")
 # The last four are the suite climate method, its two weather bundles and the
 # driver table: build inputs only, never deployed. Where a path exists beside the
 # app (the repository, CI) its bytes must equal the bytes the bundle was built from.
@@ -1105,7 +1105,7 @@ CONCEPT <- list(
   climate   = list(t = "Weather windows", b = "Seasonal totals and means from Daymet, a 1 km modelled daily grid read at the site's coordinates. The windows on this chart are the ones stated for this site's climate setting. Snow values are modelled."),
   phenology = list(t = "Green-up timing index", b = "A day-of-year index computed in the Atlas from NEON phenology visits. Repeated species are centred on their own usual timing and weighted equally; smaller means earlier, but the value is not a pooled observed date. Records already active at the first visit are left out, which is not the same as modelling them and can select plants by visit timing."),
   producer  = list(t = "Plant observations", b = "Plant richness per 1 m\u00b2 quadrat and introduced cover, each the Plant Diversity app's own yearly number, and a fruiting summary. In the monsoon desert the plant rows are held as not ready until the app states which month its survey falls in."),
-  consumer  = list(t = "Animal detection and catch summaries", b = "Small-mammal, bird and mosquito numbers are each product app's own yearly index per unit of effort (trap-nights, valid six-minute counts, trap-hours). The beetle rate leaves out traps that caught nothing, so its stated drivers are held as not ready. A year the app marks thin is drawn and left out of every test. These are within-site indices, not headcounts."),
+  consumer  = list(t = "Animal detection and catch summaries", b = "Small-mammal, bird, mosquito and ground-beetle numbers are each product app's own yearly index per unit of effort (trap-nights for small mammals and ground beetles, valid six-minute counts for birds, trap-hours for mosquitoes). A year the app marks thin is drawn and left out of every test. These are within-site indices, not headcounts."),
   lag       = list(t = "The year before", b = "Some drivers are stated a year ahead: this year's rain is paired with next year's count. The point on the chart is labelled with the year of the count."),
   zscore    = list(t = "Scaled within the site", b = "Each signal is rescaled so 0 is its own average year and +1 is one standard deviation above. Signals in different units can then share one axis, so you compare when lines rise and fall, not how high they sit."),
   setting   = list(t = "Climate setting", b = "One of eleven settings, set by rule from the site's 30-year Daymet normals (aridity, how much of the year's rain falls in July to September, snow). The setting decides which weather driver is stated for each measure before any test. It is never chosen from the site's results."),

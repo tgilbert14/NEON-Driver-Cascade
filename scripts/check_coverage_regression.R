@@ -96,9 +96,12 @@
 # Result changes (report only; never changes the exit status): after the rule
 # hits, the report counts, per pairing, the site-pairings in suite_links whose
 # n, tier or verdict changed, and lists every pooled row whose sites, k, p,
-# p_holm or poolable changed. The pooled table has no verdict column; poolable
-# (sites >= 3) is what the app uses to rank a pairing or list it as not
-# poolable, so it stands in for one.
+# p_holm or poolable changed. The Atlas's own tables are read under those names:
+# a stated link's pairing is its driver -> response at its lag (keyed on site,
+# response, driver and lag) and its verdict is its vote (+1 went the stated
+# way, -1 the other way, 0 flat); a pooled row is keyed on its unit and class,
+# with sites = sites_voting, k = went (sites that went the stated way), p =
+# p_sign, p_holm, and poolable = holds (the count across sites holds).
 
 GATE_SIGNALS <- data.frame(
   product = c("mammal", "plant", "bird", "phe", "mosq", "beetle",
@@ -500,11 +503,39 @@ fmt_result <- function(x) {
 }
 pairing_label <- function(from, to, lag) sprintf("%s -> %s (lag %s)", from, to, lag)
 
+# The Atlas's own column names, read under the names this section compares. A
+# table that already has the generic columns, or lacks the Atlas's, is returned
+# as it is, so the need checks below still decide what can be compared.
+links_view <- function(x) {
+  atlas <- c("site", "response", "driver", "lag", "n", "tier", "vote")
+  if (!is.data.frame(x) || all(c("from", "to", "verdict") %in% names(x)) ||
+      !all(atlas %in% names(x))) return(x)
+  x$from <- as.character(x$driver)
+  x$to <- as.character(x$response)
+  x$verdict <- as.character(x$vote)
+  x
+}
+pooled_view <- function(x) {
+  atlas <- c("unit", "class", "kind", "expected", "response", "lag",
+             "sites_voting", "went", "p_sign", "p_holm", "holds")
+  if (!is.data.frame(x) || all(c("from", "to", "lag", "sites", "k", "p") %in% names(x)) ||
+      !all(atlas %in% names(x))) return(x)
+  x$from <- sprintf("%s (%s)", x$kind, x$expected)
+  x$to <- as.character(x$response)
+  x$sites <- x$sites_voting
+  x$k <- x$went
+  x$p <- x$p_sign
+  x$poolable <- x$holds
+  x$pool_class <- as.character(x$class)
+  x$pool_key <- paste(x$unit, x$class, sep = "\r")
+  x
+}
+
 link_changes <- function(base, cand) {
   need <- c("site", "from", "to", "lag", "n", "tier", "verdict")
   usable <- function(x) is.data.frame(x) && nrow(x) > 0 && all(need %in% names(x))
-  lb <- base$suite_links
-  lc <- cand$suite_links
+  lb <- links_view(base$suite_links)
+  lc <- links_view(cand$suite_links)
   if (!usable(lb) || !usable(lc))
     return(sprintf("No site-pairing comparison: no suite_links rows with %s in the %s.",
                    paste(need, collapse = ", "),
@@ -556,17 +587,20 @@ link_changes <- function(base, cand) {
 pooled_changes <- function(base, cand) {
   need <- c("from", "to", "lag", "sites", "k", "p")
   usable <- function(x) is.data.frame(x) && nrow(x) > 0 && all(need %in% names(x))
-  pb <- base$pooled
-  pc <- cand$pooled
+  pb <- pooled_view(base$pooled)
+  pc <- pooled_view(cand$pooled)
   if (!usable(pb) || !usable(pc))
     return(sprintf("No pooled comparison: no pooled rows with %s in the %s.",
                    paste(need, collapse = ", "),
                    paste(c(if (!usable(pb)) "baseline", if (!usable(pc)) "candidate"),
                          collapse = " or the ")))
-  key <- function(x) paste(x$from, x$to, x$lag, sep = "\r")
+  # The Atlas keys a pooled row on its unit and class; a generic table on from, to and lag.
+  atlas <- "pool_key" %in% names(pb) && "pool_key" %in% names(pc)
+  key <- function(x) if (atlas) x$pool_key else paste(x$from, x$to, x$lag, sep = "\r")
   kb <- key(pb)
   kc <- key(pc)
-  if (anyDuplicated(kb) || anyDuplicated(kc)) stop("pooled repeats a (from, to, lag) row")
+  if (anyDuplicated(kb) || anyDuplicated(kc))
+    stop(if (atlas) "pooled repeats a (unit, class) row" else "pooled repeats a (from, to, lag) row")
   shown <- c("sites", "k", "p", "p_holm", "poolable")
   compared <- c("sites", "k", "p",
                 intersect(c("p_holm", "poolable"), intersect(names(pb), names(pc))))
@@ -581,7 +615,8 @@ pooled_changes <- function(base, cand) {
     src <- if (nrow(rc)) rc else rb
     rows[[length(rows) + 1L]] <- c(
       pairing_label(src$from, src$to, src$lag),
-      if ("expected_class" %in% names(src)) as.character(src$expected_class) else "n/a",
+      if ("pool_class" %in% names(src)) src$pool_class
+      else if ("expected_class" %in% names(src)) as.character(src$expected_class) else "n/a",
       vapply(shown, function(col) sprintf("%s -> %s", cell(rb, col), cell(rc, col)), character(1)))
   }
   if (!length(rows)) return("No pooled result changed sites, k, p, p_holm or poolable.")
@@ -593,8 +628,12 @@ result_changes_section <- function(base, cand) {
     sprintf("%s comparison unavailable: %s", label, conditionMessage(e)))
   c("### Result changes (report only)", "",
     "What the candidate moves in the published results, baseline -> candidate. This section never changes the gate's exit status.", "",
-    "#### Site-pairings (suite_links), per pairing", "", part(link_changes, "Site-pairing"), "",
-    "#### Pooled results (pooled)", "", part(pooled_changes, "Pooled"), "")
+    "#### Site-pairings (suite_links), per pairing", "",
+    "A pairing is a driver -> measure at a lag; verdict is the vote (1 went the stated way, -1 the other way, 0 flat).", "",
+    part(link_changes, "Site-pairing"), "",
+    "#### Pooled results (pooled)", "",
+    "sites = sites voting, k = sites that went the stated way, p = the sign test's p, poolable = the count across sites holds.", "",
+    part(pooled_changes, "Pooled"), "")
 }
 
 run_gate <- function(args) {

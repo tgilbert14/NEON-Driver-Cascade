@@ -1,5 +1,6 @@
 # Focused fixtures for scripts/check_coverage_regression.R. Every bundle here is
-# synthetic and built in memory; no real data is read.
+# synthetic and built in memory, except the result-change cases on the Atlas's
+# own tables, which read the committed data/cascade.rds and change it in memory.
 #
 # Boundary rule under test: a product drop refuses only when
 # (baseline - candidate) * 10 > baseline. On a 1000 site-year baseline, 900
@@ -566,6 +567,43 @@ r <- run_gate(RES_BASE, save_candidate(b))
 check(r$status == 0L && has(r, "No site-pairing comparison: no suite_links rows") &&
         has(r, "| temp -> greenup_doy (lag 0) | all |"),
       "a missing suite_links table is reported, not fatal", final_line(r))
+
+# The Atlas's own tables (the committed family): a stated link names its driver,
+# response and vote, and a pooled row is keyed on unit and class. The section must
+# read them, and must still leave the gate's pass or refusal as it is.
+FAMILY <- file.path(ROOT, "data", "cascade.rds")
+fam <- readRDS(FAMILY)
+r <- run_gate(FAMILY, FAMILY)
+check(r$status == 0L && final_line(r) == "COVERAGE GATE: PASS" &&
+        has(r, sprintf("%d site-pairings in both: n changed at 0, tier at 0, verdict at 0; 0 added, 0 removed.",
+                       nrow(fam$suite_links))) &&
+        has(r, "No site-pairing changed n, tier or verdict.") &&
+        has(r, "No pooled result changed sites, k, p, p_holm or poolable."),
+      "the committed family against itself passes and reports no change", final_line(r))
+b <- fam
+i <- which(b$suite_links$role == "lead" & b$suite_links$tier == "suggestive")[1]
+j <- which(b$pooled$went > 0L)[1]
+stopifnot(!is.na(i), !is.na(j))
+moved_link <- sprintf("| %s -> %s (lag %s) |", b$suite_links$driver[i], b$suite_links$response[i],
+                      b$suite_links$lag[i])
+moved_pool <- sprintf("| %s (%s) -> %s (lag %s) | %s | %d -> %d | %d -> %d |", b$pooled$kind[j],
+                      b$pooled$expected[j], b$pooled$response[j], b$pooled$lag[j], b$pooled$class[j],
+                      b$pooled$sites_voting[j], b$pooled$sites_voting[j], b$pooled$went[j],
+                      b$pooled$went[j] - 1L)
+b$suite_links$tier[i] <- "no_clear_link"
+b$pooled$went[j] <- b$pooled$went[j] - 1L
+ATLAS_MOVED <- save_candidate(b)
+r <- run_gate(FAMILY, ATLAS_MOVED)
+check(r$status == 0L && final_line(r) == "COVERAGE GATE: PASS" &&
+        has(r, sprintf("%d site-pairings in both: n changed at 0, tier at 1, verdict at 0; 0 added, 0 removed.",
+                       nrow(fam$suite_links))) &&
+        has(r, moved_link) && has(r, "suggestive -> no_clear_link 1") && has(r, moved_pool),
+      "an Atlas lead's tier and a pooled row's went both reach the report", final_line(r))
+b$annual$bird_index[which(is.finite(b$annual$bird_index))[seq_len(ceiling(0.2 * sum(is.finite(b$annual$bird_index))))]] <- NA_real_
+r <- run_gate(FAMILY, save_candidate(b))
+check(r$status == 1L && grepl("^COVERAGE GATE: REFUSE", final_line(r)) &&
+        has(r, "suggestive -> no_clear_link 1") && has(r, moved_pool),
+      "the same moves leave a coverage refusal a refusal", final_line(r))
 
 # ---- summary is appended, never truncated --------------------------------------------------
 summary_path <- file.path(WORK, "summary.md")

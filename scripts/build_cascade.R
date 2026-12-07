@@ -339,7 +339,7 @@ rd <- function(p) {
   tryCatch(readRDS(p), error = function(e)
     stop(sprintf("failed to read required sibling bundle '%s': %s", p, conditionMessage(e)), call. = FALSE))
 }
-# The seven feeds are read once, from the immutable snapshot and before any value
+# The eight feeds are read once, from the immutable snapshot and before any value
 # is used; a missing or malformed feed stops the build here. The terrestrial feeds
 # join the analysis table; the two aquatic feeds (water chemistry, invertebrates)
 # are read at NEON's aquatic sites and only ever reach the aquatic context.
@@ -674,59 +674,6 @@ ann_phe <- function(site) {                       # composition-adjusted green-u
          call. = FALSE)
   out
 }
-ann_beetle <- function(site) {                    # consumer: pitfall ACTIVITY-DENSITY (per 100 trap-nights) + richness
-  # Ground beetles (Carabidae), NEON DP1.10022.001 (Hoekman et al. 2017, Ecosphere e01744).
-  # The sibling bundle is already carabid-only (assemble_beetles filters sampleType=="carabid"
-  # and applies the expert ID), so no bycatch guard is needed. Flat tibble: siteID, plotID,
-  # collectDate (Date), taxonID, scientificName, taxonRank, individualCount, trapnights.
-  # HONESTY (carried on the label "more active beetles"): pitfall catch is ACTIVITY-density,
-  # NOT density — it confounds true abundance with locomotor activity (Thiele 1977; Greenslade
-  # 1964; Lovei & Sunderland 1996). A within-site relative index, never a cross-site head-count;
-  # a 0 is "trapped, none active", NA is "not trapped". EFFORT: trapnights repeats across every
-  # species row of the same plot x bout, so it MUST be deduped to one value per (plot, bout)
-  # before summing, or a raw sum multiplies effort by the species count and craters the index.
-  d <- rd(file.path(APP$beetle, "data/sites", paste0(site, ".rds")))
-  if (is.null(d)) return(NULL)
-  cascade_data_frame(d, sprintf("%s beetle bundle", site))
-  cascade_require_columns(d, CASCADE_BEETLE_REQUIRED,
-                          sprintf("%s beetle bundle", site))
-  if (!nrow(d)) return(NULL)
-  d$year <- yr_of(d$collectDate)
-  d$individualCount <- suppressWarnings(as.numeric(d$individualCount))
-  d$trapnights      <- suppressWarnings(as.numeric(d$trapnights))
-  if (any(!is.finite(d$trapnights) | d$trapnights <= 0))
-    stop(sprintf("%s beetle bundle has %d catch rows without positive finite trap effort",
-                 site, sum(!is.finite(d$trapnights) | d$trapnights <= 0)), call. = FALSE)
-  d <- d[is.finite(d$year) & is.finite(d$individualCount) & d$individualCount > 0 &
-           !is.na(d$scientificName) & nzchar(d$scientificName), , drop = FALSE]
-  if (!nrow(d)) return(NULL)
-  d$is_sp <- !is.na(d$taxonRank) & d$taxonRank %in% c("species", "subspecies", "speciesGroup")
-  eff_events <- d %>%
-    distinct(.data$year, .data$plotID, .data$collectDate, .data$trapnights)
-  conflicts <- eff_events %>%
-    count(.data$year, .data$plotID, .data$collectDate, name = "n") %>%
-    filter(.data$n > 1L)
-  if (nrow(conflicts))
-    stop(sprintf("%s beetle bundle has conflicting trap-night effort for %d plot-date events",
-                 site, nrow(conflicts)), call. = FALSE)
-  eff <- eff_events %>% group_by(.data$year) %>%
-    summarise(tn = sum(.data$trapnights, na.rm = TRUE), .groups = "drop")
-  catch <- d %>% group_by(.data$year) %>% summarise(
-    total = sum(.data$individualCount, na.rm = TRUE),
-    beetle_richness = dplyr::n_distinct(.data$scientificName[.data$is_sp]),
-    .groups = "drop")
-  assert_unique_year(eff, paste0(site, " beetle effort")); assert_unique_year(catch, paste0(site, " beetle catch"));
-  out <- left_join(catch, eff, by = "year", relationship = "one-to-one")
-  out %>% mutate(   # per 100 trap-nights, same scaling as mammal_cpue (both per-100-TN trap indices)
-    beetle_activity = ifelse(!is.na(.data$tn) & .data$tn > 0, 100 * .data$total / .data$tn, NA_real_),
-    site = site,
-    # Source site bundles contain catch rows, not a complete zero-catch effort
-    # table. This denominator is therefore explicitly named as catch-event effort.
-    beetle_catch_event_trap_nights = .data$tn,
-    beetle_total_catch = .data$total) %>%
-    select(site, year, beetle_activity, beetle_richness,
-           beetle_catch_event_trap_nights, beetle_total_catch)
-}
 # Event audit columns persisted for both vegetation bundle shapes (rulings R6, M1).
 # The legacy shape has no plot events, so its counts are NA and its contract is
 # named explicitly; the v2 shape fills every column from the event selection.
@@ -925,7 +872,7 @@ ann_feeds <- function(site) {
   if (!nrow(w)) NULL else w
 }
 join_all <- function(site) {
-  parts <- Filter(Negate(is.null), list(ann_daymet(site), ann_env(site), ann_phe(site), ann_feeds(site), ann_beetle(site)))
+  parts <- Filter(Negate(is.null), list(ann_daymet(site), ann_env(site), ann_phe(site), ann_feeds(site)))
   if (!length(parts)) return(NULL)
   invisible(lapply(seq_along(parts), function(i) assert_unique_year(parts[[i]], paste0(site, " part ", i))));
   Reduce(function(a,b) full_join(a,b,by=c("site","year"), relationship = "one-to-one"), parts)
@@ -948,8 +895,7 @@ SUPPORT_COLS <- c(
   "greenup_doy_additive",
   "greenup_onset_interval_median_days", "greenup_onset_interval_p90_days",
   "greenup_onset_interval_max_days",
-  FEED_EFFORT_COLS,
-  "beetle_catch_event_trap_nights", "beetle_total_catch")
+  FEED_EFFORT_COLS)
 for (col in SUPPORT_COLS) if (!col %in% names(annual)) annual[[col]] <- NA_real_
 
 # ---- signal metadata: trophic layer + display + direction-of-"more" ----
@@ -980,13 +926,13 @@ signals <- tibble::tribble(
   "mosq_activity", "Mosquito activity",            "consumer",   "per trap-nt","more mosquitoes",TRUE,
   "mosq_richness", "Mosquito richness",            "consumer",   "species",    "more species",  FALSE,
   "mosq_culex",    "Culex share (WNV group)",      "consumer",   "% of catch", "more Culex",    FALSE,
-  "beetle_activity","Ground-beetle activity",       "consumer",   "per 100 TN", "more active beetles", TRUE,
-  "beetle_richness","Ground-beetle richness",       "consumer",   "species",    "more species",  FALSE,
+  "beetle_activity","Ground-beetle activity",       "consumer",   "beetles caught per 100 trap-nights", "more beetles caught per trap-night", TRUE,
+  "beetle_richness","Ground-beetle richness (rarefied)", "consumer", "expected species in 50 beetles named to species", "more species among 50 beetles", FALSE,
   "veg_dbh_increment","Tree diameter growth",       "producer",   "cm per year","faster growth", TRUE)
-# Where each number comes from. Weather is Daymet; the five terrestrial feed products carry the
+# Where each number comes from. Weather is Daymet; the six terrestrial feed products carry the
 # label, short unit and wording the registry holds beside the unit string their feed
-# states and the effort unit; green-up, fruiting and beetles are still computed in the
-# Atlas from the product bundles until those apps publish a feed.
+# states and the effort unit; green-up and fruiting are still computed in the Atlas
+# from the product bundles until their app publishes a feed.
 signals$source <- ifelse(signals$layer == "climate", "Daymet", "computed in the Atlas")
 signals$feed_unit <- NA_character_
 signals$effort_unit <- NA_character_
@@ -1182,6 +1128,7 @@ feed_na <- function(product, what)
         attr(FEEDS[[product]], "thin_rule"))
 product_name <- function(product) switch(product, mammal = "Small Mammal", plant = "Plant Diversity",
                                           bird = "Breeding Birds", mosq = "Mosquito Pulse",
+                                          beetle = "Ground Beetle",
                                           veg = "Vegetation Structure", water = "Water Chemistry",
                                           inv = "My Little Inverts")
 na_meaning <- c(
@@ -1207,8 +1154,8 @@ na_meaning <- c(
   mosq_activity   = feed_na("mosq", "Mosquitoes per 24 trap-hours over field-season night intervals with a resolved catch."),
   mosq_richness   = feed_na("mosq", "Species per the site's fixed number of trap intervals (incidence rarefaction); compare years within a site only."),
   mosq_culex      = feed_na("mosq", "Culex share of the year's whole-trap catch; NA in a year with no catch."),
-  beetle_activity = "NA when no catch-bearing pitfall event effort is available that year; source bundles omit zero-catch events, so the denominator is incomplete. Activity-density (per 100 recorded trap-nights), not abundance.",
-  beetle_richness = "Species-level carabids only (taxonRank species/subspecies/speciesGroup); genus/family IDs excluded. NA when no identified carabid catch that year.",
+  beetle_activity = feed_na("beetle", "Ground beetles caught per 100 trap-nights, counting every sampled plot-bout including those that caught none, as the Ground Beetle app publishes it. Traps left open more than 21 days are left out. Catch reflects how active beetles are as well as how many there are."),
+  beetle_richness = feed_na("beetle", "Expected species among 50 beetles named to species, drawn at random from the year's catch (rarefaction); NA in a year with fewer than 50 named to species. A within-site index: compare years within a site only."),
   veg_dbh_increment = feed_na("veg", "Yearly trunk diameter growth of live trees of 10 cm or more measured twice about a year apart, as the Vegetation Structure app publishes it. Context only: the suite table marks it not testable in this release, so it carries no r and no vote."))
 n_gate <- c(
   precip = "Daymet: every month present", temp = "Daymet: every month present",
@@ -1223,7 +1170,7 @@ n_gate <- c(
   mammal_cpue = "feed: a thin site-year is left out", bird_index = "feed: a thin site-year is left out",
   bird_richness = "feed: a thin site-year is left out", mosq_activity = "feed: a thin site-year is left out",
   mosq_richness = "feed: a thin site-year is left out", mosq_culex = "feed: a thin site-year is left out",
-  beetle_activity = "effort>0", beetle_richness = "1+ species/yr",
+  beetle_activity = "feed: a thin site-year is left out", beetle_richness = "feed: a thin site-year is left out",
   veg_dbh_increment = "feed: a thin site-year is left out; not tested in this release")
 signal_codebook <- data.frame(
   key       = signals$key,
@@ -1247,9 +1194,7 @@ support_codebook <- tibble::tribble(
   "greenup_doy_additive", "Green-up additive-model sensitivity", "phenology", "DOY-anchored index", "later", paste("NA on exactly the same site-years as greenup_doy. Alternate unweighted species + year OLS standardization on the same eligible connected cells, evaluated over every retained species x year and summarized by the fixed-species median. Values for missing species-years are additive-model extrapolations; neither this nor the median-centered primary estimator is uniquely true.", GREENUP_INDEX_NOTE), "same >=2-species/current-support gate as greenup_doy; sensitivity only, not a ladder signal",
   "greenup_onset_interval_median_days", "Median contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final uncensored contributor survives the resolved/recurrent-species and connected-panel screens that year. Otherwise the median last-no to first-yes interval width across final contributors; tied earliest phases use the widest tied interval.", "audit only; values >14 days trigger a QC review flag; finite exactly when greenup_n_individuals > 0",
   "greenup_onset_interval_p90_days", "90th-percentile contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final contributor survives. Otherwise the type-7 90th percentile of last-no to first-yes interval widths across final contributors; it is a cadence audit, not an annual-index confidence interval.", "audit only; finite exactly when greenup_n_individuals > 0",
-  "greenup_onset_interval_max_days", "Maximum contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final contributor survives. Otherwise the widest last-no to first-yes interval among final contributors; values >30 days trigger a QC review flag.", "audit only; finite exactly when greenup_n_individuals > 0",
-  "beetle_catch_event_trap_nights", "Ground-beetle catch-event effort", "consumer", "trap-nights", "more recorded effort", "NA when no catch-bearing event with effort exists; source bundles omit zero-catch events.", ">0 required for beetle_activity; incomplete denominator",
-  "beetle_total_catch", "Ground-beetle catch", "consumer", "individuals", "more catch", "NA when the catch-only beetle bundle has no positive catch that year.", "numerator of beetle_activity")
+  "greenup_onset_interval_max_days", "Maximum contributor onset interval width", "phenology", "days", "wider timing uncertainty", "NA when no final contributor survives. Otherwise the widest last-no to first-yes interval among final contributors; values >30 days trigger a QC review flag.", "audit only; finite exactly when greenup_n_individuals > 0")
 # One effort column per feed signal in the analysis table: the feed's own effort,
 # in the feed's own unit, NA where the signal is NA.
 effort_codebook <- do.call(rbind, lapply(FEED_WIDE_KEYS, function(k) {
@@ -1436,7 +1381,7 @@ meta <- list(
     inv_ept_share = feed_caveat("inv"),
     aquatic_sites = paste("Water chemistry and aquatic invertebrates are measured at NEON's aquatic sites, whose codes differ from the terrestrial sites.",
                           "They are shown as context at their own sites, read with the same suite test their apps use, and are never paired with a terrestrial site or counted across sites."),
-    beetle_activity = "Beetle site bundles contain catch rows only. Trap-night denominator covers unique catch-bearing plot-dates and omits zero-catch events.",
+    beetle_activity = feed_caveat("beetle"),
     greenup_doy = paste("Composition-adjusted DOY-anchored onset index: earliest individual-year green-up records that are left-censored are excluded; this screen is not interval-censored modeling and can select contributors by visit timing/cadence. Resolved species need >=3 individuals in >=3 years; the largest connected species-year panel is within-species centered and equal-species weighted; annual output needs >=2 species and therefore >=6 contributors. Annual median/p90/max last-no to first-yes widths expose contributor timing uncertainty. It is not an observed pooled-median onset date.", GREENUP_INDEX_NOTE),
     greenup_doy_additive = paste("Estimator-choice sensitivity using unweighted OLS species_onset ~ scientificName + factor(year) on the same connected eligible species-year cells, standardized over the full retained species x year grid. It shares the primary index's left-censor screen and its visit-timing/cadence selection caveat. Missing species-years are additive extrapolations. Neither the additive nor median-centered standardization is uniquely true; their differences expose sensitivity to the unbalanced observation panel.", GREENUP_INDEX_NOTE),
     release_basis = paste0(
@@ -1444,7 +1389,7 @@ meta <- list(
       "its app's feed takes the release tag the feed states (release), the date the feed says its ",
       "data run to (data_through) and, when the feed says its data run past that release, the date ",
       "its provisional data begin (provisional_from); its schema is the feed contract and it carries ",
-      "no DOI. A product read from site bundles (plant phenology, ground beetles and the vegetation ",
+      "no DOI. A product read from site bundles (plant phenology and the vegetation ",
       "stand context) records the release its sibling bundles state (release, ",
       "unrecorded when an in-scope bundle states none), the DOI and schema they state (NA when none), ",
       "the latest collection month it contributes (data_through) and the first contributed month after ",

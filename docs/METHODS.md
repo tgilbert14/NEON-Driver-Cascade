@@ -7,16 +7,18 @@ read the four yearly feeds as committed that morning and the other three sibling
 2026-06-24; the section on the climate layer 2026-12-3 and the counts across sites read all nine
 siblings' watched branches as merged that evening. No such build is the canonical family: the
 canonical bytes come from the CI runner, and these counts are measured again when the family is
-promoted. The app and its downloads always show the current values.
+promoted. The ground beetle section and the count across sites were measured on the family promoted
+on 2026-12-06 (the CI runner's build, run 47714264505). The app and its downloads always show the
+current values.
 
 ## Scope
 
 An exploratory atlas of direct weather-response associations across the suite's nine NEON products.
 Seven are measured at land sites (small mammals, breeding birds, plant diversity, vegetation
 structure, plant phenology, mosquitoes and ground beetles), and the atlas **lines those seven pinned
-inputs up** at shared terrestrial field sites on a common annual calendar. Five of them (small
-mammals, plant diversity, vegetation structure's tree growth, birds and mosquitoes) are the yearly
-numbers each app publishes in its own committed feed; green-up, ground beetles and the vegetation stand
+inputs up** at shared terrestrial field sites on a common annual calendar. Six of them (small
+mammals, plant diversity, vegetation structure's tree growth, birds, mosquitoes and ground beetles)
+are the yearly numbers each app publishes in its own committed feed; green-up and the vegetation stand
 context come from the apps' committed site bundles. Water chemistry and aquatic invertebrates are
 measured at NEON's aquatic sites, whose codes differ from the land sites. They are read from their own
 feeds and shown as context at those sites, never paired with a land site and never counted across
@@ -58,8 +60,9 @@ The rework changes four things.
   that no weather driver is expected.
 - **Four yearly numbers are the product apps' own.** Small mammals, plant species and introduced
   cover, birds and mosquitoes are read from each app's committed feed (next section), so a site-year
-  reads the same in the app and here. Green-up, ground beetles and vegetation structure are still
-  computed in the Atlas from the siblings' site bundles.
+  reads the same in the app and here. Green-up, ground beetles and vegetation structure were then
+  still computed in the Atlas from the siblings' site bundles; tree growth joined the feeds with the
+  climate layer 2026-12-3, and ground beetles on 2026-12-06 (below).
 
 Site-years with a value, of 598 possible (46 sites, 2013 to 2025):
 
@@ -75,6 +78,45 @@ Six windows are new and complete at every site: pre-season temperature, October 
 to September rain, June to August temperature, August to November rain and peak snow water. The
 snow-free date exists only where Daymet models a snowpack to melt: 239 site-years at 19 sites.
 Annual rain and annual temperature stay in the table of signals and are never a stated driver.
+
+## The ground beetle feed 2026-12-06
+
+Ground beetles are read from the Ground Beetle Tracker's own feed (`data/annual_signals.rds`, the
+same contract as the other feeds), with the units and wording the beetle specialist signed on
+2026-12-06. The Atlas's own beetle rate (`ann_beetle()` in `scripts/build_cascade.R`) is gone. Its
+trap-nights counted only plot-bouts with a catch, so a plot-bout that caught nothing added no effort,
+and the two stated beetle rows (July to September rain at SRER and JORN) were held as not ready.
+
+- **Activity.** Ground beetles caught per 100 trap-nights, counting every sampled plot-bout including
+  those that caught none, with plot-bouts whose traps stayed open more than 21 days left out of both
+  the catch and the trap-nights. Catch reflects how active beetles are as well as how many there are.
+  A year the app marks thin is drawn and left out of every test.
+- **Richness.** The feed's rarefied richness, the species expected among 50 beetles named to species,
+  is in the site's annual data as `beetle_richness`. It is a within-site index: it is never drawn on
+  the timeline and never tested. At Guanica (GUAN) it is blank in every year, and the site's annual
+  data say why, from the feed's own notes: too few beetles were named to species in any year.
+- **A year with no carabid record.** The beetle bundle keeps only carabid sorting rows, so it cannot
+  tell a sample sorted with no carabids from a sample with no sorting record. The Ground Beetle app
+  gives such a site-year no rate, as it already did for a year with no usable trap-nights (YELL 2022,
+  TALL 2020). The Atlas adds no rule of its own; its contract test refuses a family in which any
+  tested beetle activity value is zero.
+- **NEON's 2023 plot cut.** NEON trapped ground beetles on 6 plots per site from 2023; JORN and
+  SRER had 10 in 2021 and 2022 (the Ground Beetle bundle). The feed says so in the note of every
+  2023 row of both signals, "6 plots per site from 2023", and the 2018 rows say "3 traps per plot
+  from 2018"; the One link year detail prints that note under a tested year. Both tested series
+  include 2023. On the promoted family, July to September rain against beetle activity at JORN:
+  8 year-pairs, 2015 to 2023, r = −0.19, p = 0.648; at SRER: 7 year-pairs, 2016 to 2023,
+  r = −0.22, p = 0.588; no clear link at both, the same n, r, p, tier and years as the Ground
+  Beetle app's own test. With 2023 left out, JORN: 7 year-pairs, 2015 to 2022, r = +0.15,
+  p = 0.756; SRER: 6 year-pairs, 2016 to 2022, r = −0.11, p = 0.700. Neither site changes tier,
+  but JORN's r turns from negative to positive, so the low-confidence beetle count across sites
+  would read 1 of 2 sites in place of 0 of 2. Over 2017 to 2022, the rate on the 6 plots NEON kept
+  for 2023 was 1.087 times the rate on every plot sampled at JORN and 0.971 times at SRER, inside
+  the 0.8 to 1.25 band; outside it the Ground Beetle app adds the ratio to the 2023 note ("2023
+  plots: 0.53x the old rate"), at BARR, MOAB, ORNL, PUUM and RMNP, where the Atlas tests no beetle
+  series. Both series keep 2023.
+- **Holds.** No measure is held as not ready now. The `not_ready` state, its colour and its legend
+  key stay for a future hold, and the contract test keeps that path tested with a hold the test makes.
 
 ## The climate layer 2026-12-4
 
@@ -219,14 +261,15 @@ other bytes.
 
 ## Yearly numbers from the product apps
 
-Small Mammal Tracker, Vegetation Structure, Water Chemistry and My Little Inverts (`main`), and Plant
-Diversity, Breeding Birds and Mosquito Pulse (`master`) each commit `data/annual_signals.rds` on the
+Small Mammal Tracker, Vegetation Structure, Ground Beetle Tracker, Water Chemistry and My Little
+Inverts (`main`), and Plant Diversity, Breeding Birds and Mosquito Pulse (`master`) each commit
+`data/annual_signals.rds` on the
 branch they deploy from: one row per site, year and signal, with the app's number, its unit, the
 effort behind it and a flag for a year too thinly sampled. The Atlas reads that file at the commit its
 source lock records and computes none of those numbers. The feed is a contract
 (`neon-annual-signals-v1`) and the build stops on any file that breaks it. The first five feeds
-below were read from phase B on; tree growth and the aquatic four joined with the climate layer
-2026-12-3.
+below were read from phase B on and ground beetles from 2026-12-06; tree growth and the aquatic four
+joined with the climate layer 2026-12-3.
 
 | Yearly measure | The product app's number | Per |
 | --- | --- | --- |
@@ -235,6 +278,7 @@ below were read from phase B on; tree growth and the aquatic four joined with th
 | Introduced plant cover | The introduced species' share of relative cover in the same bout, as a mean per plot | 1 m² quadrat-visits |
 | Bird detection index | Eligible non-flyover birds per valid six-minute count | valid six-minute counts |
 | Mosquito activity | Mosquitoes per 24 trap-hours over field-season night intervals | 24 trap-hours |
+| Ground-beetle activity | Ground beetles caught per 100 trap-nights over the year, counting every sampled plot-bout including those that caught none, with plot-bouts whose traps stayed open more than 21 days left out of both the catch and the trap-nights | trap-nights |
 | Tree diameter growth (context, not tested) | Live trees of 10 cm or more measured twice, 0.75 to 1.35 years apart, at the same point: each plot's median change, then the median over plots, filed under the year of the later reading | stems remeasured about a year apart |
 | Specific conductance (aquatic context) | The median of the monthly medians over each water year (October to September, named by the year it ends in) | sampled months |
 | Dissolved organic carbon (aquatic context) | The median of the monthly medians over each water year | sampled months |
@@ -246,9 +290,10 @@ included, in the bundle's `aquatic_long`, and the cards built from them in `aqua
 `aquatic_links`. Collection density is not population density, and EPT share is descriptive, not a
 condition score.
 
-The feeds also carry five support signals that no stated driver uses. Bird species richness and
-mosquito species richness (both rarefied to a fixed effort) and the Culex share of the mosquito catch
-are in the site's annual download; the pooled small-mammal rate and the pooled mosquito rate (day and
+The feeds also carry six support signals that no stated driver uses. Bird species richness and
+mosquito species richness (both rarefied to a fixed effort), ground-beetle species richness (rarefied
+to 50 beetles named to species) and the Culex share of the mosquito catch are in the site's annual
+download; the pooled small-mammal rate and the pooled mosquito rate (day and
 night) stay in `annual_long` only.
 
 **The contract.** Nine columns in a fixed order (site, year, signal, value, unit, effort,
@@ -283,8 +328,8 @@ Atlas held a provisional 2025 year (43 site-years) that the Breeding Birds feed,
 2024-07-16, does not have. Mosquito species richness reaches 44 sites where the Atlas's own series
 reached 46.
 
-**What stays in the Atlas.** Green-up (computed from phenology visits), ground-beetle activity
-and the vegetation stand context (basal area) are not read from a feed in this release. They are
+**What stays in the Atlas.** Green-up (computed from phenology visits) and the vegetation stand
+context (basal area) are not read from a feed in this release. They are
 read from the siblings' site bundles, and no year of theirs is marked thin. The Atlas's own support
 counts for the four phase B feed products (captures,
 trap-nights, tag and trap-event audit counts, point visits and bird counts, plant plot and
@@ -350,8 +395,8 @@ Atlas from NEON phenology visits, not a date published by the Plant Phenology ex
 
 **Thin years.** Every year with a value enters the test, except a year the product app marks thin
 (a year NEON sampled much less, such as 2020 at many sites): it is drawn hollow and left out. Where
-the yearly number is computed in the Atlas (green-up, ground beetles, vegetation structure) no year
-is marked yet. The count across sites repeats itself with 2020, and with 2020 and 2021, left out
+the yearly number is computed in the Atlas (green-up, vegetation structure) no year is marked
+yet. The count across sites repeats itself with 2020, and with 2020 and 2021, left out
 (below).
 
 ## The count across sites
@@ -382,7 +427,9 @@ with its own setting's window.
 - **Not ready and none.** A link whose yearly number is not ready is listed and nothing is counted.
   A row that states no weather driver is outside every count and has its own line.
 
-Measured on the build of the climate layer 2026-12-3 (the phase B value in brackets where it moved):
+Measured on the family promoted on 2026-12-06 with the ground beetle feed (the CI runner's build,
+run 47714264505). A value in brackets is the one before it, where it moved: on the build of the
+climate layer 2026-12-3 for ground beetles and the totals they enter, in phase B for the rest.
 
 - One link is tested. Green-up came earlier after a warmer pre-season at 22 of 24 sites with six or
   more years: exact one-sided sign test p = 301/2^24, about 0.00002, in a family of one; 22 of 24
@@ -399,13 +446,15 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
   [10 of 12]; green-up after a warmer pre-season 5 of 7; mosquitoes with a warmer June to August 5 of
   6; mosquitoes with rain in the stated season 26 of 34 [24 of 32]; birds 2 of 5; plant species with
   rain in the stated season 9 of 13 [6 of 10]; introduced cover in years with a wetter October to
-  March 0 of 1, at JORN [held].
-- Each site on its own: of the 107 expected main drivers with six or more year-pairs, 0 are
-  supported, 22 suggestive, 85 show no clear link and 0 run opposite to what was expected. By chance
-  alone, with no link at any site, about 3 of these 107 would read suggestive and about 3 opposite.
-  Of the 27 stated with moderate or strong confidence, 8 read suggestive, where fewer than one would
-  by chance; of the 80 stated with low confidence, 14 do, where about 2 would (0.025 x 27 = 0.675 and
-  0.025 x 80 = 2, rounded as in the first sentence).
+  March 0 of 1, at JORN [held]; ground beetles in years with a wetter July to September 0 of 2, at
+  JORN and SRER [not ready].
+- Each site on its own: of the 109 [107] expected main drivers with six or more year-pairs, 0 are
+  supported, 22 suggestive, 87 [85] show no clear link and 0 run opposite to what was expected. By
+  chance alone, with no link at any site, about 3 of these 109 would read suggestive and about 3
+  opposite. Of the 27 stated with moderate or strong confidence, 8 read suggestive, where fewer than
+  one would by chance; of the 82 [80] stated with low confidence, 14 do, where about 2 would (0.025 x
+  27 = 0.675 and 0.025 x 82 = 2.05, rounded as in the first sentence). The two added are the ground
+  beetle leads at JORN and SRER, both no clear link.
   None can read supported: that needs ten or more year-pairs and an expectation stated with moderate
   or strong confidence, and all 16 of these with ten or more year-pairs were stated with low
   confidence.
@@ -415,20 +464,22 @@ Measured on the build of the climate layer 2026-12-3 (the phase B value in brack
 
 `data/cascade_meta.rds` holds, for every tested link, the same count with the years NEON sampled
 less left out: 2020, and 2020 with 2021. A site left with under six year-pairs does not vote in that
-count. For green-up the counts are 22 of 24 and 14 of 17 (seven sites fall under six year-pairs).
+count. For green-up the counts are 22 of 24 and 16 of 19 (five sites fall under six year-pairs).
 The file holds no pooled correlation and no p: r is never averaged between sites, and the build
 loads no meta-analysis package.
 
 ## What is not ready to read
 
-- **Ground beetles.** The trap-nights leave out traps that caught nothing, so the rate is not yet
-  per unit of effort. Both stated beetle rows are held.
+No measure is held as not ready in this release.
+
 - **Tree growth** is not held but not tested: the suite table marks it not testable in this
   release, so its 14 stated rows show the driver and the years and no result.
 
-One switch holds a measure everywhere (`CASCADE_RESPONSES$ready` in `R/cascade_helpers.R`, today
-ground beetles only). The contract test pins it, and a hold is lifted by a commit, not by the data.
-A held row shows its driver and its years and no result. The per-setting holds on the two plant
+One switch holds a measure everywhere (`CASCADE_RESPONSES$ready` in `R/cascade_helpers.R`; no
+measure is held today). The contract test pins it, and a hold is lifted by a commit, not by the data.
+A held row shows its driver and its years and no result. Ground beetles were held this way until
+2026-12-06, when the Atlas began to read the Ground Beetle app's rate, which counts every sampled
+plot-bout. The per-setting holds on the two plant
 measures in the monsoon desert (`CASCADE_RESPONSE_HOLDS`) were lifted on 2026-12-05, when the Plant
 Diversity feed began to state each site's survey month; the contract test checks that the table is
 gone.
@@ -451,7 +502,7 @@ fallback.
 
 `data/cascade.rds` is `list(annual, annual_long, signals, priors, settings, codebook, suite_links,
 pooled, response_summary, cards, link_pairs, link_thin_pairs, aquatic_cards, aquatic_links,
-aquatic_long, site_meta, meta)`. `annual_long` holds every row of the five land feeds the Atlas
+aquatic_long, site_meta, meta)`. `annual_long` holds every row of the six land feeds the Atlas
 reads, thin years included, with the value, unit, effort, thin flag and the app's note.
 `suite_links` has one row per site, measure,
 role (lead, second or none), driver and lag, with the tier, the year-pairs, r, both p values, the
@@ -464,9 +515,8 @@ any note (the survey month, Hurricane Maria) in `note_line`. `pooled` is the cou
 the aquatic feeds' rows and the context cards built from them; nothing in them is paired with a land
 site.
 
-The yearly numbers are read from the sibling apps' committed files: the seven feeds
-(`data/annual_signals.rds`) and, for green-up, ground beetles and the vegetation stand context, the
-site bundles. The builder does not refetch NEON data or execute sibling application code. The bundle
+The yearly numbers are read from the sibling apps' committed files: the eight feeds
+(`data/annual_signals.rds`) and, for green-up and the vegetation stand context, the site bundles. The builder does not refetch NEON data or execute sibling application code. The bundle
 records, for every product, the commit, each input file's size and checksum, and for a feed its
 contract, release, data-through date and thin rule (`meta$source_products`, `meta$source_inputs`,
 `meta$feeds`), and each site's survey month where a feed states one (`meta$survey_months`).
@@ -495,8 +545,8 @@ the line is not added there.
 Each feed measure travels with its effort (`<measure>_effort`: trap-nights, 1 m² quadrat-visits,
 valid six-minute counts, trap-hours, stems remeasured), blank where the measure is blank. The yearly numbers are the
 apps' own: bird flyovers are excluded and counts with no detection are included in the bird index.
-Beetle effort contains catch-bearing events only, so that denominator is outcome-conditioned rather
-than a valid all-event CPUE denominator.
+Beetle trap-nights count every sampled plot-bout, those that caught none included, and leave out
+plot-bouts whose traps stayed open more than 21 days.
 
 Phenology excludes left-censored first visits and uses a species-centered, equal-species, DOY-anchored
 timing index with explicit contributor, species, exclusion, and onset-interval-width support. The additive

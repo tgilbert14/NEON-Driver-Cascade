@@ -36,7 +36,7 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    names the expected main driver, the years on record and the result. Where no weather driver is
    expected, the row says so and gives the reason. That is a result too.
 
-   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs), plant species and mosquitoes, no clear link for birds, not ready for ground beetles, and no weather driver stated for green-up, introduced plant cover or tree growth; each of the five stated drivers here is marked low confidence](assets/walkthrough-02-measures.jpg)
+   ![SRER's table of yearly measures: the climate setting, then one row per measure with its expected main driver, the years on record and the result: suggestive, not settled for small mammals (r = +0.73 over 8 year-pairs), plant species and mosquitoes, no clear link for ground beetles (r = −0.22 over 7 year-pairs, in the other direction) and birds, and no weather driver stated for green-up, introduced plant cover or tree growth; each of the five stated drivers here is marked low confidence](assets/walkthrough-02-measures.jpg)
 
 3. **Read the timeline.** *Weather and living records, year by year* draws the site's stated
    weather windows and every plant and animal measure as one line each, scaled to its own average
@@ -68,7 +68,7 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
    what the Atlas can and cannot say, how the expected drivers are chosen, the table of stated
    drivers, where the weather comes from, and the codebook.
 
-   ![About at SRER: five data-check flags, among them an unusually high or low year, green-up resting on a short phenology record and one stated driver whose yearly number is not ready, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
+   ![About at SRER: four data-check flags, among them an unusually high or low year and green-up resting on a short phenology record, a QC report download, and the start of the notes on what the Atlas can and cannot say](assets/walkthrough-06-about-checks.jpg)
 
 7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
    export the selected site. **One link** has the year-pairs behind the open link; **All sites** has
@@ -80,9 +80,9 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
 **One calendar for seven land products, and two aquatic ones beside it.** Small mammals, plant
 diversity, vegetation structure, plant phenology, breeding birds, mosquitoes and ground beetles,
 lined up by year at each site beside seasonal weather from Daymet. Each product keeps its own
-explorer in the suite. For small mammals, plants, tree growth, birds and mosquitoes this app reads
-the yearly number that explorer publishes in its own feed, so a site-year reads the same in both. It
-computes only green-up, ground beetles and the vegetation stand context, and lines everything up by
+explorer in the suite. For small mammals, plants, tree growth, birds, mosquitoes and ground beetles
+this app reads the yearly number that explorer publishes in its own feed, so a site-year reads the
+same in both. It computes only green-up and the vegetation stand context, and lines everything up by
 year. Water chemistry and aquatic invertebrates are read from their explorers' feeds the same way
 and shown as context at NEON's aquatic sites, each card as its explorer shows it.
 
@@ -107,8 +107,8 @@ of site results, how many chance alone would give.
 ![The every-site table ordered by climate setting: cold desert and cold, snow-bound sites against eight measures, tree growth among them, with cells reading no clear link, suggestive, too few years or none stated](assets/highlight-every-site-grid.jpg)
 
 **Data checks you can open.** Flags for excluded green-up records, years far from a site's usual,
-stated drivers whose yearly number is not ready and other values worth a second look, each with its
-rows, a per-flag CSV and a full QC report.
+stated drivers with under six year-pairs and other values worth a second look, each with its rows, a
+per-flag CSV and a full QC report.
 
 **Exports with provenance.** Every CSV export carries the bundle's build stamp and the nine source
 commits in its header, so a number can be traced to the sibling data it came from.
@@ -151,7 +151,7 @@ What the main signals measure:
 | Small-mammal catch index | The Small Mammal Tracker's own yearly number, read from its feed: captures per 100 trap-nights in each plot and month, minus what the site usually catches in that calendar month, averaged over the year. Zero is a usual year for the months trapped. A relative index within one site, not a headcount and not comparable across sites. A year with under 3 trapped months or under 300 trap-nights is thin. |
 | Bird detection index | The Breeding Bird Explorer's own number, read from its feed: eligible non-flyover birds per valid six-minute count, counts with no detection included. Descriptive only. A year whose valid counts are under half the site's median is thin. |
 | Mosquito activity | The Mosquito Pulse's own number, read from its feed: mosquitoes per 24 trap-hours over field-season night intervals, annual rather than matched to a season. A year whose sampled weeks or effort fall under half the site's median year, or whose night trapping covered under half of the site's usual season, is thin. |
-| Ground-beetle activity | Catch per 100 trap-nights, computed in the Atlas. Its effort covers only events with a catch, so it is not a valid catch-per-effort series and the stated beetle rows are held as "Not ready". |
+| Ground-beetle activity | The Ground Beetle Tracker's own number, read from its feed: ground beetles caught per 100 trap-nights, counting every sampled plot-bout including those that caught none, with traps left open more than 21 days left out. Catch reflects how active beetles are as well as how many there are. A year whose trap-nights are under half the site's median year, or come mostly from traps left open more than 21 days, is thin. The feed's rarefied richness (species expected among 50 beetles named to species) is in the site's annual data; it compares years within one site only and is not tested. |
 | Plant species per 1 m² quadrat, introduced cover | The Plant Diversity Explorer's own numbers, read from its feed: mean species per 1 m² quadrat, and the introduced share of relative cover, in the site's fixed survey bout. A year with fewer than the larger of 5 and half the site's median plots is thin. The feed states the month each site's bout usually falls in, and the stated driver follows it: at Santa Rita the survey is usually in August, so the summer monsoon rain of the same year leads; at Jornada it is usually in April, so the winter rain leads. Introduced cover at Santa Rita waits for a spring survey. |
 | Tree diameter growth | The Vegetation Structure Explorer's own number, read from its feed: yearly trunk diameter growth of live trees of 10 cm or more measured twice about a year apart (each plot's median change, then the median over plots). Shown as context: the suite table marks it not testable in this release, so it shows its stated driver, where one is stated, and never an r, a test or a vote. A year with fewer than 5 plots or 20 stems remeasured is thin. |
 | Specific conductance, dissolved organic carbon | The Water Chemistry Analyte Viewer's own numbers, read from its feed: the median of the monthly medians over each water year (October to September, named by the year it ends in). Shown as context at the aquatic sites, as the explorer's card shows them. |
@@ -189,10 +189,10 @@ monthly charts: they have missing months at many sites, and a season with a miss
 totalled.
 
 - **How it is built.** `scripts/rebuild_all.R` reads, at recorded commits, the yearly numbers the
-  Small Mammal, Plant Diversity, Vegetation Structure, Breeding Bird, Mosquito, Water Chemistry and
-  My Little Inverts apps publish in their own `data/annual_signals.rds` (contract
+  Small Mammal, Plant Diversity, Vegetation Structure, Breeding Bird, Mosquito, Ground Beetle, Water
+  Chemistry and My Little Inverts apps publish in their own `data/annual_signals.rds` (contract
   `neon-annual-signals-v1`, checked on every build; the Atlas computes none of those numbers), the
-  Plant Phenology and Ground Beetle site bundles and the Vegetation Structure stand bundles, the
+  Plant Phenology site bundles and the Vegetation Structure stand bundles, the
   suite's climate bundles (`data/climate.rds`, `data/climate_aquatic.rds` and
   `data/aquatic_settings.csv`) and its table of stated drivers (`data/driver_priors.csv`). It does
   not download from NEON or Daymet or run sibling code, and it calls the suite's climate method
@@ -202,13 +202,13 @@ totalled.
 - **Last refresh.** The About tab's *Snapshot and provenance* fold shows the source state, the
   analysis cutoff and the nine source commits of the deployed build, and *Source data products*
   lists each product's release and data-through month; this file does not repeat them.
-- **Release.** The seven feeds state the NEON release their numbers come from (`RELEASE-2026` at
+- **Release.** The eight feeds state the NEON release their numbers come from (`RELEASE-2026` at
   the last build) and the date their data run to. The Water Chemistry feed also states the date its
   provisional data begin (2025-01-06), and the Atlas keeps that date apart from the release. The
   data-through line on This site covers the seven products measured at land sites; the aquatic card
   on All sites gives water chemistry and aquatic invertebrates their own line. The Plant Phenology
-  and Ground Beetle site bundles the Atlas reads record no release, and the app says so for them. A
-  feed carries no release DOI, so the app shows a DOI link only where a sibling bundle declares one.
+  site bundles the Atlas reads record no release, and the app says so for them. A feed carries no
+  release DOI, so the app shows a DOI link only where a sibling bundle declares one.
 - **How to cite NEON.** Cite each product you use with its release, following
   [NEON's citation guidelines](https://www.neonscience.org/data-samples/guidelines-policies/citing):
   "NEON (National Ecological Observatory Network). *Product name* (*DPID*), *RELEASE-YYYY*.

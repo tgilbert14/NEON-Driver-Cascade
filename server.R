@@ -63,6 +63,18 @@ server <- function(input, output, session) {
     cd <- CARDS[CARDS$site == site & CARDS$response == response, , drop = FALSE]
     if (nrow(cd) && grepl(CASCADE_MARIA_LINE, cd$note_line[1], fixed = TRUE)) CASCADE_MARIA_LINE else ""
   }
+  # The note a product app's feed gives a year it does not mark thin, as one line
+  # led by the app's suite name; NULL when there is none. Read from the feed rows
+  # the bundle keeps (annual_long), so it needs no rebuild. Printed in two places:
+  # the year detail on One link and the year's pin card on the timeline.
+  feed_note_line <- function(site, key, year) {
+    if (is.null(ANNUAL_LONG) || length(key) != 1L || is.na(key)) return(NULL)
+    r <- ANNUAL_LONG[ANNUAL_LONG$site == site & ANNUAL_LONG$key == key & ANNUAL_LONG$year == year &
+                       !ANNUAL_LONG$thin, , drop = FALSE]
+    if (nrow(r) != 1L || !nzchar(trimws(r$note[1]))) return(NULL)
+    app <- SUITE_APPS$name[SUITE_APPS$key == r$product[1]]
+    sprintf("Note from the %s app: %s", if (length(app)) app[1] else "product", r$note[1])
+  }
   pairs_word <- function(lag, n) {
     w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
     paste0(w, if (isTRUE(n == 1L)) "" else "s")
@@ -149,9 +161,6 @@ server <- function(input, output, session) {
       # the feed's own effort for the year, in the feed's own unit
       v <- g(paste0(k, "_effort")); u <- sig_effort_unit(k)
       if (is.finite(v) && nzchar(u)) return(sprintf("%s %s", fmt_eff(v), u))
-    } else if (grepl("^beetle_", k)) {
-      v <- g("beetle_catch_event_trap_nights")
-      if (is.finite(v)) return(sprintf("%s trap-nights, catch-bearing events only", fmt_int(v)))
     }
     NULL
   }
@@ -486,9 +495,14 @@ server <- function(input, output, session) {
            yref = paste0(if (i == 1) "y" else paste0("y", i), " domain"), y = 1, yanchor = "bottom",
            showarrow = FALSE)
     })
-    # One pin card per plotted point: the year, the value and its support, and
-    # how many of this site's stated links use that year of the signal.
+    # One pin card per plotted point: the year, the value and its support, how
+    # many of this site's stated links use that year of the signal, and the note
+    # the product app gives that year (the same line as the year detail). Only
+    # years with a value: a thin year is blank here and gets its own card below,
+    # which must be the only card under its key, since the widget's JSON renames
+    # a second card under one key ("<key>.1") and the page never shows it.
     zs <- do.call(rbind, dl[present])
+    zs <- zs[is.finite(zs$raw), , drop = FALSE]
     lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
     lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
     cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
@@ -501,7 +515,8 @@ server <- function(input, output, session) {
         c("Value", fmt_val(zs$raw[i], k)),
         c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
         c("Effort", support_text(k, row) %||% "not recorded"),
-        c("Year enters", in_links))))
+        c("Year enters", in_links)),
+        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
     }), paste(zs$key, zs$year, sep = "|"))
     # one card per thin point too: the value the app computed, the effort behind it and why
     # the app marks it thin; a thin year is never part of a stated link
@@ -777,6 +792,9 @@ server <- function(input, output, session) {
     R <- reg_row(L$response); a <- ann(); arow <- a[a$year == yr, , drop = FALSE]
     sigs <- setdiff(LADDER_KEYS, SIGNALS$key[SIGNALS$layer == "climate"])
     sigs <- sigs[vapply(sigs, function(k) nrow(arow) == 1L && is.finite(arow[[k]][1]), logical(1))]
+    # A tested year's note from the product app's feed (a design change, a bout left
+    # out), in the app's own words; a thin year's note is in its sd-thin line.
+    note_line <- if (is_thin) NULL else feed_note_line(input$site, R$signal, yr)
     div(id = "scatterDetailPanel", class = "scatter-detail", role = "region",
       tabindex = "-1", `aria-live` = "polite", `aria-atomic` = "true",
       `aria-label` = sprintf("Details for %d at %s", yr, input$site),
@@ -788,6 +806,7 @@ server <- function(input, output, session) {
         span(class = "sd-resp", sprintf("%s, %d: %s", R$noun, yr, fmt_val(row$y, R$signal)))),
       if (is_thin) p(class = "sd-thin", sprintf("The product app marks %d thin%s, so it is drawn hollow and left out of the test.",
                                                yr, if (nzchar(thin_row$note[1])) sprintf(" (%s)", thin_row$note[1]) else "")),
+      if (!is.null(note_line)) p(class = "sd-note", climate_nbsp(note_line)),
       div(class = "sd-sigs", lapply(sigs, function(k)
         span(class = "sd-chip", tags$b(sig_label(k)), sprintf(" %s", fmt_val(arow[[k]][1], k))))))
   })
@@ -859,7 +878,7 @@ server <- function(input, output, session) {
     tagList(
       p(class="qc-cap-note qc-intro", "Each flag marks a value worth a second look, not an error. ",
         info_pop("Why these are flags, not bugs",
-          p("The atlas applies stated rules: green-up years need enough recurrent species and plants that were not already active at the first visit, a stated driver needs six year-pairs before any direction is read, and some yearly numbers are held as not ready."),
+          p("The atlas applies stated rules: green-up years need enough recurrent species and plants that were not already active at the first visit, and a stated driver needs six year-pairs before any direction is read."),
           p("This panel shows ", tags$b("where those rules bit"), " for the selected site, ranked worst-first, so a reader checks a thin or missing value before reading too much into it."))),
       div(class="qc-flags", lapply(qf, function(f){
         clickable <- !identical(f$level, "clean") && f$n > 0
@@ -1395,10 +1414,10 @@ server <- function(input, output, session) {
         gloss("The timeline", "Each strip is one measurement layer, scaled to that signal's own average year: up is above average, down is below. Compare timing, not heights; stacking the strips does not test a chain.")),
 
       div(class="about-card", h3(bs_icon("database"), " Data and limits"),
-        p("Small mammals, plants, birds, mosquitoes, tree growth, water chemistry and aquatic invertebrates are each product app's own yearly number, read from the feed that app publishes; the Atlas does not recompute them. Green-up and ground beetles are still computed in the Atlas from the product bundles. ",
+        p("Small mammals, plants, birds, mosquitoes, ground beetles, tree growth, water chemistry and aquatic invertebrates are each product app's own yearly number, read from the feed that app publishes; the Atlas does not recompute them. Green-up is still computed in the Atlas from the product bundles. ",
           tags$b(MAMMAL_UI$about_label), MAMMAL_UI$about_text,
           tags$b("Plant species"), " per 1 m\u00b2 quadrat in the monsoon desert follows the month of each site's survey, which the Plant Diversity feed states: at an August survey the expected main driver is the summer monsoon rain of the same year, and at an April survey the winter rain before it. At an August survey the winter rain is still counted in the corrected p and is never listed as a result of its own. ",
-          tags$b("Ground beetles"), " are held as not ready: the trap-nights leave out traps that caught nothing, so the rate is not yet per unit of effort. ",
+          tags$b("Ground beetles"), " are counted per 100 trap-nights over every sampled plot-bout, those that caught none included, with traps left open more than 21 days left out. Catch reflects how active beetles are as well as how many there are. Rarefied beetle richness (the species expected among 50 beetles named to species) compares years within one site only, so it is in the site's annual data and is not tested. ",
           tags$b("Tree growth"), " is shown as context: the suite table marks it not testable in this release, so its stated driver is shown with no r and no count. ",
           tags$b("Water chemistry"), " is a water-year number (October to September, named by the year it ends in). ",
           tags$b("Years"), " a product app marks thin are drawn hollow and left out of every test. ",
@@ -1465,11 +1484,13 @@ server <- function(input, output, session) {
       # codebook is the source of truth, so a future builder field cannot be
       # silently omitted by a stale hand-maintained keep-vector here.
       cols <- c("year", CODEBOOK$key[CODEBOOK$key %in% names(a)])
+      beetle_blank <- beetle_richness_blank_line(ANNUAL_LONG, input$site)
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s (%s), %s", input$site, site_slabel(input$site), site_name(input$site)),
                MAMMAL_UI$export_header,
                sprintf("# %s", weather_source_sentence()),
                "# A weather window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ends. temp_preseason is this site's own pre-season window.",
-               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.")
+               "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.",
+               if (!is.null(beetle_blank)) sprintf("# beetle_richness is blank in every year at this site. %s", beetle_blank))
       writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(a[, cols, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
@@ -1558,8 +1579,8 @@ server <- function(input, output, session) {
                              htmlEscape(WEATHER_SOURCE$name), WEATHER_SOURCE$years[1], WEATHER_SOURCE$years[2]))),
         tags$li(HTML("<b>greenup_doy</b> is a legacy key for a full-precision, DOY-anchored composition-adjusted timing index computed in the Atlas, not a pooled observed date. Left-censored earliest records are excluded; retained species need &ge;3 bounded individual midpoint estimates in &ge;3 years. The connected, species-centered/equal-species annual index needs &ge;2 recurrent species and therefore at least 6 contributors. <b>greenup_doy_additive</b> fits an unweighted species+year model over the same eligible cells as an alternate method; it is a sensitivity field, not a second timeline signal. Both are retrospective full-panel standardizations: a refresh can revise historical values when the eligible species&times;year panel changes. Censoring, exclusions, contributor/species support, reference, interval-width diagnostics, and snapshot hashes are exported.")),
         tags$li(HTML(MAMMAL_UI$codebook_note)),
-        tags$li(HTML("<b>plant_richness</b> = mean species per 1 m&sup2; quadrat in the site's fixed survey bout, and <b>plant_intro_pct</b> = the introduced share of relative cover (canonical <code>I</code> only; ambiguous <code>NI</code> is unknown, not introduced), each the Plant Diversity app's own yearly number read from its feed; <code>plant_richness_effort</code> and <code>plant_intro_pct_effort</code> are quadrat-visits. In the monsoon desert the stated plant rows are held as not ready until the app states the month its survey falls in. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity.")),
-        tags$li(HTML("<b>bird_index</b> = eligible non-flyover birds per valid six-minute count, counts with no detection included; <b>bird_richness</b> = species expected in the site's fixed number of valid counts, so compare years within a site only. <b>mosq_activity</b> = mosquitoes per 24 trap-hours over field-season night intervals; <b>mosq_richness</b> = species per the site's fixed number of trap intervals. Each is the product app's own yearly number read from its feed, NA for a year the app marks thin (the value stays in the bundle's <code>annual_long</code> table). Beetle effort includes catch-bearing events only, so its outcome-conditioned denominator is not a valid CPUE series and the stated beetle drivers are held as not ready.")),
+        tags$li(HTML("<b>plant_richness</b> = mean species per 1 m&sup2; quadrat in the site's fixed survey bout, and <b>plant_intro_pct</b> = the introduced share of relative cover (canonical <code>I</code> only; ambiguous <code>NI</code> is unknown, not introduced), each the Plant Diversity app's own yearly number read from its feed; <code>plant_richness_effort</code> and <code>plant_intro_pct_effort</code> are quadrat-visits. In the monsoon desert the expected main driver for the plant rows follows the month of each site's survey, which the feed states. <b>fruiting_pct</b> is an opportunistic maximum across observed eligible months (&ge;5 individuals), not a fixed-season annual estimate. <code>fruiting_n_eligible_months</code> and <code>fruiting_peak_n_individuals</code> expose unequal observation opportunity.")),
+        tags$li(HTML("<b>bird_index</b> = eligible non-flyover birds per valid six-minute count, counts with no detection included; <b>bird_richness</b> = species expected in the site's fixed number of valid counts, so compare years within a site only. <b>mosq_activity</b> = mosquitoes per 24 trap-hours over field-season night intervals; <b>mosq_richness</b> = species per the site's fixed number of trap intervals. <b>beetle_activity</b> = ground beetles caught per 100 trap-nights, every sampled plot-bout counted including those that caught none, traps left open more than 21 days left out; <b>beetle_richness</b> = species expected among 50 beetles named to species, so compare years within a site only. Each is the product app's own yearly number read from its feed, NA for a year the app marks thin (the value stays in the bundle's <code>annual_long</code> table).")),
         if (VEG_EVENT_SHAPED)
           tags$li(HTML("<b>Conditional woody structure</b> (per site, not annual) is the mean live basal area m&sup2;/ha over plots whose selected survey has a qualifying live stem. Each plot contributes its latest usable NEON survey, and its stems are divided by that survey's own sampled area. <code>veg_n_plots</code>, <code>veg_area_eligible_plots</code>, and <code>veg_record_plots</code> expose its denominator, and <code>veg_event_year_min</code> to <code>veg_event_year_max</code> give the survey years. The Atlas keeps the conditional estimand: plots whose selected survey has no qualifying live stem, including NEON-recorded absences, are left out rather than counted as zero; this is not a site-wide stock or productivity rate."))
         else

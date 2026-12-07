@@ -873,6 +873,19 @@ every product the suite registry marks as an Atlas input (today including Mosqui
 publisher pushes the fixed review branch `automation/atlas-data-refresh`, and `publish` defaults to false (a
 rebuild that still runs every gate). Its rebuild runs in the second week, after the products settle.
 
+**The yearly feed.** Every Atlas input except Plant Phenology commits `data/annual_signals.rds` on its watched
+branch (contract `neon-annual-signals-v1`): one row per site, year and signal with the app's own number, its
+unit, the effort behind it, a `thin` flag and a `note`. The Atlas reads it at the commit its source lock
+records, computes none of those numbers, and stops the build on a file that breaks the contract
+(`CASCADE_FEED_COLUMNS` and `cascade_feed_problems()` in its `R/source_adapters.R`). **A zero in a feed rests
+on a recorded outcome, never on absent rows.** A zero needs recorded effort and a record that says none was
+found: Mosquito Pulse's BARR 2021 zero rests on 52 sampled trap records, each with `targetTaxaPresent` "N".
+When the rows that would say so are missing, the year has no value: `value` is NA, `thin` is TRUE and `note`
+says why. Worked example: the Ground Beetle bundle keeps carabid sorting rows only and cannot tell "sorted,
+none found" from "no sorting record", so its feed rated DSNY 2013 and OSBS 2013 at 0 beetles per 100
+trap-nights over 3,654 and 2,506 trap-nights; since its PR #41 (`5a85175`) both years are thin, with no rate
+and a note. The Atlas's stage-4 check refuses a tested ground-beetle zero; no other feed is gated for this yet.
+
 ---
 
 ## 7. Per-app readiness checklist (audit every app against this)
