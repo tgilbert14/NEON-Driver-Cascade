@@ -483,9 +483,11 @@ shiny::testServer(server, {
 
   # A tested year whose feed row carries a note: the year detail prints that note once,
   # as the feed gives it, after "Note from the <app> app:" with the app's suite name.
-  # One case for each feed product whose tested years carry a note, from the feed rows
-  # (annual_long) and the lead's year-pairs. A thin year keeps its note in the sd-thin
-  # line only, and a tested year without a note prints no note line.
+  # Two cases for each feed product whose tested years carry a note, from the feed rows
+  # (annual_long) and the lead's year-pairs: the first in site order and the newest
+  # year (for ground beetles, JORN 2018 and the 2023 plot cut at SRER). Each case prints
+  # the line it read, so the log shows the notes. A thin year keeps its note in the
+  # sd-thin line only, and a tested year without a note prints no note line.
   unescape <- function(x) gsub("&amp;", "&", gsub("&lt;", "<", gsub("&gt;", ">", gsub("&#39;", "'",
     gsub("&quot;", "\"", x, fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE)
   flat <- function(x) gsub("\\s+", " ", gsub(" ", " ", x))
@@ -506,7 +508,12 @@ shiny::testServer(server, {
   lead_years <- lead_years[order(lead_years$product, lead_years$site, lead_years$response,
                                  lead_years$response_year, method = "radix"), , drop = FALSE]
   noted <- lead_years[!lead_years$thin & nzchar(trimws(lead_years$note)), , drop = FALSE]
-  note_cases <- noted[!duplicated(noted$product), , drop = FALSE]
+  newest <- noted[order(noted$product, noted$response_year, noted$site, noted$response,
+                        method = "radix"), , drop = FALSE]
+  note_cases <- unique(rbind(noted[!duplicated(noted$product), , drop = FALSE],
+                             newest[!duplicated(newest$product, fromLast = TRUE), , drop = FALSE]))
+  note_cases <- note_cases[order(note_cases$product, note_cases$response_year, note_cases$site,
+                                 method = "radix"), , drop = FALSE]
   if (!nrow(note_cases))
     stop("no tested year carries a feed note, so the year detail's note line is untested", call. = FALSE)
   for (i in seq_len(nrow(note_cases))) {
@@ -517,6 +524,8 @@ shiny::testServer(server, {
         grepl('class="sd-thin"', d$html, fixed = TRUE))
       stop(sprintf("%s %s %d: the year detail does not print the feed's note once as \"%s\"",
                    nc$site, nc$response, nc$response_year, want), call. = FALSE)
+    cat(sprintf("[PASS] the year detail at %s %s %d prints \"%s\" once\n",
+                nc$site, nc$response, nc$response_year, want))
   }
   bare <- lead_years[!lead_years$thin & !nzchar(trimws(lead_years$note)), , drop = FALSE][1L, ]
   d <- detail_at(bare$site, bare$response, bare$response_year)
@@ -532,10 +541,8 @@ shiny::testServer(server, {
       times_in(flat(tn$note), d$text) != 1L)
     stop(sprintf("%s %s %d: a thin year's note is not printed once, in its thin line",
                  tn$site, tn$response, tn$response_year), call. = FALSE)
-  cat(sprintf("[PASS] the year detail prints a tested year's feed note once, led by the app's name (%s); a thin year's note stays in its thin line (%s %s %d); a year without a note prints none (%s %s %d)\n",
-              paste(sprintf("%s %s %s %d", note_cases$product, note_cases$site, note_cases$response,
-                            note_cases$response_year), collapse = "; "),
-              tn$site, tn$response, tn$response_year, bare$site, bare$response, bare$response_year))
+  cat(sprintf("[PASS] the year detail prints a tested year's feed note once, led by the app's name (%d cases above); a thin year's note stays in its thin line (%s %s %d); a year without a note prints none (%s %s %d)\n",
+              nrow(note_cases), tn$site, tn$response, tn$response_year, bare$site, bare$response, bare$response_year))
 
   # The network view. Only a tested link prints a p, with its family size. Rows
   # stated with low confidence are counted across sites with no sign test and
