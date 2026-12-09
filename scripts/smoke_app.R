@@ -126,7 +126,7 @@ if (!is.list(rendered) || !is.character(rendered$html) ||
 # in a browser that focus goes back to the control that opened a dialog (DIALOG_OPENERS in
 # ci/app.conf); this keeps the block unforked and in the page. A new suite version of the
 # block changes the md5 here too.
-dialog_focus_md5 <- "338865f7e26cdabb3a69d02cb55c52fc"
+dialog_focus_md5 <- "8f62d373fa194fc91c31a124a2ef33ed"
 if (!file.exists("www/dialog-focus.js") ||
     !identical(unname(tools::md5sum("www/dialog-focus.js")), dialog_focus_md5) ||
     !grepl('<script src="dialog-focus\\.js\\?v=[0-9]+" defer></script>', paste(rendered$head, collapse = "\n")))

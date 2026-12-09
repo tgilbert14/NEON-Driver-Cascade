@@ -46,12 +46,15 @@ changed and the bundle and the codebook do not change, so the `pinned` run shoul
   words as the `mammal_cpue` and `mosq_activity` notes carried, and a pooled series has no column in
   these exports (157 pooled notes in all, 25 worded differently, 24 of them thin). None of the 2,164
   notes holds " | ".
-- **The shared dialog block** `www/dialog-focus.js`, version 3 (md5 `338865f7e26cdabb3a69d02cb55c52fc`,
-  3,119 bytes), loads from `ui.R` after `cascade.js`, deferred; the smoke pins its md5. The help dialog
+- **The shared dialog block** `www/dialog-focus.js`, version 4 (md5 `8f62d373fa194fc91c31a124a2ef33ed`,
+  3,865 bytes), loads from `ui.R` after `cascade.js`, deferred; the smoke pins its md5. The help dialog
   returns focus to "How to read this" after Escape and after "Got it", and the next Tab reaches the
   report download (on `cae92f4`, `<body>` and then the skip link). Check 5b: none (the Atlas has one
   dialog, so no chain). Check 5c, once: focus on `#help`, a bare jQuery show and shown, blur, hide and
-  hidden: `<body>` keeps focus 120 ms later.
+  hidden: `<body>` keeps focus 120 ms later. Check 5d: none (the one `showModal()` answers
+  `input$help`, the "How to read this" button; a chart mark opens a pinned card or the year detail,
+  never a dialog). `ci/phone.mjs` is the suite template version 2 (md5
+  `e36cabf38645d40ddc859727a9320336`).
 - **How to run the browser checks** (Playwright and Chromium on your own machine; no workflow installs a
   browser): `NODE_PATH="$(npm root -g)" node ci/phone.mjs` (the suite template; `DIALOG_OPENERS="#help"`
   in `ci/app.conf`) and `NODE_PATH="$(npm root -g)" node ci/browser.mjs` (the Atlas's own: the
@@ -59,10 +62,11 @@ changed and the bundle and the codebook do not change, so the `pinned` run shoul
   from the checkout, which boots only when `manifest.json` matches the files: after the `pinned` run's
   manifest is in, or in a scratch copy with its manifest rewritten. On such a copy of this branch,
   `ci/phone.mjs` printed "phone ok: ?site=HARV, then KONZ through the picker, at 390 px; the band named
-  KONZ 237 ms after Explore; focus went back to #help after Escape and Close at 1440 px and to #help at
+  KONZ 349 ms after Explore; focus went back to #help after Escape and Close at 1440 px and to #help at
   390 px; no update refused" and `ci/browser.mjs` "browser ok: 27 checks".
 - **Checks that fail on the old code.** The smoke against `cae92f4`'s app stops at the dialog block
-  guard; against `d2d7ff7` (version 1 of the block) at the same guard, and with the guard set to
+  guard; against `20640e2` (version 3 of the block) and `d2d7ff7` (version 1) at the same guard, and
+  against `d2d7ff7` with the guard set to
   version 1, at "the timeline has no polite live region of its own to read out the card its picker
   opens". The four export note checks, run one by one against `cae92f4`, all fail; the " | " guard
   fails on a planted note. `ci/browser.mjs` fails 12 of 13 against `cae92f4` (only "no console
