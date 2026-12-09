@@ -430,7 +430,9 @@ server <- function(input, output, session) {
   })
 
   # ---- the year-by-year chart ----
-  output$ladderPlot <- renderPlotly({
+  # The timeline's series and its pin cards, built once for the chart and for its
+  # keyboard picker (output$ladderPicker), so a card opened either way is the same card.
+  ladder_model <- reactive({
     a <- ann(); req(nrow(a)); lk <- links(); wk <- site_weather_keys(lk)
     layers <- c("climate","phenology","producer","consumer")
     dl <- lapply(layers, function(L) ladder_layer(a, SIGNALS, L, keys = if (L == "climate") names(wk) else NULL))
@@ -440,6 +442,53 @@ server <- function(input, output, session) {
     thin_dl <- lapply(layers, function(L) ladder_thin(ANNUAL_LONG, input$site, dl[[L]]))
     names(thin_dl) <- layers
     present <- layers[vapply(dl, function(x) !is.null(x) && nrow(x)>0, logical(1))]
+    if (!length(present)) return(list(dl = dl, thin_dl = thin_dl, present = present, cards = list(), thin_keys = character()))
+    # One pin card per plotted point: the year, the value and its support, how
+    # many of this site's stated links use that year of the signal, and the note
+    # the product app gives that year (the same line as the year detail). Only
+    # years with a value: a thin year is blank here and gets its own card below,
+    # which must be the only card under its key, since the widget's JSON renames
+    # a second card under one key ("<key>.1") and the page never shows it.
+    zs <- do.call(rbind, dl[present])
+    zs <- zs[is.finite(zs$raw), , drop = FALSE]
+    lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+    lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
+    cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
+      k <- zs$key[i]; yr <- zs$year[i]; row <- a[a$year == yr, , drop = FALSE]
+      used <- sum((lp$driver == k & lp$year == yr) | (lp$signal == k & lp$response_year == yr))
+      in_links <- if (!used) "No stated link uses this year"
+        else sprintf("%d stated link%s at this site", used, if (used == 1L) "" else "s")
+      list(x = yr, y = zs$z[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
+        c("Signal", zs$label[i]),
+        c("Value", fmt_val(zs$raw[i], k)),
+        c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
+        c("Effort", support_text(k, row) %||% "not recorded"),
+        c("Year enters", in_links)),
+        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
+    }), paste(zs$key, zs$year, sep = "|"))
+    # one card per thin point too: the value the app computed, the effort behind it and why
+    # the app marks it thin; a thin year is never part of a stated link
+    thin_keys <- character()
+    ths <- do.call(rbind, thin_dl[present])
+    if (!is.null(ths) && nrow(ths)) {
+      tc <- stats::setNames(lapply(seq_len(nrow(ths)), function(i) {
+        k <- ths$key[i]
+        list(x = ths$year[i], y = ths$z[i], html = pin_card_html(sprintf("%d · %s", ths$year[i], input$site), list(
+          c("Signal", ths$label[i]),
+          c("Value", fmt_val(ths$raw[i], k)),
+          c("Against its average year", sprintf("%+.2f standard deviations, from the years that enter the tests", ths$z[i])),
+          c("Effort", if (nzchar(ths$effort_unit[i])) sprintf("%s %s", fmt_eff(ths$effort[i]), ths$effort_unit[i]) else "not recorded"),
+          c("Year enters", "No stated link: the product app marks this year too thinly sampled"),
+          c("Why thin", if (nzchar(ths$note[i])) ths$note[i] else "not given"))))
+      }), paste(ths$key, ths$year, sep = "|"))
+      cards <- c(cards, tc)
+      thin_keys <- names(tc)
+    }
+    list(dl = dl, thin_dl = thin_dl, present = present, cards = cards, thin_keys = thin_keys)
+  })
+
+  output$ladderPlot <- renderPlotly({
+    m <- ladder_model(); dl <- m$dl; thin_dl <- m$thin_dl; present <- m$present; cards <- m$cards
     if (!length(present)) return(note_plot("No multi-year signals to align at this site"))
     # Per-LAYER hue ramp (one encoding): every line in a strip shares its layer's
     # colour family (climate=blue, green-up=lime, producers=forest, consumers=cardinal),
@@ -495,45 +544,6 @@ server <- function(input, output, session) {
            yref = paste0(if (i == 1) "y" else paste0("y", i), " domain"), y = 1, yanchor = "bottom",
            showarrow = FALSE)
     })
-    # One pin card per plotted point: the year, the value and its support, how
-    # many of this site's stated links use that year of the signal, and the note
-    # the product app gives that year (the same line as the year detail). Only
-    # years with a value: a thin year is blank here and gets its own card below,
-    # which must be the only card under its key, since the widget's JSON renames
-    # a second card under one key ("<key>.1") and the page never shows it.
-    zs <- do.call(rbind, dl[present])
-    zs <- zs[is.finite(zs$raw), , drop = FALSE]
-    lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
-    lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
-    cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
-      k <- zs$key[i]; yr <- zs$year[i]; row <- a[a$year == yr, , drop = FALSE]
-      used <- sum((lp$driver == k & lp$year == yr) | (lp$signal == k & lp$response_year == yr))
-      in_links <- if (!used) "No stated link uses this year"
-        else sprintf("%d stated link%s at this site", used, if (used == 1L) "" else "s")
-      list(x = yr, y = zs$z[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
-        c("Signal", zs$label[i]),
-        c("Value", fmt_val(zs$raw[i], k)),
-        c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
-        c("Effort", support_text(k, row) %||% "not recorded"),
-        c("Year enters", in_links)),
-        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
-    }), paste(zs$key, zs$year, sep = "|"))
-    # one card per thin point too: the value the app computed, the effort behind it and why
-    # the app marks it thin; a thin year is never part of a stated link
-    ths <- do.call(rbind, thin_dl[present])
-    if (!is.null(ths) && nrow(ths)) {
-      tc <- stats::setNames(lapply(seq_len(nrow(ths)), function(i) {
-        k <- ths$key[i]
-        list(x = ths$year[i], y = ths$z[i], html = pin_card_html(sprintf("%d · %s", ths$year[i], input$site), list(
-          c("Signal", ths$label[i]),
-          c("Value", fmt_val(ths$raw[i], k)),
-          c("Against its average year", sprintf("%+.2f standard deviations, from the years that enter the tests", ths$z[i])),
-          c("Effort", if (nzchar(ths$effort_unit[i])) sprintf("%s %s", fmt_eff(ths$effort[i]), ths$effort_unit[i]) else "not recorded"),
-          c("Year enters", "No stated link: the product app marks this year too thinly sampled"),
-          c("Why thin", if (nzchar(ths$note[i])) ths$note[i] else "not given"))))
-      }), paste(ths$key, ths$year, sep = "|"))
-      cards <- c(cards, tc)
-    }
     lpz <- plotly::subplot(plist, nrows=length(present), shareX=TRUE, titleY=FALSE, margin=c(0, 0, 0.055, 0.02)) %>%
       theme_plotly() %>%
       plotly::layout(showlegend = TRUE, legend=list(orientation="h", y=if (narrow) -0.14 else -0.1, yanchor="top", font=list(size=if (narrow) 9 else 10)),
@@ -542,6 +552,31 @@ server <- function(input, output, session) {
         margin = list(l = 44, r = 20, t = 30, b = if (narrow) 190 else 80))
     htmlwidgets::onRender(lpz, "function(el, x, data){ if (window.cascadePinBind) window.cascadePinBind(el, data, 'ladder'); }",
       data = list(cards = cards, sig = paste(input$site, paste(present, collapse = ","), sep = "|")))
+  })
+
+  # The keyboard path into the timeline: one option per card the chart holds, grouped
+  # by series in the chart's order, thin years named as the chart names them.
+  # www/cascade.js opens the chosen card from the chart's own cards, the card a tap opens.
+  output$ladderPicker <- renderUI({
+    m <- ladder_model(); req(length(m$cards))
+    keys <- names(m$cards)
+    key_of <- sub("\\|[0-9]{4}$", "", keys); yr <- as.integer(sub("^.*\\|", "", keys))
+    groups <- list(); labels <- character()
+    for (L in m$present) {
+      d <- m$dl[[L]]
+      for (k in unique(d$key)) {
+        on <- which(key_of == k); if (!length(on)) next
+        on <- on[order(yr[on])]
+        shown <- ifelse(keys[on] %in% m$thin_keys, paste0(yr[on], ", thin year"), as.character(yr[on]))
+        groups[[length(groups) + 1L]] <- as.list(stats::setNames(keys[on], shown))
+        labels <- c(labels, d$label[match(k, d$key)])
+      }
+    }
+    names(groups) <- labels
+    div(class = "ladder-pick-control",
+      selectInput("ladderPick", "Keyboard alternative: open the card for a series and year",
+        choices = c(list("Choose a series and year…" = ""), groups),
+        selected = "", selectize = FALSE, width = "100%"))
   })
 
   # ---- the four plain lines under the timeline ----

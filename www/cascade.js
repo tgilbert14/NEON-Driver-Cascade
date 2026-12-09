@@ -424,28 +424,43 @@ window.addEventListener("resize", function () {
     pin.__line.setAttribute("x2", r.left - b.left + r.width / 2);
     pin.__line.setAttribute("y2", r.top - b.top + r.height / 2);
   }
-  function removePin(pin, restore) {
+  // Where focus goes when a card closes: the control that opened it, else the
+  // picker of the chart the card sits on (visible beside it), never a hidden
+  // element and never the page body.
+  var PICKER_FOR = { ladderPlot: "ladderPick", linkScatter: "scatterYearPick" };
+  function shown(el) {
+    return !!el && document.contains(el) && !el.disabled && el.getClientRects().length > 0;
+  }
+  function returnTarget(pin) {
+    if (shown(pin.__opener)) return pin.__opener;
+    var id = pin.__gd && PICKER_FOR[pin.__gd.id];
+    var el = id ? document.getElementById(id) : null;
+    return shown(el) ? el : null;
+  }
+  function removePin(pin, restore, byPointer) {
     if (!pin) return;
+    var a = document.activeElement;
+    var move = restore && (!a || a === document.body || pin.contains(a) || !shown(a));
+    var target = move ? returnTarget(pin) : null;
     if (pin.__line) pin.__line.remove();
     if (pin.__dot) pin.__dot.remove();
-    var box = pin.__box;
     pin.remove();
     if (lastPin === pin) lastPin = null;
-    if (restore) {
-      var target = document.getElementById("scatterYearPick") || (box && box.querySelector(".js-plotly-plot"));
-      if (target && target.focus) { try { target.focus(); } catch (e) {} }
-    }
+    var sel = pin.__opener;
+    if (sel && sel.tagName === "SELECT" && sel.value === pin.__key) sel.value = "";
+    if (target) { try { target.focus({ preventScroll: !!byPointer }); } catch (e) { target.focus(); } }
   }
   function clearBox(box) {
     box.querySelectorAll(".cascade-pin").forEach(function (p) { removePin(p, false); });
   }
-  function openPin(gd, key, xid, yid, focus) {
+  function openPin(gd, key, xid, yid, focus, opener) {
     var cards = gd.__cascadeCards || {};
     var card = cards[key];
     if (!card || !card.html) return null;
     var box = boxFor(gd);
     var dup = Array.prototype.find.call(box.querySelectorAll(".cascade-pin"), function (p) { return p.__key === key; });
     if (dup) {
+      if (opener) dup.__opener = opener;
       dup.classList.remove("cascade-pulse"); void dup.offsetWidth; dup.classList.add("cascade-pulse");
       if (focus) dup.focus();
       return dup;
@@ -458,7 +473,7 @@ window.addEventListener("resize", function () {
     pin.setAttribute("aria-label", "Pinned card: " + title.replace(/&amp;/g, "&") + ". Escape closes it.");
     pin.innerHTML = "<button type='button' class='cascade-pin-close' aria-label='Close pinned card'>&times;</button>" + card.html;
     pin.__box = box; pin.__key = key; pin.__dx = card.x; pin.__dy = card.y; pin.__xid = xid; pin.__yid = yid;
-    pin.__gd = gd;
+    pin.__gd = gd; pin.__opener = opener || null;
     box.appendChild(pin);
     var a = anchorPx(gd, box, pin);
     var bw = box.clientWidth, bh = box.clientHeight, pw = pin.offsetWidth, ph = pin.offsetHeight;
@@ -474,7 +489,7 @@ window.addEventListener("resize", function () {
     svg.appendChild(ln); svg.appendChild(dot);
     pin.__line = ln; pin.__dot = dot;
     place(gd, box, pin);
-    pin.querySelector(".cascade-pin-close").addEventListener("click", function () { removePin(pin, true); });
+    pin.querySelector(".cascade-pin-close").addEventListener("click", function (ev) { removePin(pin, true, ev.detail > 0); });
     pin.addEventListener("focusin", function () { lastPin = pin; });
     // drag to move, kept inside the chart box
     pin.addEventListener("pointerdown", function (ev) {
@@ -495,7 +510,7 @@ window.addEventListener("resize", function () {
       pin.addEventListener("pointerup", up); pin.addEventListener("pointercancel", up);
     });
     lastPin = pin;
-    if (focus) { try { pin.focus({ preventScroll: true }); } catch (e) { pin.focus(); } }
+    if (focus) pin.focus();
     return pin;
   }
   function repositionAll(gd) {
@@ -539,17 +554,45 @@ window.addEventListener("resize", function () {
     if (gd) openPin(gd, String(e.target.value), "x", "y", false);
   });
 
-  // Escape closes the pin holding focus, else the newest pin.
+  // Keyboard path into the timeline: the picker under the chart (server.R
+  // output$ladderPicker) opens the card a tap on that point opens, from the
+  // chart's own cards, and moves focus into it. The picker holds one card: a
+  // new choice closes the one it opened before, and the prompt closes it.
+  function axesFor(gd, key) {
+    var fd = gd._fullData || [];
+    for (var i = 0; i < fd.length; i++) {
+      var cd = (fd[i]._input && fd[i]._input.customdata) || fd[i].customdata;
+      if (cd == null) continue;
+      if (!Array.isArray(cd)) cd = [cd];
+      if (cd.indexOf(key) >= 0) return { x: fd[i].xaxis || "x", y: fd[i].yaxis || "y" };
+    }
+    return null;
+  }
+  document.addEventListener("change", function (e) {
+    var sel = e.target;
+    if (!sel || sel.id !== "ladderPick") return;
+    var gd = document.getElementById("ladderPlot");
+    if (!gd || !gd.parentNode) return;
+    var key = String(sel.value || "");
+    gd.parentNode.querySelectorAll(".cascade-pin").forEach(function (p) {
+      if (p.__opener === sel && p.__key !== key) removePin(p, false);
+    });
+    var ax = key ? axesFor(gd, key) : null;
+    if (ax) openPin(gd, key, ax.x, ax.y, true, sel);
+  });
+
+  // Escape closes the pin holding focus, else the newest pin on screen; a pin
+  // on a hidden tab stays as it is.
   window.cascadePinEscape = function (event) {
     if (document.querySelector(".modal.show")) return false;
-    var inPin = event.target.closest && event.target.closest(".cascade-pin");
-    var pin = inPin || (lastPin && document.body.contains(lastPin) ? lastPin : null);
+    var pin = event.target.closest && event.target.closest(".cascade-pin");
+    if (!pin && shown(lastPin)) pin = lastPin;
     if (!pin) {
-      var all = document.querySelectorAll(".cascade-pin");
+      var all = Array.prototype.filter.call(document.querySelectorAll(".cascade-pin"), shown);
       pin = all.length ? all[all.length - 1] : null;
     }
     if (!pin) return false;
-    removePin(pin, !!inPin);
+    removePin(pin, true);
     return true;
   };
 })();

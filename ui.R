@@ -114,6 +114,7 @@ ui <- bslib::page_fillable(
             full_screen = TRUE,
             card_head("bar-chart-steps", "Weather and living records, year by year"),
             spin(plotlyOutput("ladderPlot", height = "560px")),
+            uiOutput("ladderPicker"),
             uiOutput("ladderLines")
           ),
           # What is measured here: the signal table and the woody-structure line.

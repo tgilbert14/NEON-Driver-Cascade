@@ -622,11 +622,62 @@ shiny::testServer(server, {
     card_kind(lc$site, lc$card, html)
     cat(sprintf("[PASS] the timeline card at %s %s %d prints \"%s\" once\n", lc$site, lc$key, lc$year, lc$want))
   }
-  kinds <- character()
+  # The timeline's keyboard picker (output$ladderPicker, a native select) lists exactly the
+  # cards the chart holds, under the keys the browser looks up, after a prompt with an empty
+  # value: one group per series labelled as its cards' Signal row, the years in order, a
+  # year the app marks thin named "<year>, thin year" as the chart names it. A site with
+  # no card shows no picker.
+  ladder_picker <- function(site, cards) {
+    html <- tryCatch(html_of(output[["ladderPicker"]]), error = function(e) NULL)
+    if (!length(cards)) {
+      if (length(html) && grepl("<select", html, fixed = TRUE))
+        stop(sprintf("%s: the timeline picker lists years the chart holds no card for", site), call. = FALSE)
+      return(c(plotted = 0L, thin = 0L))
+    }
+    if (!length(html) || !grepl('<select[^>]* id="ladderPick"', html))
+      stop(sprintf("%s: the timeline has no keyboard picker for its %d cards", site, length(cards)), call. = FALSE)
+    if (grepl("selectize", html, fixed = TRUE))
+      stop(sprintf("%s: the timeline picker is not a native select", site), call. = FALSE)
+    sel <- regmatches(html, regexpr('(?s)<select[^>]* id="ladderPick".*?</select>', html, perl = TRUE))
+    opts <- regmatches(sel, gregexpr('<option value="[^"]*"[^>]*>[^<]*</option>', sel))[[1]]
+    value_of <- function(o) unescape(sub('^<option value="([^"]*)".*$', "\\1", o))
+    text_in <- function(o) unescape(sub("^<option[^>]*>([^<]*)</option>$", "\\1", o))
+    if (!length(opts) || value_of(opts[1]) != "" || text_in(opts[1]) != "Choose a series and year…")
+      stop(sprintf("%s: the timeline picker does not open on the prompt \"Choose a series and year…\" with an empty value", site), call. = FALSE)
+    grp <- regmatches(sel, gregexpr('(?s)<optgroup label="[^"]*">.*?</optgroup>', sel, perl = TRUE))[[1]]
+    rows <- do.call(rbind, lapply(grp, function(g) {
+      op <- regmatches(g, gregexpr('<option value="[^"]*"[^>]*>[^<]*</option>', g))[[1]]
+      data.frame(group = unescape(sub('(?s)^<optgroup label="([^"]*)">.*$', "\\1", g, perl = TRUE)),
+                 value = value_of(op), text = text_in(op), stringsAsFactors = FALSE)
+    }))
+    if (is.null(rows) || length(opts) != nrow(rows) + 1L || anyDuplicated(rows$value) ||
+        !setequal(rows$value, names(cards)) || nrow(rows) != length(cards))
+      stop(sprintf("%s: the timeline picker lists %d years in groups (%d options in all) against the chart's %d cards",
+                   site, if (is.null(rows)) 0L else nrow(rows), length(opts) - 1L, length(cards)), call. = FALSE)
+    html_card <- unlist(cards[rows$value], use.names = FALSE)
+    signal <- unescape(sub("(?s)^.*?<dt>Signal</dt><dd>([^<]*)</dd>.*$", "\\1", html_card, perl = TRUE))
+    thin <- grepl("<dt>Why thin</dt>", html_card, fixed = TRUE)
+    yr <- sub("^.*\\|", "", rows$value)
+    want <- ifelse(thin, paste0(yr, ", thin year"), yr)
+    bad <- which(rows$group != signal | rows$text != want)
+    if (length(bad))
+      stop(sprintf("%s %s: the timeline picker names it \"%s\" under \"%s\", the card reads \"%s\" for \"%s\"",
+                   site, rows$value[bad[1]], rows$text[bad[1]], rows$group[bad[1]], want[bad[1]], signal[bad[1]]),
+           call. = FALSE)
+    for (g in split(as.integer(yr), factor(rows$group, unique(rows$group))))
+      if (is.unsorted(g)) stop(sprintf("%s: the timeline picker lists a series' years out of order", site), call. = FALSE)
+    c(plotted = sum(!thin), thin = sum(thin))
+  }
+  kinds <- character(); picked <- c(plotted = 0L, thin = 0L)
   for (s in ALL_SITES) {
     cards <- ladder_cards(s)
     kinds <- c(kinds, vapply(names(cards), function(cd) card_kind(s, cd, cards[[cd]]), character(1)))
+    picked <- picked + ladder_picker(s, cards)
   }
+  if (sum(picked) != length(kinds))
+    stop(sprintf("the timeline pickers list %d years against %d timeline cards", sum(picked), length(kinds)), call. = FALSE)
+  cat(sprintf("[PASS] the timeline's keyboard picker at %d sites lists exactly the %d cards the chart holds (%d plotted years, %d thin years), after a prompt with an empty value, one group per series\n",
+              length(ALL_SITES), sum(picked), picked[["plotted"]], picked[["thin"]]))
   thin_drawn <- on_drawn(ladder_feed[ladder_feed$thin & is.finite(ladder_feed$value), , drop = FALSE])
   if (!sum(kinds == "noted") || !nrow(thin_drawn) || sum(kinds == "thin") != nrow(thin_drawn))
     stop(sprintf("the timeline cards read %d noted cards and %d thin-year cards, against %d thin years drawn",
