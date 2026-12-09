@@ -73,8 +73,8 @@ failures already surface through this issue and the suite watch in TG-Data-Apps 
 After every push to `master`, `.github/workflows/post-deploy.yml` waits for the GitHub Pages cover and
 the live Connect Cloud app, drives the app in headless Chromium, and requires the About tab's
 "Snapshot and provenance" fold to show the `built_when` of the pushed `data/cascade.rds`. That proves
-the data; to prove the code revision it also fetches the `cascade.js`, `cascade.css` and `styles.css`
-the app serves and requires each md5 to equal the pushed `www/` file, and it requires the app's and the
+the data; to prove the code revision it also fetches the `cascade.js`, `cascade.css`, `styles.css` and
+`dialog-focus.js` the app serves and requires each md5 to equal the pushed `www/` file, and it requires the app's and the
 cover's `<title>` to contain "NEON Cross-Product Response Atlas" and the app to declare `lang="en"`. All
 of these share one retry budget. A failure opens or updates the issue "Production health: Cross-Product Response Atlas smoke failed"; the next
 healthy run closes it.

@@ -1,10 +1,85 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-06
+Last updated: 2026-12-09
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-09 [Claude]: the timeline by keyboard, each year's feed note in the exports, the shared dialog block (branch `a11y/timeline-keyboard`)
+
+2026-12-09, a bounded worker for the lead, on `a11y/timeline-keyboard` from `master` `cae92f4`. Draft
+pull request; nothing merged; this session dispatched no workflow. The pins and
+`data/coverage-overrides.tsv` (md5 `daf76717b3f4ab911e33fd1ddb41f7b6`) are untouched. No build input
+changed and the bundle and the codebook do not change, so the `pinned` run should change
+`manifest.json` only.
+The `pinned` run 48399172560 on `5993b3f` (2026-12-09) did exactly that: `cascade.rds`,
+`search_index.rds`, `cascade_meta.rds` and the codebook came back byte for byte, and its
+`manifest.json` (sha256 `61e10fab…206f`) adds `www/dialog-focus.js` and new checksums for
+`global.R`, `server.R`, `ui.R`, `www/cascade.css` and `www/cascade.js`. That manifest is promoted here.
+
+- **The timeline by keyboard.** A native select above the timeline (`output$ladderPicker`,
+  `#ladderPick`, "Keyboard alternative: open the card for a series and year") lists every card the
+  chart holds after the prompt "Choose a series and year…" (value ""): one `<optgroup>` per series in
+  the chart's order, years in order, a thin year as "<year>, thin year". One reactive, `ladder_model()`,
+  builds the series and the cards for the chart and the picker. A choice opens the card a tap opens and
+  focus stays on the picker (an arrow key on a closed select changes its value on some systems); the
+  card's text goes to a polite live region below the picker (`#ladderPickLive`, `role="status"`, in
+  `ui.R`, outside the picker's output: Shiny 1.14 makes every output container a polite live region,
+  and one should not sit inside another), and the card is the next Tab stop after the picker, then its
+  close button (nothing focusable sits between). Escape on the card or on the picker closes the card
+  and returns the picker to its prompt. A tapped card works as before: closing it puts focus on the
+  picker. The 4,566 cards at 46 sites (4,284 plotted, 282 thin) are byte-identical to `cae92f4`.
+- **The One link year picker** (`#scatterYearPick`) moved focus to the year detail on every change on
+  `cae92f4`; now focus stays on it. The server draws the picker again when the year changes, so
+  `www/cascade.js` puts focus on the new picker when the old one had it. The detail is read out from
+  its output, which Shiny makes a polite live region (as on `cae92f4`). Like the timeline's picker it
+  now holds one card: a new year closes the card it opened before, and the prompt closes it (on
+  `cae92f4` cards piled up, and the prompt left the last one open). Escape on the picker clears the
+  year, its detail and its card. A click on a scatter point still moves focus to the detail. From the
+  picker, Tab reaches the detail's "Close year detail" link, then "Expand card" and the year-pairs
+  download; the card sits in the scatter above, one Shift+Tab back (its close button, then the card).
+- **Each year's feed note in the exports** (the lead's D1). `feed_note` on the year-pairs CSV and on
+  the unusual-year rows of the per-flag QC CSV; `feed_notes` as the last column of the site's annual
+  CSV and of the report CSV's annual signals: `<column>: <note>` in codebook order, joined with " | ",
+  a thin year's reason included (its value is blank there), empty when no app wrote one. Each file's
+  header says what the column is. The QC report's own `note`, the PDF, the bundle and the codebook are
+  unchanged. Measured: SRER year-pairs 14 of 47 rows noted, BARR 2 of 15; ABBY unusual-year rows 1 of
+  2; JERC 2016 tree growth (148 characters) comes back whole; SJER 2023 splits into 8 notes, not the
+  10 the brief named: the other two are on `mammal_cpue_pooled` and `mosq_activity_pooled`, the same
+  words as the `mammal_cpue` and `mosq_activity` notes carried, and a pooled series has no column in
+  these exports (157 pooled notes in all, 25 worded differently, 24 of them thin). None of the 2,164
+  notes holds " | ".
+- **The shared dialog block** `www/dialog-focus.js`, version 4 (md5 `8f62d373fa194fc91c31a124a2ef33ed`,
+  3,865 bytes), loads from `ui.R` after `cascade.js`, deferred; the smoke pins its md5. The help dialog
+  returns focus to "How to read this" after Escape and after "Got it", and the next Tab reaches the
+  report download (on `cae92f4`, `<body>` and then the skip link). Check 5b: none (the Atlas has one
+  dialog, so no chain). Check 5c, once: focus on `#help`, a bare jQuery show and shown, blur, hide and
+  hidden: `<body>` keeps focus 120 ms later. Check 5d: none (the one `showModal()` answers
+  `input$help`, the "How to read this" button; a chart mark opens a pinned card or the year detail,
+  never a dialog). `ci/phone.mjs` is the suite template version 2 (md5
+  `e36cabf38645d40ddc859727a9320336`).
+- **How to run the browser checks** (Playwright and Chromium on your own machine; no workflow installs a
+  browser): `NODE_PATH="$(npm root -g)" node ci/phone.mjs` (the suite template; `DIALOG_OPENERS="#help"`
+  in `ci/app.conf`) and `NODE_PATH="$(npm root -g)" node ci/browser.mjs` (the Atlas's own: the
+  timeline picker, the One link picker and the exports, 27 checks). Each starts a fresh copy of the app
+  from the checkout, which boots only when `manifest.json` matches the files: after the `pinned` run's
+  manifest is in, or in a scratch copy with its manifest rewritten. On such a copy of this branch,
+  `ci/phone.mjs` printed "phone ok: ?site=HARV, then KONZ through the picker, at 390 px; the band named
+  KONZ 349 ms after Explore; focus went back to #help after Escape and Close at 1440 px and to #help at
+  390 px; no update refused" and `ci/browser.mjs` "browser ok: 27 checks".
+- **Checks that fail on the old code.** The smoke against `cae92f4`'s app stops at the dialog block
+  guard; against `20640e2` (version 3 of the block) and `d2d7ff7` (version 1) at the same guard, and
+  against `d2d7ff7` with the guard set to
+  version 1, at "the timeline has no polite live region of its own to read out the card its picker
+  opens". The four export note checks, run one by one against `cae92f4`, all fail; the " | " guard
+  fails on a planted note. `ci/browser.mjs` fails 12 of 13 against `cae92f4` (only "no console
+  errors" passes; the 375 px part stops at the missing picker) and 17 of 24 against `d2d7ff7` (focus
+  moved into the card, no live region, the One link picker moved focus and piled up cards, no
+  `feed_note` or `feed_notes`).
+- **Open items:** SJER 2023 has 8 notes in `feed_notes`, not 10 (above; the lead decides); ArrowDown
+  and Enter cannot open a native select in headless Chromium on macOS, so choices were made by
+  type-ahead and `selectOption()`; no screen reader was run.
 
 ## 2026-12-06 [Claude]: ground beetles from the Ground Beetle app's feed, and the gate's result section (branch `feed/ground-beetle`)
 

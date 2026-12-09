@@ -73,7 +73,10 @@ and the [cover page](https://tgilbert14.github.io/NEON-Driver-Cascade/).
 7. **Take the numbers with you.** **Site report (.csv)** and **Site report (.pdf)** in the top bar
    export the selected site. **One link** has the year-pairs behind the open link; **All sites** has
    the counts and the every-site table; **About** has the QC report, the table of stated drivers,
-   the site's annual data, its stated links and the codebook.
+   the site's annual data, its stated links and the codebook. Each export with yearly rows carries
+   the note the product app wrote for that year (a protocol change, or why the year is thin), in
+   the app's own words: `feed_note` on a row of one measure, `feed_notes` on a row of one year
+   (`<column>: <note>`, joined with ` | `), and an empty cell where the app wrote none.
 
 ## Highlights
 
@@ -271,7 +274,8 @@ R/site_metadata.R        NEON site codes to names, domains and one-line descript
 R/source_adapters.R      the feed contract, validator and registry, and the readers for the other siblings'
                          site bundles (build time only, not deployed)
 R/climate.R              the suite's climate method: settings, stated drivers, the per-site test (build time only)
-www/                     styles.css (suite chrome), cascade.css and cascade.js (this app)
+www/                     styles.css (suite chrome), cascade.css and cascade.js (this app), dialog-focus.js
+                         (the suite's shared dialog block: focus returns to a dialog's opener)
 data/                    the deployed family, the climate build inputs (climate.rds, climate_aquatic.rds,
                          aquatic_settings.csv, driver_priors.csv) and coverage-overrides.tsv for the refresh gate
 manifest.json            Connect Cloud runtime manifest and the 12-file checksum map

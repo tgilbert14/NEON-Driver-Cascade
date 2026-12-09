@@ -312,6 +312,10 @@ the timeline and on the One link scatter, each with the app's reason, and leaves
 test, count and average, as the app does: only years that are not thin go into
 `climate_driver_test()`. Its value and effort stay in the bundle's `annual_long` table, and its
 year-pairs in `link_thin_pairs`; in the analysis table that the exports read, the year is blank.
+The exports carry each year's feed note (the contract's `note`) word for word, a thin year's reason
+included: `feed_note` on the year-pairs and the unusual-year QC rows, and `feed_notes` as the last
+column of the site's annual data and of the report's annual signals, each note after the column it
+belongs to (`<column>: <note>`, joined with ` | `), with an empty cell where the app wrote none.
 
 The feed switch of phase B, measured then (the counts did not move with the climate layer 2026-12-3):
 

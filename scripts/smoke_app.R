@@ -121,6 +121,27 @@ if (!grepl("\U0001F517", rendered$html, fixed = TRUE))
 if (!is.list(rendered) || !is.character(rendered$html) ||
     length(rendered$html) != 1L || !nzchar(rendered$html))
   stop("the staged UI could not be serialized", call. = FALSE)
+# The suite's shared dialog block (www/dialog-focus.js) is the same bytes in every NEON app
+# and is on the page as a deferred script, after jQuery and Bootstrap. ci/phone.mjs checks
+# in a browser that focus goes back to the control that opened a dialog (DIALOG_OPENERS in
+# ci/app.conf); this keeps the block unforked and in the page. A new suite version of the
+# block changes the md5 here too.
+dialog_focus_md5 <- "8f62d373fa194fc91c31a124a2ef33ed"
+if (!file.exists("www/dialog-focus.js") ||
+    !identical(unname(tools::md5sum("www/dialog-focus.js")), dialog_focus_md5) ||
+    !grepl('<script src="dialog-focus\\.js\\?v=[0-9]+" defer></script>', paste(rendered$head, collapse = "\n")))
+  stop(sprintf("the page does not load the suite's shared dialog block (www/dialog-focus.js, md5 %s) as a deferred script",
+               dialog_focus_md5), call. = FALSE)
+cat(sprintf("[PASS] the page loads the suite's shared dialog block, md5 %s (www/dialog-focus.js)\n", dialog_focus_md5))
+
+# Focus stays on the timeline's keyboard picker when its value changes; the card it opens
+# is read out from a polite live region that is on the page from the start, outside the
+# picker's output (Shiny makes every output a live region, and one should not sit inside
+# another). www/cascade.js fills it.
+if (!grepl('<div id="ladderPickLive" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>',
+           rendered$html, fixed = TRUE))
+  stop("the timeline has no polite live region of its own to read out the card its picker opens", call. = FALSE)
+cat("[PASS] the timeline's picker reads its card out from a polite live region on the page (#ladderPickLive)\n")
 # Text the runtime prints from the bundle and the site table: it must satisfy the
 # artifact text contract and keep its non-ASCII glyphs through htmltools.
 runtime_text_probe <- list(
@@ -622,11 +643,62 @@ shiny::testServer(server, {
     card_kind(lc$site, lc$card, html)
     cat(sprintf("[PASS] the timeline card at %s %s %d prints \"%s\" once\n", lc$site, lc$key, lc$year, lc$want))
   }
-  kinds <- character()
+  # The timeline's keyboard picker (output$ladderPicker, a native select) lists exactly the
+  # cards the chart holds, under the keys the browser looks up, after a prompt with an empty
+  # value: one group per series labelled as its cards' Signal row, the years in order, a
+  # year the app marks thin named "<year>, thin year" as the chart names it. A site with
+  # no card shows no picker.
+  ladder_picker <- function(site, cards) {
+    html <- tryCatch(html_of(output[["ladderPicker"]]), error = function(e) NULL)
+    if (!length(cards)) {
+      if (length(html) && grepl("<select", html, fixed = TRUE))
+        stop(sprintf("%s: the timeline picker lists years the chart holds no card for", site), call. = FALSE)
+      return(c(plotted = 0L, thin = 0L))
+    }
+    if (!length(html) || !grepl('<select[^>]* id="ladderPick"', html))
+      stop(sprintf("%s: the timeline has no keyboard picker for its %d cards", site, length(cards)), call. = FALSE)
+    if (grepl("selectize", html, fixed = TRUE))
+      stop(sprintf("%s: the timeline picker is not a native select", site), call. = FALSE)
+    sel <- regmatches(html, regexpr('(?s)<select[^>]* id="ladderPick".*?</select>', html, perl = TRUE))
+    opts <- regmatches(sel, gregexpr('<option value="[^"]*"[^>]*>[^<]*</option>', sel))[[1]]
+    value_of <- function(o) unescape(sub('^<option value="([^"]*)".*$', "\\1", o))
+    text_in <- function(o) unescape(sub("^<option[^>]*>([^<]*)</option>$", "\\1", o))
+    if (!length(opts) || value_of(opts[1]) != "" || text_in(opts[1]) != "Choose a series and year…")
+      stop(sprintf("%s: the timeline picker does not open on the prompt \"Choose a series and year…\" with an empty value", site), call. = FALSE)
+    grp <- regmatches(sel, gregexpr('(?s)<optgroup label="[^"]*">.*?</optgroup>', sel, perl = TRUE))[[1]]
+    rows <- do.call(rbind, lapply(grp, function(g) {
+      op <- regmatches(g, gregexpr('<option value="[^"]*"[^>]*>[^<]*</option>', g))[[1]]
+      data.frame(group = unescape(sub('(?s)^<optgroup label="([^"]*)">.*$', "\\1", g, perl = TRUE)),
+                 value = value_of(op), text = text_in(op), stringsAsFactors = FALSE)
+    }))
+    if (is.null(rows) || length(opts) != nrow(rows) + 1L || anyDuplicated(rows$value) ||
+        !setequal(rows$value, names(cards)) || nrow(rows) != length(cards))
+      stop(sprintf("%s: the timeline picker lists %d years in groups (%d options in all) against the chart's %d cards",
+                   site, if (is.null(rows)) 0L else nrow(rows), length(opts) - 1L, length(cards)), call. = FALSE)
+    html_card <- unlist(cards[rows$value], use.names = FALSE)
+    signal <- unescape(sub("(?s)^.*?<dt>Signal</dt><dd>([^<]*)</dd>.*$", "\\1", html_card, perl = TRUE))
+    thin <- grepl("<dt>Why thin</dt>", html_card, fixed = TRUE)
+    yr <- sub("^.*\\|", "", rows$value)
+    want <- ifelse(thin, paste0(yr, ", thin year"), yr)
+    bad <- which(rows$group != signal | rows$text != want)
+    if (length(bad))
+      stop(sprintf("%s %s: the timeline picker names it \"%s\" under \"%s\", the card reads \"%s\" for \"%s\"",
+                   site, rows$value[bad[1]], rows$text[bad[1]], rows$group[bad[1]], want[bad[1]], signal[bad[1]]),
+           call. = FALSE)
+    for (g in split(as.integer(yr), factor(rows$group, unique(rows$group))))
+      if (is.unsorted(g)) stop(sprintf("%s: the timeline picker lists a series' years out of order", site), call. = FALSE)
+    c(plotted = sum(!thin), thin = sum(thin))
+  }
+  kinds <- character(); picked <- c(plotted = 0L, thin = 0L)
   for (s in ALL_SITES) {
     cards <- ladder_cards(s)
     kinds <- c(kinds, vapply(names(cards), function(cd) card_kind(s, cd, cards[[cd]]), character(1)))
+    picked <- picked + ladder_picker(s, cards)
   }
+  if (sum(picked) != length(kinds))
+    stop(sprintf("the timeline pickers list %d years against %d timeline cards", sum(picked), length(kinds)), call. = FALSE)
+  cat(sprintf("[PASS] the timeline's keyboard picker at %d sites lists exactly the %d cards the chart holds (%d plotted years, %d thin years), after a prompt with an empty value, one group per series\n",
+              length(ALL_SITES), sum(picked), picked[["plotted"]], picked[["thin"]]))
   thin_drawn <- on_drawn(ladder_feed[ladder_feed$thin & is.finite(ladder_feed$value), , drop = FALSE])
   if (!sum(kinds == "noted") || !nrow(thin_drawn) || sum(kinds == "thin") != nrow(thin_drawn))
     stop(sprintf("the timeline cards read %d noted cards and %d thin-year cards, against %d thin years drawn",
@@ -907,6 +979,131 @@ shiny::testServer(server, {
         any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
     stop("an export lost its stated-link columns, its exploratory label, its tally sentences or its within-site note",
          call. = FALSE)
+  # A feed's note travels with its row in every export that writes annual rows, in the
+  # product app's own words. A row of one series (year-pairs, the unusual-year QC rows)
+  # carries it in feed_note with nothing added; a row of one year (the annual CSV, the
+  # report's annual signals) carries every note of that year in feed_notes, each after the
+  # column it belongs to ("<column>: <note>"), joined with " | ". An empty cell means the
+  # app wrote no note. Each check reads the file back with read.csv() and counts its fields
+  # line by line; each is its own function so it can be run alone.
+  feed_note_of <- function(site, key, year) {
+    i <- match(paste(site, key, year), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year))
+    w <- ANNUAL_LONG$note[i]
+    w[is.na(w) | !nzchar(trimws(w))] <- ""
+    w
+  }
+  read_back <- function(path, what) {
+    tab <- utils::read.csv(path, comment.char = "#", check.names = FALSE, stringsAsFactors = FALSE,
+                           colClasses = "character", encoding = "UTF-8")
+    widths <- utils::count.fields(path, sep = ",", quote = "\"", comment.char = "#", blank.lines.skip = TRUE)
+    if (any(widths != ncol(tab)))
+      stop(sprintf("%s: lines with %s fields against %d columns", what, paste(unique(widths), collapse = "/"), ncol(tab)), call. = FALSE)
+    list(tab = tab, lines = readLines(path, warn = FALSE, encoding = "UTF-8"))
+  }
+  wide_want <- function(site, years, keys) vapply(years, function(y) {
+    n <- feed_note_of(site, keys, y)
+    if (!any(nzchar(n))) "" else paste(sprintf("%s: %s", keys[nzchar(n)], n[nzchar(n)]), collapse = " | ")
+  }, character(1), USE.NAMES = FALSE)
+  note_checks <- list(
+    "no feed note holds the separator \" | \"" = function(notes = ANNUAL_LONG$note) {
+      held <- which(grepl(" | ", notes, fixed = TRUE))
+      if (length(held))
+        stop(sprintf("%d feed note(s) hold \" | \", which feed_notes uses to join notes: %s", length(held),
+                     substr(notes[held[1]], 1, 80)), call. = FALSE)
+      sprintf("none of the %d feed notes holds \" | \"", sum(!is.na(notes) & nzchar(trimws(notes))))
+    },
+    "year-pairs export: feed_note" = function() {
+      pair_feed <- function(site) {
+        lp <- LINK_PAIRS[LINK_PAIRS$site == site, , drop = FALSE]
+        feed_note_of(lp$site, CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)], lp$response_year)
+      }
+      all_notes <- unlist(lapply(ALL_SITES, function(s) setNames(pair_feed(s), rep(s, sum(LINK_PAIRS$site == s)))))
+      busy <- all_notes[nzchar(all_notes)]
+      busy <- busy[order(-nchar(gsub("[^,;]", "", busy)), names(busy), method = "radix")]
+      out <- character()
+      for (s in unique(c("SRER", names(busy)[1]))) {
+        session$setInputs(site = s); session$flushReact()
+        r <- read_back(output[["dlPairs"]], sprintf("%s year-pairs export", s))
+        want <- pair_feed(s)
+        lp <- LINK_PAIRS[LINK_PAIRS$site == s, , drop = FALSE]
+        if (!"feed_note" %in% names(r$tab) || nrow(r$tab) != length(want) || !identical(unname(r$tab$feed_note), want) ||
+            !any(startsWith(r$lines, "# feed_note = the note the product app wrote")))
+          stop(sprintf("%s: the year-pairs export does not carry each response year's feed note in feed_note", s), call. = FALSE)
+        if (s == "SRER") {
+          hit <- which(CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)] == "beetle_activity" & lp$response_year == 2023L)
+          if (!length(hit) || !all(r$tab$feed_note[hit] == "6 plots per site from 2023") || all(nzchar(r$tab$feed_note)))
+            stop("SRER: the year-pairs export does not read \"6 plots per site from 2023\" on ground beetles 2023, or has no row without a note", call. = FALSE)
+        }
+        out <- c(out, sprintf("%s %d of %d rows noted", s, sum(nzchar(r$tab$feed_note)), nrow(r$tab)))
+      }
+      paste0(paste(out, collapse = ", "), "; SRER ground beetles 2023 reads \"6 plots per site from 2023\"")
+    },
+    "unusual-year QC rows: feed_note" = function() {
+      found <- NULL
+      for (s in ALL_SITES) {
+        u <- cascade_qc(site_annual(s), site_links_cached(s), SIGNALS, s)$sets$unusual_year
+        if (is.data.frame(u) && nrow(u)) {
+          n <- feed_note_of(u$site, u$index, u$year)
+          if (any(nzchar(n))) { found <- list(site = s, want = n); break }
+        }
+      }
+      if (is.null(found)) stop("no unusual-year QC row carries a feed note, so the QC export's feed_note is untested", call. = FALSE)
+      session$setInputs(site = found$site); session$flushReact()
+      session$setInputs(qcInspect = "unusual_year"); session$flushReact()
+      r <- read_back(output[["dlQcFlag"]], sprintf("%s unusual-year QC export", found$site))
+      if (!"feed_note" %in% names(r$tab) || !identical(unname(r$tab$feed_note), found$want) ||
+          !any(startsWith(r$lines, "# feed_note = the note the product app wrote")))
+        stop(sprintf("%s: the unusual-year QC export does not carry each row's feed note in feed_note", found$site), call. = FALSE)
+      sprintf("%s %d of %d rows noted%s", found$site, sum(nzchar(found$want)), length(found$want),
+              if (any(!nzchar(found$want))) ", the rest empty" else "")
+    },
+    "annual CSV: feed_notes" = function() {
+      out <- character(); empty <- 0L
+      for (s in c("JERC", "SJER", "SRER")) {
+        session$setInputs(site = s); session$flushReact()
+        r <- read_back(output[["dlAnnual"]], sprintf("%s annual CSV", s))
+        cols <- setdiff(names(r$tab), c("year", "feed_notes"))
+        if (!identical(tail(names(r$tab), 1L), "feed_notes") ||
+            !identical(unname(r$tab$feed_notes), wide_want(s, as.integer(r$tab$year), cols)) ||
+            !any(startsWith(r$lines, "# feed_notes = the notes the product apps wrote")))
+          stop(sprintf("%s: the annual CSV does not end with feed_notes holding each year's notes as <column>: <note>", s), call. = FALSE)
+        cell <- function(y) r$tab$feed_notes[r$tab$year == as.character(y)]
+        if (s == "JERC") {
+          jn <- feed_note_of("JERC", "veg_dbh_increment", 2016L)
+          if (nchar(jn) != 148L || !paste0("veg_dbh_increment: ", jn) %in% strsplit(cell(2016), " | ", fixed = TRUE)[[1]])
+            stop("JERC 2016: the tree-growth note (148 characters) does not come back whole from the annual CSV", call. = FALSE)
+        }
+        if (s == "SJER") {
+          parts <- strsplit(cell(2023), " | ", fixed = TRUE)[[1]]
+          keys <- sub(":.*$", "", parts)
+          held <- ANNUAL_LONG[ANNUAL_LONG$site == "SJER" & ANNUAL_LONG$year == 2023L & !is.na(ANNUAL_LONG$note) &
+                                nzchar(trimws(ANNUAL_LONG$note)), ]
+          if (length(parts) != sum(held$key %in% cols) || !all(keys %in% cols))
+            stop(sprintf("SJER 2023: feed_notes splits into %d notes on \" | \", against %d notes on columns of the row", length(parts),
+                         sum(held$key %in% cols)), call. = FALSE)
+          out <- c(out, sprintf("SJER 2023 splits into %d notes, each after a column of the row (%d notes in the feed rows, %d on series the CSV does not carry)",
+                                length(parts), nrow(held), sum(!held$key %in% cols)))
+        }
+        empty <- empty + sum(!nzchar(r$tab$feed_notes))
+      }
+      if (!empty) stop("no year at JERC, SJER or SRER is without a note, so an empty feed_notes cell is untested", call. = FALSE)
+      sprintf("JERC 2016 tree growth (148 characters) comes back whole; %s; %d years with no note are empty", out, empty)
+    },
+    "report CSV annual signals: feed_notes" = function() {
+      go("SRER", "mammal_cpue")
+      lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
+      at <- match("## Annual signals (one row per year)", lines)
+      if (is.na(at)) stop("SRER: the report has no annual signals section", call. = FALSE)
+      end <- at + match("", lines[(at + 1L):length(lines)])
+      tab <- utils::read.csv(text = lines[(at + 1L):(end - 1L)], check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
+      if (!identical(tail(names(tab), 1L), "feed_notes") ||
+          !"beetle_activity: 6 plots per site from 2023" %in% strsplit(tab$feed_notes[tab$year == "2023"], " | ", fixed = TRUE)[[1]] ||
+          !any(startsWith(lines, "# feed_notes (the last column of the annual signals) = ")))
+        stop("SRER: the report's annual signals do not end with feed_notes carrying ground beetles 2023's note", call. = FALSE)
+      "SRER 2023 carries \"beetle_activity: 6 plots per site from 2023\""
+    })
+  for (nm in names(note_checks)) cat(sprintf("[PASS] %s: %s\n", nm, note_checks[[nm]]()))
+  go(DEFAULT_SITE, "mammal_cpue")
   report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
   if (!any(grepl("^# Climate setting: ", report_lines)) ||
       !any(grepl("## Stated links at this site", report_lines, fixed = TRUE)) ||

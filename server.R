@@ -75,6 +75,29 @@ server <- function(input, output, session) {
     app <- SUITE_APPS$name[SUITE_APPS$key == r$product[1]]
     sprintf("Note from the %s app: %s", if (length(app)) app[1] else "product", r$note[1])
   }
+  # The note a product app wrote for one year of one series (a protocol change, why the
+  # year is thin), for export rows: the feed's own words with nothing added, one cell per
+  # row, "" when the app wrote none (a weather signal has no feed).
+  feed_note_cells <- function(site, key, year) {
+    out <- character(length(key))
+    if (is.null(ANNUAL_LONG) || !length(key)) return(out)
+    i <- match(paste(site, key, year, sep = "|"), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year, sep = "|"))
+    n <- ANNUAL_LONG$note[i]
+    n[is.na(n) | !nzchar(trimws(n))] <- ""
+    n
+  }
+  # The same notes for a wide row (one row per year): each after the column it belongs
+  # to ("<column>: <note>"), in the codebook's order, joined with " | "; "" when no app
+  # wrote one that year. Only columns of the row: a series the export does not carry
+  # has no column for its note to refer to.
+  feed_notes_wide <- function(site, years, keys) {
+    vapply(years, function(y) {
+      n <- feed_note_cells(site, keys, y)
+      if (!any(nzchar(n))) "" else paste(sprintf("%s: %s", keys[nzchar(n)], n[nzchar(n)]), collapse = " | ")
+    }, character(1), USE.NAMES = FALSE)
+  }
+  FEED_NOTE_LINE <- "# feed_note = the note the product app wrote for that year (such as a protocol change, or why the year is thin), in its own words; empty when it wrote none."
+  FEED_NOTES_LINE <- "# feed_notes = the notes the product apps wrote for that year (such as a protocol change, or why the year is thin), each in the app's own words after the column it belongs to (<column>: <note>), joined with \" | \"; empty when no app wrote one."
   pairs_word <- function(lag, n) {
     w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
     paste0(w, if (isTRUE(n == 1L)) "" else "s")
@@ -188,10 +211,12 @@ server <- function(input, output, session) {
       focus_after_update(id = "scatterDetailPanel", delay = 220L)
     }
   })
+  # The picker keeps focus when its value changes (an arrow key on a closed select
+  # changes it on some systems); the detail is announced from its output, which
+  # Shiny makes a polite live region.
   observeEvent(input$scatterYearPick, {
     y <- suppressWarnings(as.integer(input$scatterYearPick))
     scatterYear(if (is.finite(y)) y else NULL)
-    if (is.finite(y)) focus_after_update(id = "scatterDetailPanel", delay = 220L)
   })
   observeEvent(input$clearScatter, {
     scatterYear(NULL)
@@ -430,7 +455,9 @@ server <- function(input, output, session) {
   })
 
   # ---- the year-by-year chart ----
-  output$ladderPlot <- renderPlotly({
+  # The timeline's series and its pin cards, built once for the chart and for its
+  # keyboard picker (output$ladderPicker), so a card opened either way is the same card.
+  ladder_model <- reactive({
     a <- ann(); req(nrow(a)); lk <- links(); wk <- site_weather_keys(lk)
     layers <- c("climate","phenology","producer","consumer")
     dl <- lapply(layers, function(L) ladder_layer(a, SIGNALS, L, keys = if (L == "climate") names(wk) else NULL))
@@ -440,6 +467,53 @@ server <- function(input, output, session) {
     thin_dl <- lapply(layers, function(L) ladder_thin(ANNUAL_LONG, input$site, dl[[L]]))
     names(thin_dl) <- layers
     present <- layers[vapply(dl, function(x) !is.null(x) && nrow(x)>0, logical(1))]
+    if (!length(present)) return(list(dl = dl, thin_dl = thin_dl, present = present, cards = list(), thin_keys = character()))
+    # One pin card per plotted point: the year, the value and its support, how
+    # many of this site's stated links use that year of the signal, and the note
+    # the product app gives that year (the same line as the year detail). Only
+    # years with a value: a thin year is blank here and gets its own card below,
+    # which must be the only card under its key, since the widget's JSON renames
+    # a second card under one key ("<key>.1") and the page never shows it.
+    zs <- do.call(rbind, dl[present])
+    zs <- zs[is.finite(zs$raw), , drop = FALSE]
+    lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+    lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
+    cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
+      k <- zs$key[i]; yr <- zs$year[i]; row <- a[a$year == yr, , drop = FALSE]
+      used <- sum((lp$driver == k & lp$year == yr) | (lp$signal == k & lp$response_year == yr))
+      in_links <- if (!used) "No stated link uses this year"
+        else sprintf("%d stated link%s at this site", used, if (used == 1L) "" else "s")
+      list(x = yr, y = zs$z[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
+        c("Signal", zs$label[i]),
+        c("Value", fmt_val(zs$raw[i], k)),
+        c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
+        c("Effort", support_text(k, row) %||% "not recorded"),
+        c("Year enters", in_links)),
+        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
+    }), paste(zs$key, zs$year, sep = "|"))
+    # one card per thin point too: the value the app computed, the effort behind it and why
+    # the app marks it thin; a thin year is never part of a stated link
+    thin_keys <- character()
+    ths <- do.call(rbind, thin_dl[present])
+    if (!is.null(ths) && nrow(ths)) {
+      tc <- stats::setNames(lapply(seq_len(nrow(ths)), function(i) {
+        k <- ths$key[i]
+        list(x = ths$year[i], y = ths$z[i], html = pin_card_html(sprintf("%d · %s", ths$year[i], input$site), list(
+          c("Signal", ths$label[i]),
+          c("Value", fmt_val(ths$raw[i], k)),
+          c("Against its average year", sprintf("%+.2f standard deviations, from the years that enter the tests", ths$z[i])),
+          c("Effort", if (nzchar(ths$effort_unit[i])) sprintf("%s %s", fmt_eff(ths$effort[i]), ths$effort_unit[i]) else "not recorded"),
+          c("Year enters", "No stated link: the product app marks this year too thinly sampled"),
+          c("Why thin", if (nzchar(ths$note[i])) ths$note[i] else "not given"))))
+      }), paste(ths$key, ths$year, sep = "|"))
+      cards <- c(cards, tc)
+      thin_keys <- names(tc)
+    }
+    list(dl = dl, thin_dl = thin_dl, present = present, cards = cards, thin_keys = thin_keys)
+  })
+
+  output$ladderPlot <- renderPlotly({
+    m <- ladder_model(); dl <- m$dl; thin_dl <- m$thin_dl; present <- m$present; cards <- m$cards
     if (!length(present)) return(note_plot("No multi-year signals to align at this site"))
     # Per-LAYER hue ramp (one encoding): every line in a strip shares its layer's
     # colour family (climate=blue, green-up=lime, producers=forest, consumers=cardinal),
@@ -495,45 +569,6 @@ server <- function(input, output, session) {
            yref = paste0(if (i == 1) "y" else paste0("y", i), " domain"), y = 1, yanchor = "bottom",
            showarrow = FALSE)
     })
-    # One pin card per plotted point: the year, the value and its support, how
-    # many of this site's stated links use that year of the signal, and the note
-    # the product app gives that year (the same line as the year detail). Only
-    # years with a value: a thin year is blank here and gets its own card below,
-    # which must be the only card under its key, since the widget's JSON renames
-    # a second card under one key ("<key>.1") and the page never shows it.
-    zs <- do.call(rbind, dl[present])
-    zs <- zs[is.finite(zs$raw), , drop = FALSE]
-    lp <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
-    lp$signal <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
-    cards <- stats::setNames(lapply(seq_len(nrow(zs)), function(i) {
-      k <- zs$key[i]; yr <- zs$year[i]; row <- a[a$year == yr, , drop = FALSE]
-      used <- sum((lp$driver == k & lp$year == yr) | (lp$signal == k & lp$response_year == yr))
-      in_links <- if (!used) "No stated link uses this year"
-        else sprintf("%d stated link%s at this site", used, if (used == 1L) "" else "s")
-      list(x = yr, y = zs$z[i], html = pin_card_html(sprintf("%d · %s", yr, input$site), list(
-        c("Signal", zs$label[i]),
-        c("Value", fmt_val(zs$raw[i], k)),
-        c("Against its average year", if (is.finite(zs$z[i])) sprintf("%+.2f standard deviations", zs$z[i]) else "no value"),
-        c("Effort", support_text(k, row) %||% "not recorded"),
-        c("Year enters", in_links)),
-        foot = climate_nbsp(feed_note_line(input$site, k, yr))))
-    }), paste(zs$key, zs$year, sep = "|"))
-    # one card per thin point too: the value the app computed, the effort behind it and why
-    # the app marks it thin; a thin year is never part of a stated link
-    ths <- do.call(rbind, thin_dl[present])
-    if (!is.null(ths) && nrow(ths)) {
-      tc <- stats::setNames(lapply(seq_len(nrow(ths)), function(i) {
-        k <- ths$key[i]
-        list(x = ths$year[i], y = ths$z[i], html = pin_card_html(sprintf("%d · %s", ths$year[i], input$site), list(
-          c("Signal", ths$label[i]),
-          c("Value", fmt_val(ths$raw[i], k)),
-          c("Against its average year", sprintf("%+.2f standard deviations, from the years that enter the tests", ths$z[i])),
-          c("Effort", if (nzchar(ths$effort_unit[i])) sprintf("%s %s", fmt_eff(ths$effort[i]), ths$effort_unit[i]) else "not recorded"),
-          c("Year enters", "No stated link: the product app marks this year too thinly sampled"),
-          c("Why thin", if (nzchar(ths$note[i])) ths$note[i] else "not given"))))
-      }), paste(ths$key, ths$year, sep = "|"))
-      cards <- c(cards, tc)
-    }
     lpz <- plotly::subplot(plist, nrows=length(present), shareX=TRUE, titleY=FALSE, margin=c(0, 0, 0.055, 0.02)) %>%
       theme_plotly() %>%
       plotly::layout(showlegend = TRUE, legend=list(orientation="h", y=if (narrow) -0.14 else -0.1, yanchor="top", font=list(size=if (narrow) 9 else 10)),
@@ -542,6 +577,31 @@ server <- function(input, output, session) {
         margin = list(l = 44, r = 20, t = 30, b = if (narrow) 190 else 80))
     htmlwidgets::onRender(lpz, "function(el, x, data){ if (window.cascadePinBind) window.cascadePinBind(el, data, 'ladder'); }",
       data = list(cards = cards, sig = paste(input$site, paste(present, collapse = ","), sep = "|")))
+  })
+
+  # The keyboard path into the timeline: one option per card the chart holds, grouped
+  # by series in the chart's order, thin years named as the chart names them.
+  # www/cascade.js opens the chosen card from the chart's own cards, the card a tap opens.
+  output$ladderPicker <- renderUI({
+    m <- ladder_model(); req(length(m$cards))
+    keys <- names(m$cards)
+    key_of <- sub("\\|[0-9]{4}$", "", keys); yr <- as.integer(sub("^.*\\|", "", keys))
+    groups <- list(); labels <- character()
+    for (L in m$present) {
+      d <- m$dl[[L]]
+      for (k in unique(d$key)) {
+        on <- which(key_of == k); if (!length(on)) next
+        on <- on[order(yr[on])]
+        shown <- ifelse(keys[on] %in% m$thin_keys, paste0(yr[on], ", thin year"), as.character(yr[on]))
+        groups[[length(groups) + 1L]] <- as.list(stats::setNames(keys[on], shown))
+        labels <- c(labels, d$label[match(k, d$key)])
+      }
+    }
+    names(groups) <- labels
+    div(class = "ladder-pick-control",
+      selectInput("ladderPick", "Keyboard alternative: open the card for a series and year",
+        choices = c(list("Choose a series and year…" = ""), groups),
+        selected = "", selectize = FALSE, width = "100%"))
   })
 
   # ---- the four plain lines under the timeline ----
@@ -855,8 +915,10 @@ server <- function(input, output, session) {
     filename = function() sprintf("%s-response-atlas-year-pairs.csv", input$site),
     content = function(file) {
       m <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+      m$feed_note <- feed_note_cells(m$site, CASCADE_RESPONSES$signal[match(m$response, CASCADE_RESPONSES$response)], m$response_year)
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s: the year-pairs behind every stated link at this site.", input$site),
                "# year = the year of the weather window; response_year = the year the response was measured; x = the window's value; y = the yearly number.",
+               "# feed_note = the note the product app wrote for the response year (such as a protocol change), in its own words; empty when it wrote none.",
                "# A link with fewer than six year-pairs is listed here and carries no correlation anywhere in the app.",
                R_NOT_COMPARABLE)
       writeLines(c(hdr, export_provenance(), ""), file)
@@ -934,12 +996,15 @@ server <- function(input, output, session) {
       key <- input$qcInspect; q <- qc()
       req(!is.null(key), key %in% names(q$sets))
       st <- q$sets[[key]]
+      if (identical(key, "unusual_year") && all(c("site", "year", "index") %in% names(st)))
+        st$feed_note <- feed_note_cells(st$site, st$index, st$year)
       f <- Filter(function(x) identical(x$key, key), q$flags)
       title <- if (length(f)) f[[1]]$title else key
       level <- if (length(f)) f[[1]]$level else "unknown"
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s data-quality flag: %s (level %s, %d row%s; verify, not wrong).",
                        input$site, title, level, nrow(st), if (nrow(st) == 1) "" else "s"),
-               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.")
+               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.",
+               if ("feed_note" %in% names(st)) FEED_NOTE_LINE)
       writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(st, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
@@ -1191,6 +1256,7 @@ server <- function(input, output, session) {
         sprintf("# %s", paste(summary_lines(), collapse = " ")),
         "# The expected drivers are stated in the suite table before any test. A correlation here cannot show that weather sets a number.",
         R_NOT_COMPARABLE,
+        sub("^# feed_notes = ", "# feed_notes (the last column of the annual signals) = ", FEED_NOTES_LINE),
         ""), con)
       writeLines(c(export_provenance(), ""), con)
       writeLines("## Yearly measures and the weather driver stated for each", con)
@@ -1206,7 +1272,9 @@ server <- function(input, output, session) {
         writeLines("", con)
       }
       writeLines("## Annual signals (one row per year)", con)
-      suppressWarnings(utils::write.table(a, con, sep = ",", row.names = FALSE, qmethod = "double"))
+      a_out <- a
+      a_out$feed_notes <- feed_notes_wide(s, a_out$year, CODEBOOK$key[CODEBOOK$key %in% names(a_out)])
+      suppressWarnings(utils::write.table(a_out, con, sep = ",", row.names = FALSE, qmethod = "double"))
       writeLines("", con)
       qcrep <- tryCatch(cascade_qc_report(a, lk, SIGNALS, s), error = function(e) NULL)
       if (!is.null(qcrep)) for (col in intersect(c("flag", "detail"), names(qcrep))) qcrep[[col]] <- qc_plain(as.character(qcrep[[col]]))
@@ -1491,8 +1559,10 @@ server <- function(input, output, session) {
                "# A weather window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ends. temp_preseason is this site's own pre-season window.",
                "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.",
                if (!is.null(beetle_blank)) sprintf("# beetle_richness is blank in every year at this site. %s", beetle_blank))
-      writeLines(c(hdr, export_provenance(), ""), file)
-      suppressWarnings(utils::write.table(a[, cols, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
+      out <- a[, cols, drop = FALSE]
+      out$feed_notes <- feed_notes_wide(input$site, out$year, setdiff(cols, "year"))
+      writeLines(c(hdr, FEED_NOTES_LINE, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(out, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
   output$dlLinks <- downloadHandler(
     filename = function() sprintf("%s-response-atlas-stated-links.csv", input$site),

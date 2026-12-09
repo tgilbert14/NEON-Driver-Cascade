@@ -9,7 +9,10 @@ ui <- bslib::page_fillable(
     tags$link(rel = "icon", href = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230f6a5b'/%3E%3Cpath d='M3 11 6.5 6.5 9 9l4-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
     tags$link(rel = "stylesheet", href = asset_url("styles.css")),
     tags$link(rel = "stylesheet", href = asset_url("cascade.css")),
-    tags$script(src = asset_url("cascade.js"), defer = NA)
+    tags$script(src = asset_url("cascade.js"), defer = NA),
+    # the suite's shared dialog block (identical in every NEON app): focus goes back to
+    # the control that opened a dialog when it closes
+    tags$script(src = asset_url("dialog-focus.js"), defer = NA)
   ),
   useShinyjs(),
   tags$a(class = "skip-link", href = "#mainContent", "Skip to main content"),
@@ -113,6 +116,13 @@ ui <- bslib::page_fillable(
           card(
             full_screen = TRUE,
             card_head("bar-chart-steps", "Weather and living records, year by year"),
+            # the keyboard picker sits before the chart, so the card it opens (drawn in
+            # the chart) is the next stop in the tab order after it; focus stays on the
+            # picker and the card is read out from the live region below it, which sits
+            # outside the picker's output (Shiny makes each output a live region too)
+            uiOutput("ladderPicker"),
+            div(id = "ladderPickLive", class = "visually-hidden", role = "status",
+                `aria-live` = "polite", `aria-atomic` = "true"),
             spin(plotlyOutput("ladderPlot", height = "560px")),
             uiOutput("ladderLines")
           ),

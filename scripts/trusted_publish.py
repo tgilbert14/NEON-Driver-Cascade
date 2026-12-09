@@ -20,6 +20,7 @@ DEPLOY_FILES = (
     "R/site_metadata.R",
     "www/cascade.css",
     "www/cascade.js",
+    "www/dialog-focus.js",
     "www/styles.css",
     "data/cascade.rds",
     "data/search_index.rds",
