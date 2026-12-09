@@ -116,8 +116,14 @@ ui <- bslib::page_fillable(
           card(
             full_screen = TRUE,
             card_head("bar-chart-steps", "Weather and living records, year by year"),
-            spin(plotlyOutput("ladderPlot", height = "560px")),
+            # the keyboard picker sits before the chart, so the card it opens (drawn in
+            # the chart) is the next stop in the tab order after it; focus stays on the
+            # picker and the card is read out from the live region below it, which sits
+            # outside the picker's output (Shiny makes each output a live region too)
             uiOutput("ladderPicker"),
+            div(id = "ladderPickLive", class = "visually-hidden", role = "status",
+                `aria-live` = "polite", `aria-atomic` = "true"),
+            spin(plotlyOutput("ladderPlot", height = "560px")),
             uiOutput("ladderLines")
           ),
           # What is measured here: the signal table and the woody-structure line.

@@ -133,6 +133,15 @@ if (!file.exists("www/dialog-focus.js") ||
   stop(sprintf("the page does not load the suite's shared dialog block (www/dialog-focus.js, md5 %s) as a deferred script",
                dialog_focus_md5), call. = FALSE)
 cat(sprintf("[PASS] the page loads the suite's shared dialog block, md5 %s (www/dialog-focus.js)\n", dialog_focus_md5))
+
+# Focus stays on the timeline's keyboard picker when its value changes; the card it opens
+# is read out from a polite live region that is on the page from the start, outside the
+# picker's output (Shiny makes every output a live region, and one should not sit inside
+# another). www/cascade.js fills it.
+if (!grepl('<div id="ladderPickLive" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>',
+           rendered$html, fixed = TRUE))
+  stop("the timeline has no polite live region of its own to read out the card its picker opens", call. = FALSE)
+cat("[PASS] the timeline's picker reads its card out from a polite live region on the page (#ladderPickLive)\n")
 # Text the runtime prints from the bundle and the site table: it must satisfy the
 # artifact text contract and keep its non-ASCII glyphs through htmltools.
 runtime_text_probe <- list(

@@ -447,7 +447,10 @@ window.addEventListener("resize", function () {
     pin.remove();
     if (lastPin === pin) lastPin = null;
     var sel = pin.__opener;
-    if (sel && sel.tagName === "SELECT" && sel.value === pin.__key) sel.value = "";
+    if (sel && sel.tagName === "SELECT" && sel.value === pin.__key) {
+      sel.value = "";
+      if (sel.id === "ladderPick") { var live = document.getElementById("ladderPickLive"); if (live) live.textContent = ""; }
+    }
     if (target) { try { target.focus({ preventScroll: !!byPointer }); } catch (e) { target.focus(); } }
   }
   function clearBox(box) {
@@ -547,17 +550,57 @@ window.addEventListener("resize", function () {
     setTimeout(function () { repositionAll(gd); }, 0);
   };
 
-  // Keyboard path: the One link year picker pins that year's card.
+  // Keyboard path: the One link year picker pins that year's card. Like the
+  // timeline's picker it holds one card: a new year closes the card it opened
+  // before, and the prompt (or Escape) closes it. The server draws this picker
+  // again on each change, so the card is remembered here, not on the element.
+  var scatterPicked = null;
   document.addEventListener("change", function (e) {
-    if (!e.target || e.target.id !== "scatterYearPick" || !e.target.value) return;
+    if (!e.target || e.target.id !== "scatterYearPick") return;
+    var year = String(e.target.value || "");
+    if (scatterPicked && scatterPicked.__key !== year) removePin(scatterPicked, false);
+    scatterPicked = null;
     var gd = document.getElementById("linkScatter");
-    if (gd) openPin(gd, String(e.target.value), "x", "y", false);
+    if (gd && year) scatterPicked = openPin(gd, year, "x", "y", false);
+  });
+  // The server draws the One link picker again when its year changes
+  // (output$scatterYearPicker): a picker that had focus keeps it, so a keyboard
+  // user stays in the list.
+  if (window.jQuery) window.jQuery(document).on("shiny:value", function (e) {
+    if (!e || e.name !== "scatterYearPicker") return;
+    var old = document.activeElement, tries = 0;
+    if (!old || old.id !== "scatterYearPick") return;
+    (function again() {
+      var s = document.getElementById("scatterYearPick"), a = document.activeElement;
+      if (s && s !== old) {
+        if (!a || a === document.body || !document.contains(a)) { try { s.focus({ preventScroll: true }); } catch (err) { s.focus(); } }
+        return;
+      }
+      if (++tries < 40) setTimeout(again, 25);
+    })();
   });
 
-  // Keyboard path into the timeline: the picker under the chart (server.R
+  // Keyboard path into the timeline: the picker above the chart (server.R
   // output$ladderPicker) opens the card a tap on that point opens, from the
-  // chart's own cards, and moves focus into it. The picker holds one card: a
-  // new choice closes the one it opened before, and the prompt closes it.
+  // chart's own cards. Focus stays on the picker (an arrow key on a closed
+  // select changes its value on some systems); the card's text goes to the
+  // polite live region below the picker (#ladderPickLive, in ui.R), and the
+  // card is the next stop in the tab order. The picker holds one card: a new
+  // choice closes the one it opened before, and the prompt or Escape closes it.
+  function cardText(pin) {
+    var t = pin.querySelector(".pin-title"), parts = t ? [t.textContent] : [];
+    pin.querySelectorAll(".pin-dl dt").forEach(function (dt) {
+      var dd = dt.nextElementSibling;
+      parts.push(dt.textContent + ": " + (dd ? dd.textContent : ""));
+    });
+    var f = pin.querySelector(".pin-foot");
+    if (f) parts.push(f.textContent);
+    return parts.join(". ").replace(/\s+/g, " ").trim();
+  }
+  function say(text) {
+    var live = document.getElementById("ladderPickLive");
+    if (live) live.textContent = text || "";
+  }
   function axesFor(gd, key) {
     var fd = gd._fullData || [];
     for (var i = 0; i < fd.length; i++) {
@@ -578,14 +621,30 @@ window.addEventListener("resize", function () {
       if (p.__opener === sel && p.__key !== key) removePin(p, false);
     });
     var ax = key ? axesFor(gd, key) : null;
-    if (ax) openPin(gd, key, ax.x, ax.y, true, sel);
+    var pin = ax ? openPin(gd, key, ax.x, ax.y, false, sel) : null;
+    say(pin ? cardText(pin) : "");
   });
 
   // Escape closes the pin holding focus, else the newest pin on screen; a pin
   // on a hidden tab stays as it is.
   window.cascadePinEscape = function (event) {
     if (document.querySelector(".modal.show")) return false;
-    var pin = event.target.closest && event.target.closest(".cascade-pin");
+    var t = event.target;
+    // Escape on a picker closes the card it opened and returns it to its prompt.
+    if (t && t.id === "ladderPick") {
+      var mine = Array.prototype.filter.call(document.querySelectorAll(".cascade-pin"), function (p) { return p.__opener === t; });
+      if (mine.length || t.value) {
+        mine.forEach(function (p) { removePin(p, false); });
+        t.value = ""; say("");
+        return true;
+      }
+    }
+    if (t && t.id === "scatterYearPick" && t.value) {
+      t.value = "";   // the change closes its card here and clears the year detail on the server
+      t.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }
+    var pin = t.closest && t.closest(".cascade-pin");
     if (!pin && shown(lastPin)) pin = lastPin;
     if (!pin) {
       var all = Array.prototype.filter.call(document.querySelectorAll(".cascade-pin"), shown);

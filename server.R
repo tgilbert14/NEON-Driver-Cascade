@@ -211,10 +211,12 @@ server <- function(input, output, session) {
       focus_after_update(id = "scatterDetailPanel", delay = 220L)
     }
   })
+  # The picker keeps focus when its value changes (an arrow key on a closed select
+  # changes it on some systems); the detail is announced from its output, which
+  # Shiny makes a polite live region.
   observeEvent(input$scatterYearPick, {
     y <- suppressWarnings(as.integer(input$scatterYearPick))
     scatterYear(if (is.finite(y)) y else NULL)
-    if (is.finite(y)) focus_after_update(id = "scatterDetailPanel", delay = 220L)
   })
   observeEvent(input$clearScatter, {
     scatterYear(NULL)
