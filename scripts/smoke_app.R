@@ -121,6 +121,17 @@ if (!grepl("\U0001F517", rendered$html, fixed = TRUE))
 if (!is.list(rendered) || !is.character(rendered$html) ||
     length(rendered$html) != 1L || !nzchar(rendered$html))
   stop("the staged UI could not be serialized", call. = FALSE)
+# The suite's shared dialog block is the byte-for-byte copy every NEON app keeps, and
+# the page loads it as a deferred script, after jQuery and Bootstrap, so focus goes back
+# to the control that opened a dialog when the dialog closes. The browser behaviour is
+# measured outside this smoke; this keeps the file unforked and loaded.
+dialog_focus_md5 <- "362590c1766591421ef3d73020197f60"
+if (!file.exists("www/dialog-focus.js") ||
+    !identical(unname(tools::md5sum("www/dialog-focus.js")), dialog_focus_md5) ||
+    !grepl('<script src="dialog-focus\\.js\\?v=[0-9]+" defer></script>', paste(rendered$head, collapse = "\n")))
+  stop("the page does not load the suite's shared dialog block (www/dialog-focus.js, md5 362590c1766591421ef3d73020197f60) as a deferred script",
+       call. = FALSE)
+cat("[PASS] the page loads the suite's shared dialog block, byte for byte (www/dialog-focus.js)\n")
 # Text the runtime prints from the bundle and the site table: it must satisfy the
 # artifact text contract and keep its non-ASCII glyphs through htmltools.
 runtime_text_probe <- list(

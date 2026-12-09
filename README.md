@@ -271,7 +271,8 @@ R/site_metadata.R        NEON site codes to names, domains and one-line descript
 R/source_adapters.R      the feed contract, validator and registry, and the readers for the other siblings'
                          site bundles (build time only, not deployed)
 R/climate.R              the suite's climate method: settings, stated drivers, the per-site test (build time only)
-www/                     styles.css (suite chrome), cascade.css and cascade.js (this app)
+www/                     styles.css (suite chrome), cascade.css and cascade.js (this app), dialog-focus.js
+                         (the suite's shared dialog block: focus returns to a dialog's opener)
 data/                    the deployed family, the climate build inputs (climate.rds, climate_aquatic.rds,
                          aquatic_settings.csv, driver_priors.csv) and coverage-overrides.tsv for the refresh gate
 manifest.json            Connect Cloud runtime manifest and the 12-file checksum map

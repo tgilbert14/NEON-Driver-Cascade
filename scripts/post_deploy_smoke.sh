@@ -32,7 +32,7 @@ APP_NAME="${SMOKE_TITLE:-NEON Cross-Product Response Atlas}"
 COVER_MARKER="${SMOKE_COVER_MARKER:-$APP_NAME}"
 ASSET_ROOT="${SMOKE_ASSET_ROOT:-www}"
 # Space-separated www/ file names whose live bytes must match the checkout.
-ASSETS="${SMOKE_ASSETS:-cascade.js cascade.css styles.css}"
+ASSETS="${SMOKE_ASSETS:-cascade.js cascade.css styles.css dialog-focus.js}"
 USER_AGENT='ddl-response-atlas-semantic-smoke/1.0'
 failed=0
 deadline_at=$((SECONDS + TOTAL_DEADLINE))
