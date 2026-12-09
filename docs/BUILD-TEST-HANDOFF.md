@@ -13,6 +13,10 @@ pull request; nothing merged; this session dispatched no workflow. The pins and
 `data/coverage-overrides.tsv` (md5 `daf76717b3f4ab911e33fd1ddb41f7b6`) are untouched. No build input
 changed and the bundle and the codebook do not change, so the `pinned` run should change
 `manifest.json` only.
+The `pinned` run 48399172560 on `5993b3f` (2026-12-09) did exactly that: `cascade.rds`,
+`search_index.rds`, `cascade_meta.rds` and the codebook came back byte for byte, and its
+`manifest.json` (sha256 `61e10fab…206f`) adds `www/dialog-focus.js` and new checksums for
+`global.R`, `server.R`, `ui.R`, `www/cascade.css` and `www/cascade.js`. That manifest is promoted here.
 
 - **The timeline by keyboard.** A native select above the timeline (`output$ladderPicker`,
   `#ladderPick`, "Keyboard alternative: open the card for a series and year") lists every card the

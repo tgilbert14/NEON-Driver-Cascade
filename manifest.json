@@ -2550,7 +2550,7 @@
       "checksum": "c3a646f1b826114f0816ac3a7a78fd17"
     },
     "global.R": {
-      "checksum": "1a4d3271848fa1291d4122096feee4ec"
+      "checksum": "f28d00b3fff450be35d038cc5ee2df3d"
     },
     "R/cascade_helpers.R": {
       "checksum": "c8bce927c44a7d3441a65d1c8ea832ae"
@@ -2559,16 +2559,19 @@
       "checksum": "0f457917146347ebff165df853ef12a2"
     },
     "server.R": {
-      "checksum": "7f6849dd16b68d7cd5a8a55f4a48fdfd"
+      "checksum": "6570c335ef00f0b9a19dd44712d273c5"
     },
     "ui.R": {
-      "checksum": "0e770ee31fcbd7fb27900d4654dfb4f8"
+      "checksum": "5040531580651cabeadbab2b60b4e8e6"
     },
     "www/cascade.css": {
-      "checksum": "5b4a8d8bbeaee8fbde71069682c9f72c"
+      "checksum": "70d8e8d6dc71dc36ad3cf448d2803906"
     },
     "www/cascade.js": {
-      "checksum": "4ed944bbb8f2d3b6d00f01768f8ecdbf"
+      "checksum": "1c7ddd71c3c9642262f64b6dac88d839"
+    },
+    "www/dialog-focus.js": {
+      "checksum": "8f62d373fa194fc91c31a124a2ef33ed"
     },
     "www/styles.css": {
       "checksum": "5e2aa317511b2552749fe23723532a1f"
