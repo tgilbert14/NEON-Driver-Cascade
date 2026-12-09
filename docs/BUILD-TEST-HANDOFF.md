@@ -1,10 +1,54 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-06
+Last updated: 2026-12-09
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-09 [Claude]: the timeline by keyboard, the feed note in the year-pairs export, the shared dialog block (branch `a11y/timeline-keyboard`)
+
+2026-12-09, a bounded worker for the lead, on `a11y/timeline-keyboard` from `master` `cae92f4`. Draft
+pull request; nothing merged; this session dispatched no workflow. The pins and
+`data/coverage-overrides.tsv` (md5 `daf76717b3f4ab911e33fd1ddb41f7b6`) are untouched. No build input
+changed, so the `pinned` run should change `manifest.json` only.
+
+- **The timeline by keyboard.** A native select under the timeline (`output$ladderPicker`,
+  `#ladderPick`, "Keyboard alternative: open the card for a series and year") lists every card the
+  chart holds after the prompt "Choose a series and year…" (value ""): one `<optgroup>` per series in
+  the chart's order, years in order, a thin year as "<year>, thin year". One reactive, `ladder_model()`,
+  builds the series and the cards for the chart and the picker; `www/cascade.js` opens the chosen card
+  from the chart's own cards and moves focus into it. Closing a card (Escape or its close button)
+  returns focus to the control that opened it, and to the picker when a tap opened it. Escape leaves a
+  card on a hidden tab alone. The 4,566 cards at 46 sites (4,284 plotted, 282 thin) are byte-identical
+  to `cae92f4`.
+- **Measured** (Playwright Chromium on this Mac, `cae92f4` then the branch): at 1440 px the one Tab
+  stop in the timeline card was "Expand card", now the picker first; type-ahead opens a card and focus
+  moves into it; Escape and the close button put focus on the picker (on `cae92f4`, `<body>`); a tapped
+  card at 375 px closed with Escape or its close button leaves focus on the picker (was `<body>`); the
+  card a tap opens and the card the picker opens read the same at SRER beetles 2023 (noted), ABBY
+  beetles 2016 (thin) and JORN mammals 2016; a site switch clears the card and the picker; a tab switch
+  keeps both as they were. ArrowDown and Enter do not open a native select in headless Chromium on
+  macOS, so that path is unmeasured. The card is `role="group"` with an `aria-label` and no
+  `aria-live`: opening it from the picker moves focus into it; a tap is not announced. No screen
+  reader was run. No console errors, no sideways scroll at 375 px.
+- **The year-pairs export** gains a `note` column: the note the product app's feed gives the response
+  year, unedited, empty where the app gave none (SRER: 14 of 47 rows; ABBY: 0 of 8). The other
+  annual-row exports wait on the lead (see the pull request): the annual CSV, the report CSV's annual
+  section and the QC rows are wide or per flag, 397 of the 418 noted site-years carry notes from two
+  or more signals (up to 10, SJER 2023), and the codebook must match the bundle's annual fields at boot.
+- **The shared dialog block** `www/dialog-focus.js` (md5 `362590c1766591421ef3d73020197f60`) loads
+  from `ui.R` after `cascade.js`, deferred, through `asset_url()`. The help dialog now returns focus
+  to "How to read this" after Escape and after "Got it", and the next Tab reaches the report download
+  (on `cae92f4`, `<body>` and then the skip link).
+- **Checks that fail on `cae92f4`** (the new smoke run against `cae92f4`'s app): the picker check stops
+  at "ABBY: the timeline has no keyboard picker for its 88 cards"; the year-pairs check (picker check
+  skipped in a scratch copy) at "SRER: the year-pairs export does not carry each response year's feed
+  note"; the dialog guard at "the page does not load the suite's shared dialog block".
+- **Open items:** the notes in the wide exports, the PDF and the codebook (a decision); a committed
+  browser check for the dialog and the timeline focus (the Atlas has no browser session in its
+  checks); the One link scatter card stays open after its picker returns to "Choose a year…" (the
+  year detail clears, as it should).
 
 ## 2026-12-06 [Claude]: ground beetles from the Ground Beetle app's feed, and the gate's result section (branch `feed/ground-beetle`)
 
