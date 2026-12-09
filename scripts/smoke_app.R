@@ -121,15 +121,18 @@ if (!grepl("\U0001F517", rendered$html, fixed = TRUE))
 if (!is.list(rendered) || !is.character(rendered$html) ||
     length(rendered$html) != 1L || !nzchar(rendered$html))
   stop("the staged UI could not be serialized", call. = FALSE)
-# The suite's shared dialog block (www/dialog-focus.js, the same bytes in every NEON app)
-# is on the page as a deferred script, after jQuery and Bootstrap. ci/phone.mjs checks in a
-# browser that focus goes back to the control that opened a dialog (DIALOG_OPENERS in
-# ci/app.conf); this keeps the block in the page.
+# The suite's shared dialog block (www/dialog-focus.js) is the same bytes in every NEON app
+# and is on the page as a deferred script, after jQuery and Bootstrap. ci/phone.mjs checks
+# in a browser that focus goes back to the control that opened a dialog (DIALOG_OPENERS in
+# ci/app.conf); this keeps the block unforked and in the page. A new suite version of the
+# block changes the md5 here too.
+dialog_focus_md5 <- "338865f7e26cdabb3a69d02cb55c52fc"
 if (!file.exists("www/dialog-focus.js") ||
+    !identical(unname(tools::md5sum("www/dialog-focus.js")), dialog_focus_md5) ||
     !grepl('<script src="dialog-focus\\.js\\?v=[0-9]+" defer></script>', paste(rendered$head, collapse = "\n")))
-  stop("the page does not load the suite's shared dialog block (www/dialog-focus.js) as a deferred script",
-       call. = FALSE)
-cat("[PASS] the page loads the suite's shared dialog block (www/dialog-focus.js) as a deferred script\n")
+  stop(sprintf("the page does not load the suite's shared dialog block (www/dialog-focus.js, md5 %s) as a deferred script",
+               dialog_focus_md5), call. = FALSE)
+cat(sprintf("[PASS] the page loads the suite's shared dialog block, md5 %s (www/dialog-focus.js)\n", dialog_focus_md5))
 # Text the runtime prints from the bundle and the site table: it must satisfy the
 # artifact text contract and keep its non-ASCII glyphs through htmltools.
 runtime_text_probe <- list(
