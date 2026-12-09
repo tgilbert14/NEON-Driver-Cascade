@@ -75,18 +75,29 @@ server <- function(input, output, session) {
     app <- SUITE_APPS$name[SUITE_APPS$key == r$product[1]]
     sprintf("Note from the %s app: %s", if (length(app)) app[1] else "product", r$note[1])
   }
-  # The same note for export rows, in the feed's own words with nothing added: one
-  # cell per row, "" when the app gave no note (and for a thin year, whose reason the
-  # export carries elsewhere, and for a weather signal, which has no feed).
+  # The note a product app wrote for one year of one series (a protocol change, why the
+  # year is thin), for export rows: the feed's own words with nothing added, one cell per
+  # row, "" when the app wrote none (a weather signal has no feed).
   feed_note_cells <- function(site, key, year) {
     out <- character(length(key))
     if (is.null(ANNUAL_LONG) || !length(key)) return(out)
     i <- match(paste(site, key, year, sep = "|"), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year, sep = "|"))
-    ok <- !is.na(i) & !(ANNUAL_LONG$thin[i] %in% TRUE)
-    n <- ifelse(ok, ANNUAL_LONG$note[i], "")
+    n <- ANNUAL_LONG$note[i]
     n[is.na(n) | !nzchar(trimws(n))] <- ""
     n
   }
+  # The same notes for a wide row (one row per year): each after the column it belongs
+  # to ("<column>: <note>"), in the codebook's order, joined with " | "; "" when no app
+  # wrote one that year. Only columns of the row: a series the export does not carry
+  # has no column for its note to refer to.
+  feed_notes_wide <- function(site, years, keys) {
+    vapply(years, function(y) {
+      n <- feed_note_cells(site, keys, y)
+      if (!any(nzchar(n))) "" else paste(sprintf("%s: %s", keys[nzchar(n)], n[nzchar(n)]), collapse = " | ")
+    }, character(1), USE.NAMES = FALSE)
+  }
+  FEED_NOTE_LINE <- "# feed_note = the note the product app wrote for that year (such as a protocol change, or why the year is thin), in its own words; empty when it wrote none."
+  FEED_NOTES_LINE <- "# feed_notes = the notes the product apps wrote for that year (such as a protocol change, or why the year is thin), each in the app's own words after the column it belongs to (<column>: <note>), joined with \" | \"; empty when no app wrote one."
   pairs_word <- function(lag, n) {
     w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
     paste0(w, if (isTRUE(n == 1L)) "" else "s")
@@ -902,10 +913,10 @@ server <- function(input, output, session) {
     filename = function() sprintf("%s-response-atlas-year-pairs.csv", input$site),
     content = function(file) {
       m <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
-      m$note <- feed_note_cells(m$site, CASCADE_RESPONSES$signal[match(m$response, CASCADE_RESPONSES$response)], m$response_year)
+      m$feed_note <- feed_note_cells(m$site, CASCADE_RESPONSES$signal[match(m$response, CASCADE_RESPONSES$response)], m$response_year)
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s: the year-pairs behind every stated link at this site.", input$site),
                "# year = the year of the weather window; response_year = the year the response was measured; x = the window's value; y = the yearly number.",
-               "# note = the note the product app's feed gives the response year, in the app's own words, unedited; empty when the app gave no note.",
+               "# feed_note = the note the product app wrote for the response year (such as a protocol change), in its own words; empty when it wrote none.",
                "# A link with fewer than six year-pairs is listed here and carries no correlation anywhere in the app.",
                R_NOT_COMPARABLE)
       writeLines(c(hdr, export_provenance(), ""), file)
@@ -983,12 +994,15 @@ server <- function(input, output, session) {
       key <- input$qcInspect; q <- qc()
       req(!is.null(key), key %in% names(q$sets))
       st <- q$sets[[key]]
+      if (identical(key, "unusual_year") && all(c("site", "year", "index") %in% names(st)))
+        st$feed_note <- feed_note_cells(st$site, st$index, st$year)
       f <- Filter(function(x) identical(x$key, key), q$flags)
       title <- if (length(f)) f[[1]]$title else key
       level <- if (length(f)) f[[1]]$level else "unknown"
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s data-quality flag: %s (level %s, %d row%s; verify, not wrong).",
                        input$site, title, level, nrow(st), if (nrow(st) == 1) "" else "s"),
-               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.")
+               "# Every row behind this flag. Each is a value worth a second look, not automatically an error.",
+               if ("feed_note" %in% names(st)) FEED_NOTE_LINE)
       writeLines(c(hdr, export_provenance(), ""), file)
       suppressWarnings(utils::write.table(st, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
@@ -1240,6 +1254,7 @@ server <- function(input, output, session) {
         sprintf("# %s", paste(summary_lines(), collapse = " ")),
         "# The expected drivers are stated in the suite table before any test. A correlation here cannot show that weather sets a number.",
         R_NOT_COMPARABLE,
+        sub("^# feed_notes = ", "# feed_notes (the last column of the annual signals) = ", FEED_NOTES_LINE),
         ""), con)
       writeLines(c(export_provenance(), ""), con)
       writeLines("## Yearly measures and the weather driver stated for each", con)
@@ -1255,7 +1270,9 @@ server <- function(input, output, session) {
         writeLines("", con)
       }
       writeLines("## Annual signals (one row per year)", con)
-      suppressWarnings(utils::write.table(a, con, sep = ",", row.names = FALSE, qmethod = "double"))
+      a_out <- a
+      a_out$feed_notes <- feed_notes_wide(s, a_out$year, CODEBOOK$key[CODEBOOK$key %in% names(a_out)])
+      suppressWarnings(utils::write.table(a_out, con, sep = ",", row.names = FALSE, qmethod = "double"))
       writeLines("", con)
       qcrep <- tryCatch(cascade_qc_report(a, lk, SIGNALS, s), error = function(e) NULL)
       if (!is.null(qcrep)) for (col in intersect(c("flag", "detail"), names(qcrep))) qcrep[[col]] <- qc_plain(as.character(qcrep[[col]]))
@@ -1540,8 +1557,10 @@ server <- function(input, output, session) {
                "# A weather window that starts in the previous calendar year (October to March, October to May) is keyed to the year it ends. temp_preseason is this site's own pre-season window.",
                "# All documented coverage counts, effort denominators, and excluded-catch audit fields are included. See the codebook for units, NA semantics, and gates.",
                if (!is.null(beetle_blank)) sprintf("# beetle_richness is blank in every year at this site. %s", beetle_blank))
-      writeLines(c(hdr, export_provenance(), ""), file)
-      suppressWarnings(utils::write.table(a[, cols, drop=FALSE], file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
+      out <- a[, cols, drop = FALSE]
+      out$feed_notes <- feed_notes_wide(input$site, out$year, setdiff(cols, "year"))
+      writeLines(c(hdr, FEED_NOTES_LINE, export_provenance(), ""), file)
+      suppressWarnings(utils::write.table(out, file, sep=",", row.names=FALSE, append=TRUE, qmethod="double"))
     })
   output$dlLinks <- downloadHandler(
     filename = function() sprintf("%s-response-atlas-stated-links.csv", input$site),

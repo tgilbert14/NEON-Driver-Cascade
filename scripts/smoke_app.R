@@ -970,45 +970,130 @@ shiny::testServer(server, {
         any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
     stop("an export lost its stated-link columns, its exploratory label, its tally sentences or its within-site note",
          call. = FALSE)
-  # The year-pairs export carries the note the product app's feed gives each response
-  # year, in the feed's own words with nothing added, and an empty cell where the app gave
-  # none: SRER ground beetles 2023 first, then the site whose noted pair has the most
-  # commas and semicolons, read back with read.csv() and counted field by field.
-  pair_feed <- function(site) {
-    lp <- LINK_PAIRS[LINK_PAIRS$site == site, , drop = FALSE]
-    sig <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
-    i <- match(paste(lp$site, sig, lp$response_year), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year))
-    w <- ifelse(is.na(i) | ANNUAL_LONG$thin[i] %in% TRUE, "", ANNUAL_LONG$note[i])
+  # A feed's note travels with its row in every export that writes annual rows, in the
+  # product app's own words. A row of one series (year-pairs, the unusual-year QC rows)
+  # carries it in feed_note with nothing added; a row of one year (the annual CSV, the
+  # report's annual signals) carries every note of that year in feed_notes, each after the
+  # column it belongs to ("<column>: <note>"), joined with " | ". An empty cell means the
+  # app wrote no note. Each check reads the file back with read.csv() and counts its fields
+  # line by line; each is its own function so it can be run alone.
+  feed_note_of <- function(site, key, year) {
+    i <- match(paste(site, key, year), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year))
+    w <- ANNUAL_LONG$note[i]
     w[is.na(w) | !nzchar(trimws(w))] <- ""
-    data.frame(signal = sig, response_year = lp$response_year, want = w, stringsAsFactors = FALSE)
+    w
   }
-  all_pair_notes <- do.call(rbind, lapply(ALL_SITES, function(s) cbind(site = s, pair_feed(s), stringsAsFactors = FALSE)))
-  busy <- all_pair_notes[nzchar(all_pair_notes$want), , drop = FALSE]
-  busy <- busy[order(-nchar(gsub("[^,;]", "", busy$want)), busy$site, method = "radix"), , drop = FALSE]
-  pair_sites <- unique(c("SRER", busy$site[1]))
-  for (s in pair_sites) {
-    session$setInputs(site = s); session$flushReact()
-    path <- output[["dlPairs"]]
+  read_back <- function(path, what) {
     tab <- utils::read.csv(path, comment.char = "#", check.names = FALSE, stringsAsFactors = FALSE,
-                           colClasses = c(note = "character"))
-    want <- pair_feed(s)
+                           colClasses = "character", encoding = "UTF-8")
     widths <- utils::count.fields(path, sep = ",", quote = "\"", comment.char = "#", blank.lines.skip = TRUE)
-    if (!"note" %in% names(tab) || nrow(tab) != nrow(want) || any(widths != ncol(tab)) ||
-        !identical(unname(tab$note), want$want) ||
-        !any(grepl("^# note = the note the product app's feed gives the response year", readLines(path, warn = FALSE))))
-      stop(sprintf("%s: the year-pairs export does not carry each response year's feed note in a note column read back whole (%d rows against %d; field counts %s)",
-                   s, nrow(tab), nrow(want), paste(unique(widths), collapse = "/")), call. = FALSE)
-    if (s == "SRER") {
-      hit <- which(want$signal == "beetle_activity" & want$response_year == 2023L)
-      if (!length(hit) || !all(tab$note[hit] == "6 plots per site from 2023") || !any(!nzchar(tab$note)))
-        stop("SRER: the year-pairs export does not carry \"6 plots per site from 2023\" on ground beetles 2023, or has no row without a note",
-             call. = FALSE)
-    }
-    cat(sprintf("[PASS] the year-pairs export at %s carries the feed's note in a note column: %d of %d rows noted, the rest empty; %d fields on every line%s\n",
-                s, sum(nzchar(tab$note)), nrow(tab), ncol(tab),
-                if (s == "SRER") "; ground beetles 2023 reads \"6 plots per site from 2023\""
-                else sprintf("; the noted pair with the most commas and semicolons (%d) reads back whole", nchar(gsub("[^,;]", "", busy$want[1])))))
+    if (any(widths != ncol(tab)))
+      stop(sprintf("%s: lines with %s fields against %d columns", what, paste(unique(widths), collapse = "/"), ncol(tab)), call. = FALSE)
+    list(tab = tab, lines = readLines(path, warn = FALSE, encoding = "UTF-8"))
   }
+  wide_want <- function(site, years, keys) vapply(years, function(y) {
+    n <- feed_note_of(site, keys, y)
+    if (!any(nzchar(n))) "" else paste(sprintf("%s: %s", keys[nzchar(n)], n[nzchar(n)]), collapse = " | ")
+  }, character(1), USE.NAMES = FALSE)
+  note_checks <- list(
+    "no feed note holds the separator \" | \"" = function(notes = ANNUAL_LONG$note) {
+      held <- which(grepl(" | ", notes, fixed = TRUE))
+      if (length(held))
+        stop(sprintf("%d feed note(s) hold \" | \", which feed_notes uses to join notes: %s", length(held),
+                     substr(notes[held[1]], 1, 80)), call. = FALSE)
+      sprintf("none of the %d feed notes holds \" | \"", sum(!is.na(notes) & nzchar(trimws(notes))))
+    },
+    "year-pairs export: feed_note" = function() {
+      pair_feed <- function(site) {
+        lp <- LINK_PAIRS[LINK_PAIRS$site == site, , drop = FALSE]
+        feed_note_of(lp$site, CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)], lp$response_year)
+      }
+      all_notes <- unlist(lapply(ALL_SITES, function(s) setNames(pair_feed(s), rep(s, sum(LINK_PAIRS$site == s)))))
+      busy <- all_notes[nzchar(all_notes)]
+      busy <- busy[order(-nchar(gsub("[^,;]", "", busy)), names(busy), method = "radix")]
+      out <- character()
+      for (s in unique(c("SRER", names(busy)[1]))) {
+        session$setInputs(site = s); session$flushReact()
+        r <- read_back(output[["dlPairs"]], sprintf("%s year-pairs export", s))
+        want <- pair_feed(s)
+        lp <- LINK_PAIRS[LINK_PAIRS$site == s, , drop = FALSE]
+        if (!"feed_note" %in% names(r$tab) || nrow(r$tab) != length(want) || !identical(unname(r$tab$feed_note), want) ||
+            !any(startsWith(r$lines, "# feed_note = the note the product app wrote")))
+          stop(sprintf("%s: the year-pairs export does not carry each response year's feed note in feed_note", s), call. = FALSE)
+        if (s == "SRER") {
+          hit <- which(CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)] == "beetle_activity" & lp$response_year == 2023L)
+          if (!length(hit) || !all(r$tab$feed_note[hit] == "6 plots per site from 2023") || all(nzchar(r$tab$feed_note)))
+            stop("SRER: the year-pairs export does not read \"6 plots per site from 2023\" on ground beetles 2023, or has no row without a note", call. = FALSE)
+        }
+        out <- c(out, sprintf("%s %d of %d rows noted", s, sum(nzchar(r$tab$feed_note)), nrow(r$tab)))
+      }
+      paste0(paste(out, collapse = ", "), "; SRER ground beetles 2023 reads \"6 plots per site from 2023\"")
+    },
+    "unusual-year QC rows: feed_note" = function() {
+      found <- NULL
+      for (s in ALL_SITES) {
+        u <- cascade_qc(site_annual(s), site_links_cached(s), SIGNALS, s)$sets$unusual_year
+        if (is.data.frame(u) && nrow(u)) {
+          n <- feed_note_of(u$site, u$index, u$year)
+          if (any(nzchar(n))) { found <- list(site = s, want = n); break }
+        }
+      }
+      if (is.null(found)) stop("no unusual-year QC row carries a feed note, so the QC export's feed_note is untested", call. = FALSE)
+      session$setInputs(site = found$site); session$flushReact()
+      session$setInputs(qcInspect = "unusual_year"); session$flushReact()
+      r <- read_back(output[["dlQcFlag"]], sprintf("%s unusual-year QC export", found$site))
+      if (!"feed_note" %in% names(r$tab) || !identical(unname(r$tab$feed_note), found$want) ||
+          !any(startsWith(r$lines, "# feed_note = the note the product app wrote")))
+        stop(sprintf("%s: the unusual-year QC export does not carry each row's feed note in feed_note", found$site), call. = FALSE)
+      sprintf("%s %d of %d rows noted%s", found$site, sum(nzchar(found$want)), length(found$want),
+              if (any(!nzchar(found$want))) ", the rest empty" else "")
+    },
+    "annual CSV: feed_notes" = function() {
+      out <- character(); empty <- 0L
+      for (s in c("JERC", "SJER", "SRER")) {
+        session$setInputs(site = s); session$flushReact()
+        r <- read_back(output[["dlAnnual"]], sprintf("%s annual CSV", s))
+        cols <- setdiff(names(r$tab), c("year", "feed_notes"))
+        if (!identical(tail(names(r$tab), 1L), "feed_notes") ||
+            !identical(unname(r$tab$feed_notes), wide_want(s, as.integer(r$tab$year), cols)) ||
+            !any(startsWith(r$lines, "# feed_notes = the notes the product apps wrote")))
+          stop(sprintf("%s: the annual CSV does not end with feed_notes holding each year's notes as <column>: <note>", s), call. = FALSE)
+        cell <- function(y) r$tab$feed_notes[r$tab$year == as.character(y)]
+        if (s == "JERC") {
+          jn <- feed_note_of("JERC", "veg_dbh_increment", 2016L)
+          if (nchar(jn) != 148L || !paste0("veg_dbh_increment: ", jn) %in% strsplit(cell(2016), " | ", fixed = TRUE)[[1]])
+            stop("JERC 2016: the tree-growth note (148 characters) does not come back whole from the annual CSV", call. = FALSE)
+        }
+        if (s == "SJER") {
+          parts <- strsplit(cell(2023), " | ", fixed = TRUE)[[1]]
+          keys <- sub(":.*$", "", parts)
+          held <- ANNUAL_LONG[ANNUAL_LONG$site == "SJER" & ANNUAL_LONG$year == 2023L & !is.na(ANNUAL_LONG$note) &
+                                nzchar(trimws(ANNUAL_LONG$note)), ]
+          if (length(parts) != sum(held$key %in% cols) || !all(keys %in% cols))
+            stop(sprintf("SJER 2023: feed_notes splits into %d notes on \" | \", against %d notes on columns of the row", length(parts),
+                         sum(held$key %in% cols)), call. = FALSE)
+          out <- c(out, sprintf("SJER 2023 splits into %d notes, each after a column of the row (%d notes in the feed rows, %d on series the CSV does not carry)",
+                                length(parts), nrow(held), sum(!held$key %in% cols)))
+        }
+        empty <- empty + sum(!nzchar(r$tab$feed_notes))
+      }
+      if (!empty) stop("no year at JERC, SJER or SRER is without a note, so an empty feed_notes cell is untested", call. = FALSE)
+      sprintf("JERC 2016 tree growth (148 characters) comes back whole; %s; %d years with no note are empty", out, empty)
+    },
+    "report CSV annual signals: feed_notes" = function() {
+      go("SRER", "mammal_cpue")
+      lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
+      at <- match("## Annual signals (one row per year)", lines)
+      if (is.na(at)) stop("SRER: the report has no annual signals section", call. = FALSE)
+      end <- at + match("", lines[(at + 1L):length(lines)])
+      tab <- utils::read.csv(text = lines[(at + 1L):(end - 1L)], check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
+      if (!identical(tail(names(tab), 1L), "feed_notes") ||
+          !"beetle_activity: 6 plots per site from 2023" %in% strsplit(tab$feed_notes[tab$year == "2023"], " | ", fixed = TRUE)[[1]] ||
+          !any(startsWith(lines, "# feed_notes (the last column of the annual signals) = ")))
+        stop("SRER: the report's annual signals do not end with feed_notes carrying ground beetles 2023's note", call. = FALSE)
+      "SRER 2023 carries \"beetle_activity: 6 plots per site from 2023\""
+    })
+  for (nm in names(note_checks)) cat(sprintf("[PASS] %s: %s\n", nm, note_checks[[nm]]()))
   go(DEFAULT_SITE, "mammal_cpue")
   report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
   if (!any(grepl("^# Climate setting: ", report_lines)) ||
