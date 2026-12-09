@@ -958,6 +958,46 @@ shiny::testServer(server, {
         any(grepl("not comparable between sites", e$lines, fixed = TRUE)), logical(1))))
     stop("an export lost its stated-link columns, its exploratory label, its tally sentences or its within-site note",
          call. = FALSE)
+  # The year-pairs export carries the note the product app's feed gives each response
+  # year, in the feed's own words with nothing added, and an empty cell where the app gave
+  # none: SRER ground beetles 2023 first, then the site whose noted pair has the most
+  # commas and semicolons, read back with read.csv() and counted field by field.
+  pair_feed <- function(site) {
+    lp <- LINK_PAIRS[LINK_PAIRS$site == site, , drop = FALSE]
+    sig <- CASCADE_RESPONSES$signal[match(lp$response, CASCADE_RESPONSES$response)]
+    i <- match(paste(lp$site, sig, lp$response_year), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year))
+    w <- ifelse(is.na(i) | ANNUAL_LONG$thin[i] %in% TRUE, "", ANNUAL_LONG$note[i])
+    w[is.na(w) | !nzchar(trimws(w))] <- ""
+    data.frame(signal = sig, response_year = lp$response_year, want = w, stringsAsFactors = FALSE)
+  }
+  all_pair_notes <- do.call(rbind, lapply(ALL_SITES, function(s) cbind(site = s, pair_feed(s), stringsAsFactors = FALSE)))
+  busy <- all_pair_notes[nzchar(all_pair_notes$want), , drop = FALSE]
+  busy <- busy[order(-nchar(gsub("[^,;]", "", busy$want)), busy$site, method = "radix"), , drop = FALSE]
+  pair_sites <- unique(c("SRER", busy$site[1]))
+  for (s in pair_sites) {
+    session$setInputs(site = s); session$flushReact()
+    path <- output[["dlPairs"]]
+    tab <- utils::read.csv(path, comment.char = "#", check.names = FALSE, stringsAsFactors = FALSE,
+                           colClasses = c(note = "character"))
+    want <- pair_feed(s)
+    widths <- utils::count.fields(path, sep = ",", quote = "\"", comment.char = "#", blank.lines.skip = TRUE)
+    if (!"note" %in% names(tab) || nrow(tab) != nrow(want) || any(widths != ncol(tab)) ||
+        !identical(unname(tab$note), want$want) ||
+        !any(grepl("^# note = the note the product app's feed gives the response year", readLines(path, warn = FALSE))))
+      stop(sprintf("%s: the year-pairs export does not carry each response year's feed note in a note column read back whole (%d rows against %d; field counts %s)",
+                   s, nrow(tab), nrow(want), paste(unique(widths), collapse = "/")), call. = FALSE)
+    if (s == "SRER") {
+      hit <- which(want$signal == "beetle_activity" & want$response_year == 2023L)
+      if (!length(hit) || !all(tab$note[hit] == "6 plots per site from 2023") || !any(!nzchar(tab$note)))
+        stop("SRER: the year-pairs export does not carry \"6 plots per site from 2023\" on ground beetles 2023, or has no row without a note",
+             call. = FALSE)
+    }
+    cat(sprintf("[PASS] the year-pairs export at %s carries the feed's note in a note column: %d of %d rows noted, the rest empty; %d fields on every line%s\n",
+                s, sum(nzchar(tab$note)), nrow(tab), ncol(tab),
+                if (s == "SRER") "; ground beetles 2023 reads \"6 plots per site from 2023\""
+                else sprintf("; the noted pair with the most commas and semicolons (%d) reads back whole", nchar(gsub("[^,;]", "", busy$want[1])))))
+  }
+  go(DEFAULT_SITE, "mammal_cpue")
   report_lines <- readLines(output[["dlReport"]], warn = FALSE, encoding = "UTF-8")
   if (!any(grepl("^# Climate setting: ", report_lines)) ||
       !any(grepl("## Stated links at this site", report_lines, fixed = TRUE)) ||

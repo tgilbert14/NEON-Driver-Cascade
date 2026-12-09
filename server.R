@@ -75,6 +75,18 @@ server <- function(input, output, session) {
     app <- SUITE_APPS$name[SUITE_APPS$key == r$product[1]]
     sprintf("Note from the %s app: %s", if (length(app)) app[1] else "product", r$note[1])
   }
+  # The same note for export rows, in the feed's own words with nothing added: one
+  # cell per row, "" when the app gave no note (and for a thin year, whose reason the
+  # export carries elsewhere, and for a weather signal, which has no feed).
+  feed_note_cells <- function(site, key, year) {
+    out <- character(length(key))
+    if (is.null(ANNUAL_LONG) || !length(key)) return(out)
+    i <- match(paste(site, key, year, sep = "|"), paste(ANNUAL_LONG$site, ANNUAL_LONG$key, ANNUAL_LONG$year, sep = "|"))
+    ok <- !is.na(i) & !(ANNUAL_LONG$thin[i] %in% TRUE)
+    n <- ifelse(ok, ANNUAL_LONG$note[i], "")
+    n[is.na(n) | !nzchar(trimws(n))] <- ""
+    n
+  }
   pairs_word <- function(lag, n) {
     w <- if (isTRUE(lag >= 1L)) "year-pair" else "year"
     paste0(w, if (isTRUE(n == 1L)) "" else "s")
@@ -890,8 +902,10 @@ server <- function(input, output, session) {
     filename = function() sprintf("%s-response-atlas-year-pairs.csv", input$site),
     content = function(file) {
       m <- LINK_PAIRS[LINK_PAIRS$site == input$site, , drop = FALSE]
+      m$note <- feed_note_cells(m$site, CASCADE_RESPONSES$signal[match(m$response, CASCADE_RESPONSES$response)], m$response_year)
       hdr <- c(sprintf("# NEON Cross-Product Response Atlas · %s: the year-pairs behind every stated link at this site.", input$site),
                "# year = the year of the weather window; response_year = the year the response was measured; x = the window's value; y = the yearly number.",
+               "# note = the note the product app's feed gives the response year, in the app's own words, unedited; empty when the app gave no note.",
                "# A link with fewer than six year-pairs is listed here and carries no correlation anywhere in the app.",
                R_NOT_COMPARABLE)
       writeLines(c(hdr, export_provenance(), ""), file)
