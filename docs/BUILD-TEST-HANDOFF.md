@@ -40,15 +40,19 @@ changed, so the `pinned` run should change `manifest.json` only.
 - **The shared dialog block** `www/dialog-focus.js` (md5 `362590c1766591421ef3d73020197f60`) loads
   from `ui.R` after `cascade.js`, deferred, through `asset_url()`. The help dialog now returns focus
   to "How to read this" after Escape and after "Got it", and the next Tab reaches the report download
-  (on `cae92f4`, `<body>` and then the skip link).
+  (on `cae92f4`, `<body>` and then the skip link). `ci/phone.mjs` is the suite template with the
+  dialog check (md5 `a6fd7e7ec2cceedafa92476f83a0fb97`, byte for byte), and `ci/app.conf` sets
+  `DIALOG_OPENERS="#help"`: `node ci/phone.mjs` passes on the branch and fails 4 ways on `cae92f4`'s
+  app (focus on `<body>` after Escape at 390 and 1440 px and after Close at 1440 px; one Tab to the
+  skip link). The smoke checks the page loads the block.
 - **Checks that fail on `cae92f4`** (the new smoke run against `cae92f4`'s app): the picker check stops
   at "ABBY: the timeline has no keyboard picker for its 88 cards"; the year-pairs check (picker check
   skipped in a scratch copy) at "SRER: the year-pairs export does not carry each response year's feed
-  note"; the dialog guard at "the page does not load the suite's shared dialog block".
+  note"; the load guard at "the page does not load the suite's shared dialog block".
 - **Open items:** the notes in the wide exports, the PDF and the codebook (a decision); a committed
-  browser check for the dialog and the timeline focus (the Atlas has no browser session in its
-  checks); the One link scatter card stays open after its picker returns to "Choose a year…" (the
-  year detail clears, as it should).
+  browser check for the timeline's focus return (measured here, not in a committed check); the One
+  link scatter card stays open after its picker returns to "Choose a year…" (the year detail clears,
+  as it should).
 
 ## 2026-12-06 [Claude]: ground beetles from the Ground Beetle app's feed, and the gate's result section (branch `feed/ground-beetle`)
 
