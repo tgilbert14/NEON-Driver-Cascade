@@ -137,7 +137,7 @@ Each item names its owner and the condition that reopens it.
 - **SRER's all-NA green-up:** recorded as the honest left-censor outcome; cass and iris to confirm.
 - **The hero-card PNG export:** needs an html-to-image library this app does not ship.
 - **A keyboard path to timeline pin cards:** built on `a11y/timeline-keyboard` (2026-12-09), a native
-  picker under the timeline; drop this line when it merges.
+  picker above the timeline that keeps focus; drop this line when it merges.
 - **A weekly refresh dry run (audit appendix F4):** decided against on 2026-10-22. It would change the
   calendar block every suite repo shares; failures already reach a person through the "Atlas refresh
   failed" issue and the suite watch in TG-Data-Apps #142.
