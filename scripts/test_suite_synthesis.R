@@ -7,7 +7,7 @@ if (!file.exists(ledger_path))
 
 expected_columns <- c(
   "product", "system", "data_authority", "knowledge_authority",
-  "audited_default_head", "current_driver_pin", "pin_state", "support_basis",
+  "audited_default_head", "pin_state", "support_basis",
   "app_supported_sites", "app_supported_site_years",
   "app_supported_sites_n_ge_6_years", "direct_driver_calendar_sites",
   "direct_driver_calendar_site_years", "direct_driver_calendar_rate",
@@ -30,9 +30,6 @@ is_sha <- function(x) !is.na(x) & grepl("^[0-9a-f]{40}$", x)
 stopifnot(all(is_sha(ledger$data_authority)),
           all(is_sha(ledger$knowledge_authority)),
           all(is_sha(ledger$audited_default_head)))
-ingested <- !ledger$current_driver_pin %in% "NOT_INGESTED"
-stopifnot(all(is_sha(ledger$current_driver_pin[ingested])),
-          all(ledger$current_driver_pin[!ingested] == "NOT_INGESTED"))
 
 # The audited data authorities date from the October audit. Since the December
 # rebuild the Atlas reads each app's own yearly feed at that app's current
@@ -68,13 +65,19 @@ driver_name <- c(
 source_products <- driver$meta$source_products
 stopifnot(is.data.frame(source_products),
           all(c("product", "commit") %in% names(source_products)))
+# The commit each app was read at comes from the bundle, which records it when it is
+# built. The ledger used to hold a second copy, and every refresh after an app merge
+# failed on it (run 48979266913, 2026-12-12). What is checked here is that each product
+# has one real commit and that the ledger's pin_state agrees with it.
 for (product in names(driver_name)) {
   row <- ledger[ledger$product == product, , drop = FALSE]
   pin <- source_products$commit[source_products$product == driver_name[[product]]]
-  stopifnot(nrow(row) == 1L, length(pin) == 1L,
-            identical(row$current_driver_pin[[1L]], pin[[1L]]))
+  stopifnot(nrow(row) == 1L, length(pin) == 1L, is_sha(pin),
+            identical(row$pin_state[[1L]],
+                      if (identical(pin[[1L]], row$data_authority[[1L]])) "byte_current" else "byte_stale"))
 }
-stopifnot(setequal(names(driver_name), expected_products), all(ingested))
+stopifnot(setequal(names(driver_name), expected_products),
+          setequal(source_products$product, driver_name))
 
 numeric_value <- function(product, column) {
   value <- ledger[ledger$product == product, column, drop = TRUE]

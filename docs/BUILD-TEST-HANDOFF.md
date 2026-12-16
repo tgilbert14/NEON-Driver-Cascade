@@ -1,10 +1,28 @@
 # Build, test, and handoff record
 
-Last updated: 2026-12-09
+Last updated: 2026-12-15
 
 This is the durable operating record for the NEON Driver Cascade repository. Read
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
+
+## 2026-12-15 [Claude]: a refresh no longer fails when an app has merged (branch `fix/refresh-source-pins`)
+
+The scheduled refresh 48979266913 (2026-12-12) failed in `validate-artifacts`, and issue 94 opened.
+The build and the coverage gate had passed. `scripts/test_suite_synthesis.R` compared each product's
+commit in the new bundle with `current_driver_pin` in `docs/driver-v2-compatibility.csv`, a hand-kept
+second copy that no refresh step updates, so any merge in an app repo broke the next refresh.
+
+- **The copy is gone.** The ledger has no `current_driver_pin` column. The bundle's own
+  `meta$source_products` is the one record of the commits read. The test still requires all nine
+  products, one 40-character commit each, and a `pin_state` that agrees with the bundle.
+- **Nothing else is looser.** The coverage gate, the source lock, the stated-link pins, the row counts
+  and the review branch are as they were. A refresh that changes a pinned sentence still stops, on
+  purpose: that needs a decision and a new pin.
+- **The preview runs the same test.** `regenerate-artifacts.yml` did not, which is why the preview of
+  9 December (run 48407389054) passed and the refresh failed. It runs after the upload.
+- **Proof.** On that preview's family the old test stops at the pin comparison, the error of the failed
+  run, and the new test passes. It passes on the committed family too. No deploy file changed.
 
 ## 2026-12-09 [Claude]: the timeline by keyboard, each year's feed note in the exports, the shared dialog block (branch `a11y/timeline-keyboard`)
 
