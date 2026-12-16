@@ -159,26 +159,26 @@ stopifnot(nrow(harv) == 1L, identical(harv$setting, "temperate_forest"),
                 harv_card$driver_line),
           grepl("^Waiting for ", harv_card$caveat_line))
 
-# Plants in the monsoon desert follow each site's survey month (the Plant Diversity
-# feed states it). Santa Rita surveys in August: species per m2 leads with the same
-# year's monsoon rain; the winter row is counted in the corrected p (0.036 against
-# 0.019) and is never listed. Introduced cover, stated only for winter rain, waits
-# for a spring survey. The Jornada surveys in April: the winter rain before it leads.
+# Plants in the monsoon desert follow the late-summer survey, whose month the Plant
+# Diversity feed states: August at Santa Rita and, since 2026-12-15, September at the
+# Jornada (its April survey before). Species per m2 leads with the same year's monsoon
+# rain; the winter row is counted in the corrected p and is never listed. Introduced
+# cover, stated only for winter rain, waits for a spring survey at both.
 srer_plant <- link_rows("SRER", "plant_richness_m2")
 jorn_plant <- link_rows("JORN", "plant_richness_m2")
-stopifnot(nrow(srer_plant) == 1L, identical(srer_plant$role, "lead"),
-          identical(srer_plant$driver, "precip_monsoon"), identical(srer_plant$lag, 0L),
-          identical(srer_plant$n, 8L), identical(srer_plant$tier, "suggestive"),
-          identical(srer_plant$confidence, "low"), identical(srer_plant$p_adj_also_counts, "precip_winter"),
+for (p in list(srer_plant, jorn_plant))
+  stopifnot(nrow(p) == 1L, identical(p$role, "lead"), identical(p$driver, "precip_monsoon"),
+            identical(p$lag, 0L), identical(p$confidence, "low"),
+            identical(p$p_adj_also_counts, "precip_winter"),
+            identical(link_rows(p$site, "plant_intro_pct")$role, "none"),
+            identical(card_row(p$site, "plant_intro_pct")$caveat_line, "Waiting for a spring survey."))
+stopifnot(identical(srer_plant$n, 9L), identical(srer_plant$tier, "suggestive"),
           isTRUE(all.equal(round(srer_plant$r, 2), 0.78)),
-          isTRUE(all.equal(round(srer_plant$p, 3), 0.019)), isTRUE(all.equal(round(srer_plant$p_adj, 3), 0.036)),
+          isTRUE(all.equal(round(srer_plant$p, 3), 0.013)), isTRUE(all.equal(round(srer_plant$p_adj, 3), 0.023)),
           grepl("usually in August", card_row("SRER", "plant_richness_m2")$note_line, fixed = TRUE),
-          identical(link_rows("SRER", "plant_intro_pct")$role, "none"),
-          identical(card_row("SRER", "plant_intro_pct")$caveat_line, "Waiting for a spring survey."),
-          nrow(jorn_plant) == 1L, identical(jorn_plant$driver, "precip_winter"),
-          identical(jorn_plant$n, 9L), identical(jorn_plant$tier, "suggestive"),
-          identical(jorn_plant$confidence, "moderate"), isTRUE(jorn_plant$vote_eligible),
-          grepl("usually in April", card_row("JORN", "plant_richness_m2")$note_line, fixed = TRUE),
+          identical(jorn_plant$n, 8L), identical(jorn_plant$tier, "no_clear_link"),
+          isTRUE(all.equal(round(jorn_plant$r, 2), 0.37)), isTRUE(all.equal(round(jorn_plant$p, 3), 0.355)),
+          grepl("usually in September", card_row("JORN", "plant_richness_m2")$note_line, fixed = TRUE),
           !any(links$response %in% c("plant_richness_m2", "plant_intro_pct") & links$tier == "not_ready"))
 
 # Tree growth is in the table and marked not testable in this release: its stated
@@ -230,7 +230,7 @@ stopifnot(!any(c("from", "to", "k", "median_r", "p_fdr") %in% names(pooled)),
 # Rows stated with low confidence are counted and never tested: no sign-test p
 # and no corrected p. Their exploratory p lives in its own export-only column.
 low <- pooled[pooled$class == "low_confidence", , drop = FALSE]
-stopifnot(nrow(low) == 8L, all(low$display == "low_confidence"),
+stopifnot(nrow(low) == 7L, all(low$display == "low_confidence"),
           all(is.na(low$p_sign)), all(is.na(low$p_holm)), !any(low$holds),
           all(is.na(pooled$p_exploratory[pooled$class != "low_confidence"])))
 

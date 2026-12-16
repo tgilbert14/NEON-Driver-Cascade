@@ -100,6 +100,10 @@ and the two stated beetle rows (July to September rain at SRER and JORN) were he
   gives such a site-year no rate, as it already did for a year with no usable trap-nights (YELL 2022,
   TALL 2020). The Atlas adds no rule of its own; its contract test refuses a family in which any
   tested beetle activity value is zero.
+- **A partial season.** Since 2026-12-15 the Ground Beetle app also marks thin a year whose missed months
+  usually hold at least half of the site's trap-nights, and its note names those months. Six tested
+  site-years left the tests (DELA 2017, HEAL 2015, KONZ 2015, TOOL 2020, UKFS 2015, WREF 2020; 351 to
+  345), at sites where no beetle driver is stated, so no result moved.
 - **NEON's 2023 plot cut.** NEON trapped ground beetles on 6 plots per site from 2023; JORN and
   SRER had 10 in 2021 and 2022 (the Ground Beetle bundle). The feed says so in the note of every
   2023 row of both signals, "6 plots per site from 2023", and the 2018 rows say "3 traps per plot
@@ -167,8 +171,9 @@ The suite's climate layer moved from version 2026-12-1 to 2026-12-3 (`R/climate.
 - **The survey month.** The Plant Diversity feed now states each site's usual survey month, and the
   layer chooses the season from it. At Santa Rita (usually August) the summer monsoon rain of the same
   year leads, and the winter rain, which ended before the survey, is counted in the lead's corrected
-  p and never listed as a result of its own or given a tier (`p_adj_also_counts` names it). At
-  Jornada (usually April) the winter rain leads and the layer states no monsoon row. The holds on the
+  p and never listed as a result of its own or given a tier (`p_adj_also_counts` names it). Jornada
+  reads the same way since 2026-12-15, when the Plant Diversity app moved its yearly series there from
+  the April survey to the late-summer one (usually September). The holds on the
   monsoon-desert plant rows are lifted and `CASCADE_RESPONSE_HOLDS` is gone. Rule (d) uses the same
   month: a same-year plant driver must end by the site's survey month. My Little Inverts states a
   survey month per site too, and the aquatic cards pass it.
@@ -214,6 +219,8 @@ canonical family against the build of this pass:
 | Not measured here | 5 | 5 | |
 | Not tested in this release | 0 | 14 | tree growth where a driver is stated |
 | No weather driver stated | 193 | 226 | tree growth at 32 sites; SRER introduced cover, which waits for a spring survey |
+
+The JORN plant rows of this table are superseded: see "Plant species in the monsoon desert" below.
 
 The two second rows held at SRER and JORN plant species are gone: at SRER the monsoon became the lead
 and the winter row is folded into its corrected p, and at an April survey the layer states no monsoon
@@ -274,7 +281,7 @@ joined with the climate layer 2026-12-3.
 | Yearly measure | The product app's number | Per |
 | --- | --- | --- |
 | Small-mammal catch index | Each trapped plot-month's captures per 100 trap-nights minus the site's mean for that calendar month, averaged over the year | trap-nights |
-| Plant species | Mean species per 1 m² quadrat in the site's fixed survey bout | 1 m² quadrat-visits |
+| Plant species | Mean species per 1 m² quadrat in the site's fixed survey bout, or the late-summer survey at monsoon-desert sites | 1 m² quadrat-visits |
 | Introduced plant cover | The introduced species' share of relative cover in the same bout, as a mean per plot | 1 m² quadrat-visits |
 | Bird detection index | Eligible non-flyover birds per valid six-minute count | valid six-minute counts |
 | Mosquito activity | Mosquitoes per 24 trap-hours over field-season night intervals | 24 trap-hours |
@@ -353,12 +360,16 @@ and year, and states the month of that bout in `survey_month` (since 2026-12-05;
 site before). At the two monsoon-desert sites NEON surveys plants twice in some years, and the
 stated plant drivers depend on which bout is kept. The layer reads the month: at SRER the bout is
 usually in August, so the summer monsoon rain of the same year leads, the card says that rain after
-the survey is in that total, and the winter rain is counted only in the lead's corrected p; at JORN
-it is usually in April, so the winter rain leads. Introduced cover at SRER states no driver and
-waits for a spring survey. Until 2026-12-05 these four rows were held as not ready. The same month
+the survey is in that total, and the winter rain is counted only in the lead's corrected p. Since
+2026-12-15 the Plant Diversity app uses the late-summer survey at both sites, set by the climate
+setting after both seasons had been viewed, so JORN (usually September) reads the same way.
+Its April series had stood at October to March rain, r = +0.74 over 9 years, p = 0.028, suggestive,
+with an August 2015 survey in it; the late-summer series reads July to September rain, r = +0.37
+over 8 years, p = 0.355, no clear link. SRER gains 2024: r = +0.78 over 9 years, p = 0.013, and
+0.023 with both seasonal drivers counted. Introduced cover at both states no driver and waits for a
+spring survey. Until 2026-12-05 these four rows were held as not ready. The same month
 now settles rule (d) at every site, so the same-year plant-species drivers at JORN, MOAB, ONAQ, SOAP
-and TEAK pass it; MOAB and ONAQ are stated with low confidence in version 2026-12-3, so JORN is the
-only one that votes.
+and TEAK pass it. All are stated with low confidence, so none votes.
 
 ## One site, one stated link
 
