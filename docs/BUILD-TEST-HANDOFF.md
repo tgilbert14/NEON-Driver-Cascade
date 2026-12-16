@@ -8,6 +8,8 @@ can continue safely without relying on chat history.
 
 ## 2026-12-15 [Claude]: the family of the nine apps' 15 December merges (branch `feat/family-2026-12-15`)
 
+- **Build.** Run 49720762764, siblings current, after the Ground Beetle data refresh (its pull request 49)
+  and Small Mammal 120 merged. Neither moves a result here.
 - **Layer.** `R/climate.R` and `scripts/test_climate.R` are the suite copies of 2026-12-15, and the page's
   own `climate_nbsp()` in `R/cascade_helpers.R` follows. No number changes for it.
 - **Jornada plants.** The Plant Diversity feed moved both monsoon-desert sites to the late-summer survey
