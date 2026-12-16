@@ -205,3 +205,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: outgoing/
+
+      # The refresh workflow runs this on its candidate before it proposes a review
+      # branch, so a preview that skips it cannot say whether the next refresh will
+      # pass. After the upload, so a failure here still leaves the family to review.
+      - name: Run the ledger and stated-link contract the refresh also runs
+        run: Rscript --vanilla scripts/test_suite_synthesis.R
