@@ -6,6 +6,22 @@ This is the durable operating record for the NEON Driver Cascade repository. Rea
 the whole document before doing work. Keep it factual and current so a new session
 can continue safely without relying on chat history.
 
+## 2026-12-15 [Claude]: the family of the nine apps' 15 December merges (branch `feat/family-2026-12-15`)
+
+- **Layer.** `R/climate.R` and `scripts/test_climate.R` are the suite copies of 2026-12-15, and the page's
+  own `climate_nbsp()` in `R/cascade_helpers.R` follows. No number changes for it.
+- **Jornada plants.** The Plant Diversity feed moved both monsoon-desert sites to the late-summer survey
+  (its pull request 42). JORN species per quadrat goes from October to March rain, n 9, r +0.74, p 0.028,
+  suggestive, to July to September rain, n 8, r +0.37, p 0.355, no clear link. JORN introduced cover now
+  states no driver. SRER species gains 2024: n 9, r +0.78, p 0.013 (0.023 with both drivers).
+- **Small mammals.** The month rule of 9 December reaches the Atlas: CPER 11 to 10 pairs, TEAK 3 to 2,
+  small moves in r and p elsewhere, no tier changes.
+- **Beetles and mosquitoes.** Six partial beetle years leave the tests (351 to 345). No stated result moves.
+- **Tiers over the 368 cells:** suggestive 22 to 21, none stated 226 to 227, the rest as they were. Aquatic
+  cards are unchanged. Coverage gate: pass, no override used.
+- **Pins changed with a reason:** the JORN and SRER plant checks in `test_helpers.R`, `smoke_app.R` and
+  `test_suite_synthesis.R`, and the low-confidence pooled rows there (8 to 7: JORN introduced cover).
+
 ## 2026-12-15 [Claude]: a refresh no longer fails when an app has merged (branch `fix/refresh-source-pins`)
 
 The scheduled refresh 48979266913 (2026-12-12) failed in `validate-artifacts`, and issue 94 opened.
