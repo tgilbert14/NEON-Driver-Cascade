@@ -2418,8 +2418,8 @@ check(identical(CASCADE_RESPONSES$response, test_responses$response) &&
 # for that setting) and the winter row stays only inside that lead's second p: it is
 # never listed and never given a tier. Introduced cover is stated only for winter rain,
 # so at an August survey no driver is stated and the card waits for a spring survey.
-# The Jornada's survey is usually in April, after the winter: the winter rows lead and
-# the monsoon row, which comes after the survey, is set aside.
+# The Jornada reads the same way since 2026-12-15: the Plant Diversity app's yearly
+# series there uses the late-summer survey, usually in September, not the April one.
 sm_tab <- cascade$meta$survey_months
 check(is.data.frame(sm_tab) && identical(names(sm_tab), c("product", "site", "survey_month")) &&
         setequal(unique(sm_tab$product), c("plant", "inv")) &&
@@ -2427,24 +2427,23 @@ check(is.data.frame(sm_tab) && identical(names(sm_tab), c("product", "site", "su
         !any(sm_tab$site[sm_tab$product == "inv"] %in% annual_sites) &&
         all(is.na(sm_tab$survey_month) | sm_tab$survey_month %in% 1:12) &&
         identical(sm_tab$survey_month[sm_tab$product == "plant" & sm_tab$site == "SRER"], 8L) &&
-        identical(sm_tab$survey_month[sm_tab$product == "plant" & sm_tab$site == "JORN"], 4L) &&
+        identical(sm_tab$survey_month[sm_tab$product == "plant" & sm_tab$site == "JORN"], 9L) &&
         !exists("CASCADE_RESPONSE_HOLDS") && !exists("cascade_response_hold"),
       "the bundle keeps the survey month each feed states; the monsoon-desert plant holds are gone",
-      sprintf("%d plant sites, %d aquatic sites; SRER August, JORN April",
+      sprintf("%d plant sites, %d aquatic sites; SRER August, JORN September",
               sum(sm_tab$product == "plant"), sum(sm_tab$product == "inv")))
 plant_sm <- stats::setNames(sm_tab$survey_month[sm_tab$product == "plant"], sm_tab$site[sm_tab$product == "plant"])
 survey_oracle <- function(site, response, p) {
-  if (identical(site, "SRER") && identical(response, "plant_richness_m2")) {
+  month <- c(SRER = "August", JORN = "September")
+  if (site %in% names(month) && identical(response, "plant_richness_m2")) {
     p <- p[!(p$driver == "precip_winter" & p$lag_years %in% 0L), , drop = FALSE]
     p$tier[p$driver == "precip_monsoon" & p$lag_years %in% 0L] <- "lead"
-  } else if (identical(site, "SRER") && identical(response, "plant_intro_pct")) {
+  } else if (site %in% names(month) && identical(response, "plant_intro_pct")) {
     i <- which(p$tier == "lead" & p$driver == "precip_winter" & p$lag_years %in% 0L)
     p$tier[i] <- "none"; p$driver[i] <- ""; p$sign[i] <- ""; p$lag_years[i] <- NA; p$confidence[i] <- ""
     p$reason[i] <- paste("A link with winter rain is expected only in a spring survey; NEON's yearly",
-                         "survey here is usually in August, during the summer monsoon")
+                         sprintf("survey here is usually in %s, during the summer monsoon", month[[site]]))
     p$waiting_for[i] <- "a spring survey"
-  } else if (identical(site, "JORN") && identical(response, "plant_richness_m2")) {
-    p <- p[!(p$driver == "precip_monsoon" & p$lag_years %in% 0L), , drop = FALSE]
   }
   p
 }
@@ -2525,14 +2524,14 @@ check(all(suite$tier %in% c(result_tiers, "too_few", "none", "not_measured", "no
 
 # Plant species per m2 and introduced cover at the two monsoon-desert sites (Santa Rita
 # and the Jornada) are no longer held: each is read at the site's survey month. The kept
-# winter row at Santa Rita's August survey is counted in the lead's second p and named
+# winter row at each late-summer survey is counted in the lead's second p and named
 # there, and appears nowhere else: no row of its own, no tier, no pairs, no vote.
 desert_plant <- suite[suite$site %in% c("SRER", "JORN") &
                         suite$response %in% c("plant_richness_m2", "plant_intro_pct"), , drop = FALSE]
 dp <- function(site, response, role) desert_plant[desert_plant$site == site & desert_plant$response == response &
                                                      desert_plant$role == role, , drop = FALSE]
 srer_rich <- dp("SRER", "plant_richness_m2", "lead"); jorn_rich <- dp("JORN", "plant_richness_m2", "lead")
-srer_intro <- dp("SRER", "plant_intro_pct", "none"); jorn_intro <- dp("JORN", "plant_intro_pct", "lead")
+srer_intro <- dp("SRER", "plant_intro_pct", "none"); jorn_intro <- dp("JORN", "plant_intro_pct", "none")
 desert_cards <- cards[cards$site %in% c("SRER", "JORN") &
                         cards$response %in% c("plant_richness_m2", "plant_intro_pct"), , drop = FALSE]
 dc <- function(site, response) desert_cards[desert_cards$site == site & desert_cards$response == response, , drop = FALSE]
@@ -2541,19 +2540,21 @@ check(all(desert_plant$ready) && !any(desert_plant$tier == "not_ready") &&
         nrow(srer_rich) == 1L && identical(srer_rich$driver, "precip_monsoon") && identical(srer_rich$lag, 0L) &&
         identical(srer_rich$p_adj_also_counts, "precip_winter") && srer_rich$tier %in% result_tiers &&
         is.finite(srer_rich$p_adj) && srer_rich$p_adj >= srer_rich$p &&
-        nrow(jorn_rich) == 1L && identical(jorn_rich$driver, "precip_winter") && identical(jorn_rich$p_adj_also_counts, "") &&
+        nrow(jorn_rich) == 1L && identical(jorn_rich$driver, "precip_monsoon") && identical(jorn_rich$lag, 0L) &&
+        identical(jorn_rich$p_adj_also_counts, "precip_winter") && jorn_rich$tier %in% result_tiers &&
         nrow(srer_intro) == 1L && identical(srer_intro$waiting_for, "a spring survey") &&
-        nrow(jorn_intro) == 1L && identical(jorn_intro$driver, "precip_winter") &&
-        !any(link_pairs$site == "SRER" & link_pairs$response == "plant_richness_m2" & link_pairs$driver == "precip_winter") &&
+        nrow(jorn_intro) == 1L && identical(jorn_intro$waiting_for, "a spring survey") &&
+        !any(link_pairs$site %in% c("SRER", "JORN") & link_pairs$response == "plant_richness_m2" & link_pairs$driver == "precip_winter") &&
         !any(suite$driver[suite$role == "second" & suite$lag %in% 0L &
                             paste(suite$site, suite$response) %in% paste(suite$site, suite$response)[nzchar(suite$p_adj_also_counts)]] %in%
                unlist(strsplit(suite$p_adj_also_counts[nzchar(suite$p_adj_also_counts)], ","))) &&
         grepl("both seasonal drivers on this card are counted", dc("SRER", "plant_richness_m2")$caveat_line, fixed = TRUE) &&
         grepl("usually in August", dc("SRER", "plant_richness_m2")$note_line, fixed = TRUE) &&
         identical(dc("SRER", "plant_intro_pct")$caveat_line, "Waiting for a spring survey.") &&
-        grepl("usually in April", dc("JORN", "plant_richness_m2")$note_line, fixed = TRUE),
+        grepl("usually in September", dc("JORN", "plant_richness_m2")$note_line, fixed = TRUE) &&
+        identical(dc("JORN", "plant_intro_pct")$caveat_line, "Waiting for a spring survey."),
       "Santa Rita and Jornada plants are read at their survey month; the kept winter row is counted only in the lead's second p",
-      sprintf("SRER species: %s, p %s and %s; JORN species: %s; SRER introduced cover waits for a spring survey",
+      sprintf("SRER species: %s, p %s and %s; JORN species: %s; introduced cover waits for a spring survey at both",
               srer_rich$tier, format(srer_rich$p), format(srer_rich$p_adj), jorn_rich$tier))
 
 # The year-pairs, r, the detrended r and the interval, recomputed for every row.

@@ -387,7 +387,7 @@ shiny::testServer(server, {
   # feed now states (the hold is lifted). Santa Rita surveys in August: species per m2
   # leads with the same year's summer monsoon rain, the card says so, and the winter
   # rain stays only in the lead's corrected p, never listed as a result. The Jornada
-  # surveys in April: the winter rain before it leads. No plant row is held anywhere.
+  # reads the same way, from its late-summer survey (usually September). No plant row is held anywhere.
   go("SRER", "plant_richness_m2")
   plant_card <- text_of(output[["linkCard"]])
   srer_plant <- SUITE_LINKS[SUITE_LINKS$site == "SRER" & SUITE_LINKS$response == "plant_richness_m2", , drop = FALSE]
@@ -399,12 +399,12 @@ shiny::testServer(server, {
     stop("SRER plant species do not follow the August survey, or list the kept winter row as a result", call. = FALSE)
   go("JORN", "plant_richness_m2")
   jorn_card <- text_of(output[["linkCard"]])
-  if (!identical(lead_of("JORN", "plant_richness_m2")$driver, "precip_winter") ||
-      !grepl("usually in April", jorn_card, fixed = TRUE))
-    stop("JORN plant species do not follow the April survey", call. = FALSE)
+  if (!identical(lead_of("JORN", "plant_richness_m2")$driver, "precip_monsoon") ||
+      !grepl("usually in September", jorn_card, fixed = TRUE))
+    stop("JORN plant species do not follow the late-summer survey", call. = FALSE)
   if (any(SUITE_LINKS$response %in% c("plant_richness_m2", "plant_intro_pct") & SUITE_LINKS$tier == "not_ready"))
     stop("a plant row is still held as not ready", call. = FALSE)
-  cat("[PASS] SRER plants follow the August survey (monsoon leads, the winter row only in the corrected p); JORN the April survey; no plant row is held\n")
+  cat("[PASS] SRER plants follow the August survey (monsoon leads, the winter row only in the corrected p); JORN the September survey, the same way; no plant row is held\n")
 
   # Every site and measure: a correlation or a p is on the page only where the
   # main driver has six or more year-pairs, and nothing says drives, causes or explains.
