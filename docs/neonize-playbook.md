@@ -669,15 +669,10 @@ one value per year and correlates at the prior's stated lag.
 
 ### Known defects in the reference apps (read before copying any helper)
 
-The 2026-10-18 suite audit listed defects in eight apps here. Each row was checked against the app's
-watched branch on 2026-12-04: the Small Mammal, Mosquito Pulse, Ground Beetle, Plant Diversity,
-Vegetation, Water Chemistry and Breeding Birds rows are fixed and removed. One row remains. NEONize
-prunes a row when its fix merges and adds one when an audit confirms a defect; until then copy the
-contract text, not the code.
-
-| App | Do not copy until fixed |
-|---|---|
-| Phenology | on `master`, every `*_n_years` column is 0 or 1: `individual_summary()` in `R/phe_helpers.R` reassigns each metric to its median before it counts the finite years (ABBY: 205 plants at 1 and 24 at 0, where `n_years` runs 1 to 9); `leaf_active` tracks visit effort (the codebook says so); green-up has no "Young leaves" fallback. The fixes sit in that repo's open pull request 14 (`fix/phenology-audit-12-13`) and are not merged |
+The 2026-10-18 suite audit listed defects in eight apps here. All eight are fixed on the apps' watched
+branches, so no row remains: seven were checked on 2026-12-04, and Phenology on 2026-12-23 after its pull
+request 14 merged on 2026-12-05 (790b4be). NEONize adds a row when an audit confirms a defect and prunes
+it when the fix merges; until then copy the contract text, not the code.
 
 ---
 
